@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -24,6 +25,7 @@ globalThis.FileReader = class {
 };
 require(process.argv[2]);
 const K = require(process.argv[3]);
+const takeoff = (built) => require(process.argv[4]).table(K, built);
 const out = {};
 const t00 = Date.now();
 function rec(group, label, ok, got, want) {
@@ -137,7 +139,7 @@ function flat(b) { return b[0].concat(b[1]); }
   let B = await K.build(kindsModel, {});
   eq('kinds', 'no problems', B.problems, []);
   const TO = {};
-  K.takeoff(kindsModel, B).forEach((r) => { TO[r.id] = r; });
+  takeoff(B).forEach((r) => { TO[r.id] = r; });
   const PI = Math.PI;
   eq('kinds', 'box bbox', flat(partBox(B, 'box')), [0, 0, 0, 100, 50, 20]);
   eq('kinds', 'box vol', TO.box.volume, 100000);
@@ -185,6 +187,82 @@ function flat(b) { return b[0].concat(b[1]); }
   eq('kinds', 'edges child', B.byId.box.children.filter((c) => c.userData.edges).length, 1);
   eq('kinds', 'box edges = 12', B.byId.box.children[0].geometry.attributes.position.count, 24);
   eq('kinds', 'cyl edges = 2 rims', B.byId.cyl.children[0].geometry.attributes.position.count / 2, 2 * 56);
+
+  // ---------------------------------------------------------------- round shapes: the true amounts, not the facets'
+  const HALF = [[0, 0], [10, 0], { to: [10, 20], via: [20, 10] }, [0, 20]]; // a half circle bulging out of a post
+  const tube = { profile: { circle: [0, 0, 50] }, holes: [{ circle: [0, 0, 49.5] }] }, ringArea = PI * (2500 - 49.5 * 49.5);
+  B = await K.build({ parts: [
+    { id: 'cyl', kind: 'cyl', r: 200, h: 3000 }, { id: 'turned', kind: 'cyl', r: 200, h: 3000, rot: [90, 0, 0] }, { id: 'tilted', kind: 'cyl', r: 10, h: 100, rot: [0, 45, 0] },
+    { id: 'big', kind: 'cyl', r: 100, h: 1500, scale: 2 }, { id: 'flat', kind: 'cyl', r: 10, h: 10, scale: [2, 1, 1] }, { id: 'many', kind: 'cyl', r: 10, h: 10, array: { n: 5, d: [50, 0, 0] }, mirror: 'x' },
+    { id: 'frus', kind: 'cyl', r: 10, h: 30, r2: 5 }, { id: 'cone', kind: 'cone', r: 30, h: 40 }, { id: 'sph', kind: 'sphere', r: 10 }, { id: 'tor', kind: 'torus', r: 20, tube: 5 },
+    { id: 'rbox', kind: 'box', size: [30, 20, 10], r: 2 }, { id: 'half', kind: 'lathe', profile: HALF }, { id: 'quarter', kind: 'lathe', profile: { circle: [30, 0, 5] }, angle: 90 },
+    { id: 'tube', kind: 'extrude', depth: 100, ...tube }, { id: 'pipe', kind: 'sweep', path: [[0, 0, 0], [30, 0, 40]], ...tube }, { id: 'plate', kind: 'extrude', profile: { points: [[0, 0], [100, 0], [100, 50], [0, 50]], fillet: 10 }, depth: 5 },
+    { id: 'g', kind: 'group', parts: [{ id: 'g1', kind: 'cyl', r: 10, h: 10 }, { id: 'g2', kind: 'box', size: [10, 10, 10], at: [100, 0, 0] }] }, { id: 'again', kind: 'ref', of: 'g', at: [0, 500, 0] },
+    { id: 'bev', kind: 'extrude', profile: { circle: [0, 0, 10] }, depth: 10, bevel: 1 }, { id: 'bent', kind: 'sweep', path: [[0, 0, 0], [50, 0, 0], [50, 50, 0]], profile: { circle: [0, 0, 2] } }, { id: 'loft', kind: 'loft', sections: [{ profile: { circle: [0, 0, 5] }, z: 0 }, { profile: { rect: [20, 20] }, z: 30 }] },
+    { id: 'prism', kind: 'prism', n: 6, r: 10, h: 5 }, { id: 'box', kind: 'box', size: [10, 20, 30] }, { id: 'elbow', kind: 'sweep', path: [[0, 0, 0], [50, 0, 0], [50, 50, 0]], profile: { rect: [2, 2] } },
+  ] }, {});
+  eq('round', 'no problems', B.problems, []);
+  const R = {}, is = (id, volume, area, size) => { eq('round', id + ' volume', R[id].volume / volume, 1, 1e-9); eq('round', id + ' area', R[id].area / area, 1, 1e-9); eq('round', id + ' size', R[id].size, size, 1e-6); eq('round', id + ' exact', R[id].approximate, false); };
+  takeoff(B).forEach((r) => { R[r.id] = r; });
+  is('cyl', PI * 4e4 * 3000, 2 * PI * 200 * 3200, [400, 400, 3000]);
+  is('turned', PI * 4e4 * 3000, 2 * PI * 200 * 3200, [400, 400, 3000]);
+  is('big', PI * 4e4 * 3000, 2 * PI * 200 * 3200, [400, 400, 3000]);
+  is('many', PI * 1000, 2 * PI * 10 * 20, [20, 20, 10]);
+  eq('round', 'all the copies', [R.many.count, R.many.volumeTotal / (PI * 10000)], [10, 1], 1e-9);
+  is('frus', PI * 10 * 175, PI * (125 + 15 * Math.hypot(5, 30)), [20, 20, 30]);
+  is('cone', PI * 900 * 40 / 3, PI * 30 * 80, [60, 60, 40]);
+  is('sph', 4 / 3 * PI * 1000, 4 * PI * 100, [20, 20, 20]);
+  is('tor', 2 * PI * PI * 20 * 25, 4 * PI * PI * 100, [50, 50, 10]);
+  is('rbox', 26 * 16 * 6 + 2 * (26 * 16 + 16 * 6 + 6 * 26) * 2 + PI * 4 * 48 + 4 / 3 * PI * 8, 2 * (26 * 16 + 16 * 6 + 6 * 26) + 2 * PI * 2 * 48 + 16 * PI, [30, 20, 10]);
+  is('half', PI * 100 * 20 + 2 * PI * (PI * 50) * (10 + 40 / (3 * PI)), 2 * PI * 100 + 2 * PI * (PI * 10) * (10 + 20 / PI), [40, 40, 20]);
+  is('quarter', PI / 2 * 30 * PI * 25, PI / 2 * 30 * 10 * PI + 2 * PI * 25, [35, 35, 10]);
+  is('tube', ringArea * 100, 2 * ringArea + 2 * PI * 99.5 * 100, [100, 100, 100]);
+  is('pipe', ringArea * 50, 2 * ringArea + 2 * PI * 99.5 * 50, [30 + 80, 100, 40 + 60]);
+  is('plate', (5000 - (4 - PI) * 100) * 5, 2 * (5000 - (4 - PI) * 100) + (300 - 80 + 20 * PI) * 5, [100, 50, 5]);
+  is('g1', PI * 1000, 2 * PI * 10 * 20, [20, 20, 10]);
+  is('again', PI * 1000 + 1000, 2 * PI * 10 * 20 + 600, [120, 20, 10]);
+  eq('round', 'no formula', ['flat', 'bev', 'bent', 'loft'].map((id) => R[id].approximate), [true, true, true, true]);
+  eq('round', 'stretched, its size is still true', R.flat.size, [40, 20, 10], 1e-6);
+  eq('round', 'flat ones are exact', ['prism', 'box', 'elbow'].map((id) => R[id].approximate), [false, false, false]);
+  const shown = (...ids) => { const items = ids.map((id) => ({ object: B.byId[id] })), box = new THREE.Box3(); items.forEach((item) => box.expandByObject(item.object)); return K.sizeOf(items, box); };
+  eq('round', 'tilted, as it stands', shown('tilted').size, [120 * Math.SQRT1_2, 20, 120 * Math.SQRT1_2], 1e-6);
+  eq('round', 'the size says so too', [shown('tilted').approximate, shown('bev').approximate, shown('bev', 'cyl').approximate], [false, true, true]);
+
+  // ---------------------------------------------------------------- copies: the amounts against what is drawn
+  const cube = (id, more) => ({ id, kind: 'box', size: [10, 10, 10], ...more }), group = (id, parts, more) => ({ id, kind: 'group', parts, ...more }), ref = (id, of, more) => ({ id, kind: 'ref', of, ...more });
+  const row3 = { array: { n: 3, d: [20, 0, 0] } }, grid4 = { array: { grid: [2, 2], d: [100, 100] } }, round4 = { array: { radial: 4, center: [200, 0, 0] } };
+  // [label, parts, pieces of 1000 mm3 of each part]
+  const NESTED = [
+    ['array in ref', [group('g', [cube('c', row3)]), ref('r', 'g')], { c: 3, r: 3 }],
+    ['ref in array', [cube('c'), group('g', [ref('i', 'c')], row3), ref('r', 'g', grid4)], { c: 1, i: 3, r: 4 }],
+    ['array of a ref with an array', [group('g', [cube('c', row3)]), ref('r', 'g', round4)], { c: 3, r: 12 }],
+    ['array in array in ref', [group('g', [group('h', [cube('c', row3)], grid4)], round4), ref('r', 'g', row3)], { c: 48, r: 36 }],
+    ['ref of ref', [group('g', [cube('c', row3)]), ref('r', 'g', grid4), ref('s', 'r'), ref('t', 's', row3)], { c: 3, r: 12, s: 3, t: 9 }],
+    ['ref of a group of refs', [group('g', [cube('c', row3)]), group('h', [ref('r', 'g', grid4), cube('d')]), ref('s', 'h', { array: { n: 2, d: [0, 900, 0] } })], { c: 3, r: 12, d: 1, s: 26 }],
+    ['mirror in ref', [group('g', [cube('c', { at: [50, 0, 0], mirror: 'x', ...row3 })]), ref('r', 'g')], { c: 6, r: 6 }],
+    ['mirror of ref', [group('g', [cube('c', { at: [50, 0, 0], ...row3 })]), ref('r', 'g', { at: [500, 0, 0], mirror: 'x', ...grid4 })], { c: 3, r: 24 }],
+    ['mirror in mirror', [group('g', [cube('c', { at: [50, 0, 0], mirror: 'x' })], { at: [0, 300, 0], mirror: 'y', ...row3 }), ref('r', 'g', { mirror: 'z', at: [0, 0, 90] })], { c: 12, r: 4 }],
+    ['turned inside out', [group('g', [cube('c'), cube('d', { at: [-90, 0, 0], scale: [-1, 1, 1] })]), ref('r', 'g')], { c: 1, d: 1, r: 2 }],
+    ['hidden in ref', [group('g', [cube('c', row3), cube('d', { hidden: true, at: [0, 99, 0] }), group('h', [cube('e')], { hidden: true })]), ref('r', 'g', grid4)], { c: 3, r: 12 }],
+    ['ref of hidden', [group('g', [cube('c', row3)], { hidden: true }), ref('r', 'g')], { r: 3 }],
+  ];
+  for (const [label, parts, pieces] of NESTED) {
+    const b = await K.build({ parts }, {}), rows = takeoff(b), drawn = {}, boxes = {}, corner = new THREE.Vector3();
+    eq('copies', label + ': no problems', b.problems, []);
+    K.meshItems(b.root).forEach((item) => {
+      const unit = new THREE.Box3().setFromBufferAttribute(item.geometry.attributes.position).getSize(corner);
+      drawn[item.partId] = (drawn[item.partId] || 0) + unit.x * unit.y * unit.z * Math.abs(item.matrix.determinant()) / 1000;
+    });
+    const told = Object.fromEntries(rows.filter((r) => !r.hidden).map((r) => [r.id, r.volumeTotal / 1000]));
+    Object.keys(pieces).forEach((id) => { eq('copies', label + ': ' + id, told[id], pieces[id], 1e-6); eq('copies', label + ': ' + id + ' area', rows.find((r) => r.id === id).areaTotal, pieces[id] * 600, 1e-6); });
+    eq('copies', label + ': all that is drawn', [Object.keys(told).sort(), Object.keys(drawn).sort()], [Object.keys(pieces).sort(), Object.keys(pieces).sort()]);
+    eq('copies', label + ': drawn', Object.keys(pieces).map((id) => drawn[id]), Object.values(pieces), 1e-6);
+  }
+  B = await K.build({ parts: [group('g', [{ id: 'c', kind: 'cyl', r: 10, h: 10, at: [50, 0, 0], mirror: 'x', ...row3 }, { id: 'wedge', kind: 'lathe', angle: 90, at: [0, 500, 0], mirror: 'x', profile: { circle: [30, 0, 5] } }]), ref('r', 'g', grid4), ref('turned', 'g', { rot: [0, 0, 30] })] }, {});
+  const taken = takeoff(B).find((r) => r.id === 'r'), spun = takeoff(B).find((r) => r.id === 'turned'), whole = 6 * PI * 1000 + 2 * (PI / 2 * 30 * PI * 25);
+  eq('copies', 'round ones, mirrored too, exact', [taken.volume / whole, taken.volumeTotal / whole / 4, spun.volume / whole], [1, 1, 1], 1e-9);
+  eq('copies', 'round ones say so', [taken.approximate, spun.approximate], [false, false]);
+  eq('copies', 'the size of one piece', [taken.size, spun.size].flat(), [200, 545, 15, 200, 545, 15], 1e-6);
 
   // ---------------------------------------------------------------- profiles, fillet, arcs
   const pp = (spec, vals) => K.profilePoints(spec, vals);
@@ -280,7 +358,7 @@ function flat(b) { return b[0].concat(b[1]); }
   eq('compose', 'no edges', B.byId.noe.children.length, 0);
   eq('compose', 'instanced edges merged', B.byId.lin.children[0].geometry.attributes.position.count, 24 * 4);
   const TA = {};
-  K.takeoff(am, B).forEach((r) => { TA[r.id] = r; });
+  takeoff(B).forEach((r) => { TA[r.id] = r; });
   eq('compose', 'takeoff array count', TA.lin.count, 4);
   eq('compose', 'takeoff array volume per piece', TA.lin.volume, 1000);
   eq('compose', 'takeoff total', TA.lin.volumeTotal, 4000);
@@ -378,10 +456,18 @@ function flat(b) { return b[0].concat(b[1]); }
   B = await K.build(tol, {});
   eq('tolerance', 'built ok parts', Object.keys(B.byId).sort(), ['ok1', 'ok2', 'ok3']);
   eq('tolerance', 'string numbers', flat(partBox(B, 'ok1')), [5, 0, 0, 15, 20, 30]);
-  eq('tolerance', 'clockwise + bad hole', K.takeoff(tol, B).find((r) => r.id === 'ok2').volume, (100 - PI * 4) * 2, 0.003);
+  eq('tolerance', 'clockwise + bad hole', takeoff(B).find((r) => r.id === 'ok2').volume, (100 - PI * 4) * 2, 0.003);
   eq('tolerance', 'problems by part', ['bad1', 'bad2', null, 'ok2', 'bad3', 'big', 'bad4'].every((id) => B.problems.some((p) => p.part === id)), true);
   eq('tolerance', 'hull flat msg', /flat/.test(B.problems.find((p) => p.part === 'bad3').msg), true);
   eq('tolerance', 'nan msg', B.problems.find((p) => p.part === 'bad1').msg, 'the result is not a finite number');
+  // ids that are names on a plain object's prototype are ordinary ids
+  const protoIds = { parts: [
+    { id: 'constructor', kind: 'box', size: [1, 1, 1] }, { id: '__proto__', kind: 'box', size: [1, 1, 1] },
+    { id: 'r1', kind: 'ref', of: 'toString' }, { id: 'r2', kind: 'ref', of: '__proto__' },
+  ] };
+  B = await K.build(protoIds, {});
+  eq('tolerance', 'proto ids built', ['constructor', '__proto__', 'r2'].map((id) => Object.prototype.hasOwnProperty.call(B.byId, id) && !!B.byId[id].isObject3D), [true, true, true]);
+  eq('tolerance', 'ref to a prototype name is unknown', B.problems.map((p) => p.part), ['r1']);
   B = await K.build(null, {});
   eq('tolerance', 'null model', [B.root.children.length, B.problems.length > 0], [0, true]);
   B = await K.build({ parts: [] }, {});
@@ -432,7 +518,7 @@ function flat(b) { return b[0].concat(b[1]); }
   eq('export', 'stl tris', sg.attributes.position.count / 3, expectTris);
   eq('export', 'stl bbox mm Z-up', sg.boundingBox.min.toArray().concat(sg.boundingBox.max.toArray()), [-210, 0, 0, 210, 50, 220], 1e-5);
   const sgv = (() => { let v = 0; const p = sg.attributes.position, a = new THREE.Vector3(), b2 = new THREE.Vector3(), c = new THREE.Vector3(); for (let i = 0; i < p.count; i += 3) { a.fromBufferAttribute(p, i); b2.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2); v += a.dot(b2.clone().cross(c)) / 6; } return v; })();
-  eq('export', 'stl volume (orientation)', sgv, 100000 + 3 * K.takeoff(ex, B).find((r) => r.id === 'r').volume + 2000, 1e-4);
+  eq('export', 'stl volume (orientation)', sgv, 100000 + 3 * takeoff(B).find((r) => r.id === 'r').volume + 2000, 1e-3); // an STL holds the facets
   const obj = K.exportOBJ(B.root);
   const og = new THREE.OBJLoader().parse(obj);
   const ob = new THREE.Box3().setFromObject(og, true);
@@ -464,7 +550,7 @@ function flat(b) { return b[0].concat(b[1]); }
   eq('import', 'unit cm + mat', flat(bboxOf(B.byId.f3)).concat([(() => { let n; B.byId.f3.traverse((o) => { if (o.isMesh) n = o.material.name; }); return n; })()]), [2000, 0, 0, 2400, 200, 100, 'steel'], 1e-4);
   eq('import', 'obj text', flat(bboxOf(B.byId.f4)), [0, 1000, 0, 1, 1002, 3], 1e-4);
   eq('import', 'bad file problem', B.problems.length === 1 && B.problems[0].part === 'f5', true);
-  eq('import', 'file takeoff closed', K.takeoff(fm, B).find((r) => r.id === 'f2').volume, 80 * 40 * 20, 1e-4);
+  eq('import', 'file takeoff closed', takeoff(B).find((r) => r.id === 'f2').volume, 80 * 40 * 20, 1e-4);
   const draco = (() => {
     const json = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, extensionsUsed: ['KHR_draco_mesh_compression'], extensionsRequired: ['KHR_draco_mesh_compression'] }) + '  ');
     const pad = (4 - (json.length % 4)) % 4, jl = json.length + pad, b = Buffer.alloc(20 + jl, 0x20);
@@ -472,7 +558,57 @@ function flat(b) { return b[0].concat(b[1]); }
     return new Uint8Array(b);
   })();
   eq('import', 'draco refused', await K.importMesh('x.glb', draco).then(() => 'loaded', (e) => /Draco/.test(e.message)), true);
-  eq('import', 'unknown ext', await K.importMesh('x.fbx', new Uint8Array(4)).then(() => 'loaded', (e) => /unsupported/.test(e.message)), true);
+  eq('import', 'unknown ext', await K.importMesh('x.xyz', new Uint8Array(4)).then(() => 'loaded', (e) => /unsupported/.test(e.message)), true);
+
+  // ---------------------------------------------------------------- a build that takes over what did not change
+  const pair = { params: { a: 100, b: 50 }, parts: [{ id: 'one', kind: 'box', size: ['a', 10, 10] }, { id: 'two', kind: 'box', size: ['b', 10, 10], mirror: 'x' }, { id: 'three', kind: 'ref', of: 'one' }] };
+  const first = await K.build(pair, {});
+  const oneBefore = first.byId.one, twoBefore = first.byId.two;
+  const second = await K.build(pair, { values: { b: 60 }, previous: first });
+  eq('reuse', 'same part, same object', second.byId.one === oneBefore, true);
+  eq('reuse', 'changed param, new object', second.byId.two === twoBefore, false);
+  eq('reuse', 'totals as a full build', [second.stats.parts, second.stats.triangles, second._records.map((r) => r.id).join()], (await K.build(pair, { values: { b: 60 } }).then((f) => [f.stats.parts, f.stats.triangles, f._records.map((r) => r.id).join()])));
+  eq('reuse', 'mirrored copy known', second.copies.two.length, 1);
+  eq('reuse', 'mirrored copy axes', second.copies.two[0].userData.mirrorAxes, ['x']);
+  const mats = { materials: { m: { color: '#112233' } }, parts: [{ id: 'one', kind: 'box', size: [1, 1, 1], mat: 'm' }] };
+  const plain = await K.build(mats, {}), wasOne = plain.byId.one;
+  mats.materials.m.color = '#445566';
+  eq('reuse', 'changed material, new object', (await K.build(mats, { previous: plain })).byId.one === wasOne, false);
+
+  // ---------------------------------------------------------------- arrays of a file: one draw a mesh; too many triangles
+  // copies of a file, and of a reference to a group with one: as many as are drawn (edges make each copy an object of its own)
+  for (const [src, edges] of ['chair.glb', 'part.stl', 'part.obj'].flatMap((name) => [[name], [name, true]])) {
+    const file = { id: 'f', kind: 'file', src: 'meshes/' + src, array: { n: 3, d: [5000, 0, 0] }, mirror: 'y', at: [0, 3000, 0], ...(edges ? { edges } : {}) };
+    const b = await K.build({ parts: [{ id: 'g', kind: 'group', parts: [file] }, { id: 'r', kind: 'ref', of: 'g', array: { n: 2, d: [0, 0, 9000] } }, { id: 'one', kind: 'ref', of: 'f' }] }, { files });
+    const total = {}, areaOf = {}, at = [0, 1, 2].map(() => new THREE.Vector3());
+    takeoff(b).forEach((r) => { const id = r.id.split('/')[0]; total[id] = (total[id] || 0) + r.areaTotal; });
+    K.meshItems(b.root).forEach((item) => {
+      const pos = item.geometry.attributes.position, index = item.geometry.index, n = index ? index.count : pos.count;
+      for (let i = 0; i < n; i += 3) {
+        at.forEach((v, k) => v.fromBufferAttribute(pos, index ? index.getX(i + k) : i + k).applyMatrix4(item.matrix));
+        areaOf[item.partId] = (areaOf[item.partId] || 0) + at[1].sub(at[0]).cross(at[2].sub(at[0])).length() / 2;
+      }
+    });
+    eq('import', src + (edges ? ' with edges' : '') + ': every copy counted', ['f', 'r', 'one'].map((id) => total[id] / areaOf[id]), [1, 1, 1], 1e-4);
+    eq('import', src + ': so many', [total.f / total.one, total.r / total.one], [6, 12], 1e-4);
+  }
+  // what a file says is approximate stays so in a reference to a group that holds it
+  const facets = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8));
+  facets.userData = { Approximate: true };
+  const roundFile = new Uint8Array(await new THREE.GLTFExporter().parseAsync(facets, { binary: true }));
+  B = await K.build({ parts: [{ id: 'g', kind: 'group', parts: [{ id: 'f', kind: 'file', src: 'meshes/round.glb' }] }, { id: 'r', kind: 'ref', of: 'g' }] }, { files: { 'meshes/round.glb': dataUrl(roundFile) } });
+  eq('import', 'approximate through a reference', takeoff(B).map((r) => r.approximate), [true, true]);
+  const row50 = await K.build({ parts: [{ id: 'f', kind: 'file', src: 'meshes/part.stl', array: { n: 50, d: [100, 0, 0] } }] }, { files });
+  let draws = 0;
+  row50.root.traverse((o) => { if (o.isMesh) draws++; });
+  eq('reuse', 'file array draws', draws, 1);
+  eq('reuse', 'file array box', flat(bboxOf(row50.byId.f)), [0, 0, 0, 4940, 20, 10], 1e-4);
+  const crowd = await K.build({ parts: [{ id: 'f', kind: 'file', src: 'meshes/part.stl', array: { grid: [300, 300], d: [100, 100] } }, { id: 's', kind: 'file', src: 'meshes/part.stl' }] }, { files });
+  eq('reuse', '90 000 copies of 12 triangles are fine', crowd.problems.length, 0);
+  const oneBall = await K.build({ parts: [{ id: 'b', kind: 'sphere', r: 5 }] }, {}), perBall = oneBall.stats.triangles;
+  const perSide = Math.ceil(Math.sqrt(10000000 / perBall)) + 1;
+  const tooMany = await K.build({ parts: [{ id: 'b', kind: 'sphere', r: 5, array: { grid: [perSide, perSide], d: [20, 20] } }, { id: 'ok', kind: 'box', size: [1, 1, 1] }] }, {});
+  eq('reuse', 'past the limit: left out, said', [tooMany.problems.map((p) => p.part).join(), !!tooMany.byId.b, !!tooMany.byId.ok], ['b', false, true]);
 
   // ---------------------------------------------------------------- performance
   const big = { params: { w: 100, s: 50 }, parts: [] };
@@ -493,6 +629,27 @@ function flat(b) { return b[0].concat(b[1]); }
   for (let i = 0; i < 25; i++) { t0 = process.hrtime.bigint(); const pb = await K.build(big, { values: { s: 52 + i } }); runs.push(Number(process.hrtime.bigint() - t0) / 1e6); if (i === 24) out.perfRebuilt = pb.stats.rebuilt; K.dispose(prev); prev = pb; }
   runs.sort((a, b) => a - b);
   out.perf = { cold, warmMedian: runs[12], parts: p1.stats.parts, problems: p1.problems.length };
+
+  // ---------------------------------------------------------------- limits known before anything is built
+  const doubling = (levels) => ({ parts: [{ id: 'g0', kind: 'group', parts: [{ id: 'b', kind: 'box', size: [1, 1, 1] }] }].concat(Array.from({ length: levels }, (_, i) =>
+    ({ id: 'g' + (i + 1), kind: 'group', parts: [{ id: 'a' + i, kind: 'ref', of: 'g' + i }, { id: 'c' + i, kind: 'ref', of: 'g' + i, at: [2, 0, 0] }] }))) });
+  const instanceProblems = (model) => K.validate(model, []).filter((p) => p.msg.includes('100000 instances')).map((p) => p.part);
+  eq('limits', 'references of references: 5 levels', instanceProblems(doubling(5)), []);
+  eq('limits', 'references of references: 16 levels', instanceProblems(doubling(16)), ['g16']);
+  eq('limits', 'references of references: 60 levels', instanceProblems(doubling(60)).length, 45);
+  const kept = await K.build(doubling(20), {});
+  eq('limits', 'the levels that fit are built, the rest left out', [!!kept.byId.g15, !!kept.byId.g16, !!kept.byId.g20], [true, false, false]);
+  const row = (n) => ({ n, d: [1, 0, 0] });
+  eq('limits', 'an array of a reference to an array', instanceProblems({ parts: [{ id: 'g', kind: 'group', parts: [{ id: 'b', kind: 'box', size: [1, 1, 1], array: row(400) }] }, { id: 'r', kind: 'ref', of: 'g', array: row(300) }] }), ['r']);
+  eq('limits', 'arrays of groups with nothing in them', instanceProblems({ parts: [{ id: 'g', kind: 'group', array: row(1000), parts: [{ id: 'h', kind: 'group', array: row(1000), parts: [] }] }] }), ['g']);
+  eq('limits', 'a full array still fits', instanceProblems({ parts: [{ id: 'b', kind: 'box', size: [1, 1, 1], array: row(100000) }] }), []);
+  const ring = (n) => Array.from({ length: n }, (_, i) => [50 + 10 * Math.cos(i / n * 2 * Math.PI), 10 * Math.sin(i / n * 2 * Math.PI)]), trail = (n) => Array.from({ length: n }, (_, i) => [i * 30, Math.sin(i) * 3, 0]);
+  t0 = Date.now();
+  const heavy = await K.build({ parts: [{ id: 'sweep', kind: 'sweep', profile: ring(3000), path: trail(1500) }, { id: 'lathe', kind: 'lathe', profile: ring(9000) }, { id: 'ok', kind: 'sweep', profile: ring(12), path: trail(20) }] }, {});
+  eq('limits', 'a shape too detailed is not built', [heavy.problems.map((p) => p.part), !!heavy.byId.ok, Date.now() - t0 < 2000], [['sweep', 'lathe'], true, true]);
+  t0 = Date.now();
+  const crowdOfSweeps = await K.build({ parts: Array.from({ length: 30 }, (_, i) => ({ id: 's' + i, kind: 'sweep', profile: ring(300), path: trail(1000).map((p) => [p[0], p[1], i]), array: row(10) })) }, {});
+  eq('limits', 'shapes past what may be drawn are not built', [crowdOfSweeps.problems.length, crowdOfSweeps.stats.rebuilt], [29, 1]);
   out.total = Date.now() - t00;
   console.log(JSON.stringify(out));
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
@@ -509,7 +666,7 @@ class ModelBuildTests(unittest.TestCase):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(SCRIPT)
-            r = subprocess.run([NODE, path, str(BUNDLE), str(BUILD)], capture_output=True, text=True, encoding="utf-8", timeout=300)
+            r = subprocess.run([NODE, path, str(BUNDLE), str(BUILD), str(BUILD.with_name("quantities.js"))], capture_output=True, text=True, encoding="utf-8", timeout=300)
         finally:
             os.unlink(path)
         if r.returncode != 0:
@@ -526,7 +683,11 @@ class ModelBuildTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_source_is_ascii(self):
-        BUILD.read_bytes().decode("ascii")
+        for source in set((TYPES / "model").glob("*.js")) - {TYPES / "model" / "model.js"}:  # those node reads too
+            source.read_bytes().decode("ascii")
+
+    def test_unchanged_parts_are_taken_over(self):
+        self.check("reuse")
 
     def test_expressions(self):
         self.check("expr")
@@ -536,6 +697,12 @@ class ModelBuildTests(unittest.TestCase):
 
     def test_kinds(self):
         self.check("kinds")
+
+    def test_round_shapes_have_their_true_amounts(self):
+        self.check("round")
+
+    def test_amounts_count_every_copy_that_is_drawn(self):
+        self.check("copies")
 
     def test_profiles(self):
         self.check("profile")
@@ -560,6 +727,9 @@ class ModelBuildTests(unittest.TestCase):
 
     def test_import_and_files(self):
         self.check("import")
+
+    def test_limits_are_known_before_building(self):
+        self.check("limits")
 
     def test_performance(self):
         p = self.out["perf"]

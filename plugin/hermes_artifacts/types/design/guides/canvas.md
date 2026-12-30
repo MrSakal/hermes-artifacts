@@ -11,12 +11,13 @@
 - Both: `size` (px or `s`|`m`|`l`|`xl`|`xxl`), `bold`, `italic`, `page`, `color`; sticky `fill`
   `gray`|`red`|`orange`|`green`|`teal`|`blue`|`purple`|`pink`.
 - `link`: a card; `url` (http/https) required, `text` = title (else host), `w`.
-- `rect` `oval` `pen` `line` `arrow` `image`: the user's; leave them.
+- `rect` `oval` `pen` `line` `arrow`: the user's; leave them.
 
 ## Pages
 
 `pages`: `[{"id", "name"}]` (≤40; ids `[A-Za-z0-9_-]{1,40}`); a board or note's `page` = its id (none =
-first page); `launch` `{"view": "canvas", "page": "<id>"}` opens on one.
+first page); `launch` `{"view": "canvas", "page": "<id>"}` opens on one. A board's `locked` and the
+canvas `thumbnail` (a board path) are the user's; keep them.
 
 ## Layout guides (in a `boards` entry; canvas only)
 

@@ -7,20 +7,33 @@ fixed and this module reloadable makes a plugin update take effect without resta
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
 from typing import Any, Optional
 
-from . import boards, diagnostics, docs, history, live, render, running, sheets, store
-from .server import inject_bridge
+from . import asks, boards, bundle, diagnostics, docs, history, live, merge, render, running, sheets, store
+from .server import ASSETS, inject_bridge
 
 
 class ApiError(Exception):
     def __init__(self, status: int, detail: str):
         super().__init__(detail)
         self.status, self.detail = status, detail
+
+
+def _retitled_readme(aid: str, old: str, new: str) -> dict:
+    """A design system renamed: its README.md with the first "# <old name>" line as "# <new name>" ({} when it has none)."""
+    p = store.version_dir(aid) / "README.md"
+    if not p.is_file():
+        return {}
+    text = store.read_text(p)
+    m = re.search(r"^#[ \t]+(.+?)[ \t]*#*[ \t]*$", text, re.M)
+    if not m or m.group(1).strip() != old.strip():
+        return {}
+    return {"README.md": text[:m.start()] + "# " + new + text[m.end():]}
 
 
 def _view(m: dict, base=None, extras: Optional[tuple] = None) -> dict:
@@ -50,6 +63,27 @@ def copy_title(title: str, word: str, titles) -> str:
         n += 1
 
 
+SOURCE_FILE_MAX = 512 * 1024  # bytes of one file the source view shows; a larger one is listed without its text
+SOURCE_TOTAL_MAX = 4 * 1024 * 1024  # bytes of text the source view gets in all
+
+
+def _source_texts(aid: str, names: list, version: Optional[int]) -> list:
+    """The source view's files: [{name, text}] for each UTF-8 text file, text None for a binary or a file over
+    the caps (named, so the view can say it is left out)."""
+    out, total = [], 0
+    for name in names:
+        data = store.read_file(aid, name, version)
+        text = None
+        if len(data) <= SOURCE_FILE_MAX and total + len(data) <= SOURCE_TOTAL_MAX and b"\0" not in data:
+            try:
+                text = data.decode("utf-8")
+                total += len(data)
+            except UnicodeDecodeError:
+                pass
+        out.append({"name": name, "text": text})
+    return out
+
+
 # A typed artifact's document is its type's runtime (250-560 KB, the same for every artifact of the type) with
 # one content tag before </head>. The host may cache the runtime part ("shell", the bridge already in it) by its
 # hash and fetch only the content: GET artifacts/<id>/html?split=1 -> {id, version, type, shell: <hash>,
@@ -58,6 +92,13 @@ def copy_title(title: str, word: str, titles) -> str:
 # head + content + tail, byte for byte what GET artifacts/<id>/html answers.
 _SHELLS: dict = {}  # hash -> (head, tail)
 _SHELL_OF: dict = {}  # kind -> (runtime html, bridge tag, hash): made again when either changes
+
+
+def _paper() -> str:
+    """assets/paper.js (a page as a PDF) with the two functions of the kit it shares, which a page has no kit for."""
+    kit = (render.TYPES_DIR / "_kit" / "kit.js").read_text("utf-8")
+    shared = [re.search(rf"\n  function {name}\(.*?\n  }}\n", kit, re.S).group(0) for name in ("textLines", "pdfText")]
+    return (ASSETS / "paper.js").read_text("utf-8").replace("/* kit: textLines, pdfText */", "".join(shared))
 
 
 def _shell(kind: str) -> Optional[str]:
@@ -136,13 +177,13 @@ _SAVE_PATHS = {"slides": r"^(deck\.json|slides/[A-Za-z0-9_-]{1,64}\.html|img/[A-
                "design": r"^(canvas\.json|[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){0,3}\.dc\.html"
                          r"|uploads/[A-Za-z0-9_-]{1,64}\.(png|jpe?g|gif|webp))$",
                # Model: the model and the meshes brought in (a data: URL of any type, stored as the file).
-               "model": r"^(model\.json|meshes/[A-Za-z0-9_-]{1,64}\.(glb|gltf|stl|obj|ply|3mf))$",
-               # Motion: the page's own records of what the user retyped, recolored, refaced or recut.
-               "motion": r"^modules/(retyped|recolored|refaced|recut|retouched)\.json$",
-               # Design System: tokens, the brand book, component guidelines, asset uploads.
+               "model": r"^(model\.json|meshes/[A-Za-z0-9_-]{1,64}\.(glb|gltf|stl|obj|ply|3mf|ifc))$",  # ifc: taken away once it is a GLB
+               # Motion: the page's own records of what the user retyped, recolored, refaced, recut, retouched or added.
+               "motion": r"^modules/(retyped|recolored|refaced|recut|retouched|added)\.json$",
+               # Design System: tokens, the brand book, component guidelines, asset uploads and group notes.
                "design-system": r"^(design-system\.json|tokens\.json|README\.md|[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.md"
                                 r"|components/[A-Za-z_][A-Za-z0-9_]{0,63}/README\.md"
-                                r"|assets/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(png|jpe?g|gif|webp|svg)"
+                                r"|assets/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/([A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(png|jpe?g|gif|webp|svg)|README\.md)"
                                 r"|fonts/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(woff2?|ttf|otf))$"}
 _IMG_PATH = re.compile(r"\.(png|jpe?g|gif|webp)$", re.I)
 # An image the slide editor uploads: a data: URI of one of these, stored as the binary file.
@@ -151,9 +192,10 @@ _IMG_URI = re.compile(r"^data:image/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)
 _FONT_PATH = re.compile(r"\.(woff2?|ttf|otf)$", re.I)
 _FONT_URI = re.compile(r"^data:(?:font/[a-z0-9.+-]+|application/(?:font-woff2?|x-font-[a-z]+|vnd\.ms-opentype|octet-stream));base64,([A-Za-z0-9+/=]+)$")
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+META_TEXT_MAX = 300  # a title or a description at most (plugin.js META_CHARS, store.update_meta): every gallery card carries both
 FOLDER_MAX = 40  # a new gallery folder's name at most (plugin.js FOLDER_MAX); older, longer ones keep working
 # A mesh the model page brings in: any data: URL (browsers name these types inconsistently).
-_MESH_PATH = re.compile(r"^meshes/.+\.(glb|gltf|stl|obj|ply|3mf)$", re.I)
+_MESH_PATH = re.compile(r"^meshes/.+\.(glb|gltf|stl|obj|ply|3mf|ifc)$", re.I)
 _ANY_URI = re.compile(r"^data:[^,]*;base64,([A-Za-z0-9+/=]+)$")
 # An SVG the Design System page uploads (Assets): text or a base64 data: URI, kept only when static.
 _SVG_PATH = re.compile(r"\.svg$", re.I)
@@ -187,7 +229,6 @@ def design_system(dsid: Optional[str], version: Optional[int] = None) -> dict:
 def _holds(aid: str, n: int, files: dict) -> bool:
     """Version n has each of a save's files as it sent them (None: no such file). A JSON file the publish
     wrote again (a deck's design system records) counts by its value."""
-    import base64
     for rel, val in files.items():
         try:
             have = store.read_file(aid, rel, n)
@@ -209,6 +250,136 @@ def _holds(aid: str, n: int, files: dict) -> bool:
     return True
 
 
+# Types whose page goes on with its edit over a newer version (its saves hold all of it, on the version it knows whole)...
+_SAVES_OVER = {"slides", "dashboard", "motion", "design-system", "design", "model"}
+# ...and those of them whose files are put together where both sides changed one (_merged).
+_PUT_TOGETHER = {"dashboard", "motion", "design-system", "design"}
+
+
+def _deck_entry(aid: str, rel: str, n: int):
+    """What deck.json of version n says of the slide a slides/<id>.html file is of (a slide drawn from its layout)."""
+    try:
+        deck = json.loads(store.read_file(aid, "deck.json", n))
+        return next((s for s in deck.get("slides") or [] if isinstance(s, dict) and f"slides/{s.get('id')}.html" == rel), None)
+    except (FileNotFoundError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def _merged(aid: str, base: int, theirs: int, files: dict) -> Optional[dict]:
+    """A dashboard's, a design's or a design system's files, or a film's records, put together with version ``theirs``, both made on
+    ``base``: what each side changed is apart in one or two files. None where both changed the same part."""
+    meta = store.get_meta(aid)
+    records, kept = meta.get("type") == "motion", {v["n"] for v in meta["versions"]}
+    merge_file = merge.merge_system_file if meta.get("type") == "design-system" else merge.merge_file
+
+    def text(rel, n):
+        try:
+            return store.read_file(aid, rel, n).decode("utf-8")
+        except FileNotFoundError:
+            if records and n in kept:
+                return None  # a film without hand changes of this kind
+            raise
+    out = {}
+    try:
+        for rel, mine in files.items():
+            if not store.file_differs(aid, rel, base, theirs):
+                out[rel] = mine
+            elif records:
+                out[rel] = merge.merge_record(rel, text(rel, base), mine, text(rel, theirs))
+            elif isinstance(mine, str):
+                out[rel] = merge_file(rel, text(rel, base), mine, text(rel, theirs))
+            else:
+                return None  # a file taken away here, changed there
+    except (merge.Clash, FileNotFoundError, ValueError):
+        return None
+    return out
+
+
+def _saved(aid: str, meta: dict, merged: bool = False) -> dict:
+    """The answer to a save that is the newest version now."""
+    n = meta["versions"][-1]["n"]
+    answer = {"ok": True, "version": n, **({"merged": True} if merged else {})}
+    if meta.get("type") == "design-system":
+        # What the save had the server write (tokens.css, manifest, api/ cards, README): shown without a reload.
+        made = set(meta["versions"][-1].get("derived") or []) | {"README.md"}
+        there = store.list_files(aid, n)
+        answer["generated"] = {r: store.read_file(aid, r, n).decode("utf-8", "replace") for r in sorted(made) if r in there}
+    return answer
+
+
+def _save_over(aid: str, base: int, files: dict, edit: Optional[str], seq: int = 0) -> dict:
+    """A page's save typed on version ``base``, with a newer one published since. Where nobody else touched its files,
+    it goes on top of the newest (merged). Else it becomes a version of its own, on the one it was typed on (kept: its
+    number), and the newest comes again after it, so that one loads. What this editing session saved itself since
+    ``base`` is nobody else's."""
+    with store._meta_lock():
+        meta = store.get_meta(aid)
+        versions = meta["versions"]
+        newest = versions[-1]["n"]
+        mine = {v["n"] for v in versions if edit and v.get("edit") == edit}
+
+        def changed_by_others(rel):
+            return (store.file_differs(aid, rel, base, newest) and store.introduced(aid, rel, newest) not in mine) or (
+                _deck_entry(aid, rel, base) != _deck_entry(aid, rel, newest))
+        if versions[-1].get("restored") and len(versions) > 1 and _holds(aid, versions[-2]["n"], files):
+            return {"ok": False, "conflict": True, "kept": versions[-2]["n"], "version": newest}  # the same save again
+        clashing = [rel for rel in files if changed_by_others(rel)]
+        others = [v["n"] for v in versions if v["n"] > base and v["n"] not in mine]
+        if meta.get("type") in _PUT_TOGETHER and others:
+            # this session's own merge is on top by now: what it was put together with is asked, not the newest
+            together = _merged(aid, base, others[-1], files)
+            clashing = list(files) if together is None else []
+            files = together or files
+        if not clashing:
+            merged = store.publish(aid=aid, base=True, files=files, by="user", edit=edit, seq=seq)
+            return _saved(aid, merged, bool(others))
+        typed_on = base if any(v["n"] == base for v in versions) else newest
+        whole = {rel: {"base64": base64.b64encode(store.read_file(aid, rel, typed_on)).decode("ascii")}
+                 for rel in store.list_files(aid, typed_on)}
+        whole.update(files)
+        # The newest may itself be the restore after this session's last kept one, which goes now: then what that restored.
+        source = versions[-1].get("restored")
+        source = source if any(v["n"] == source for v in versions) else newest
+        kept = store.publish(aid=aid, files={rel: content for rel, content in whole.items() if content is not None}, by="user",
+                             edit=edit, seq=seq, kept=list(files))
+        return {"ok": False, "conflict": True, "kept": kept["versions"][-1]["n"], "version": history.restore(aid, source)["version"]}
+
+
+def _count(value) -> int:
+    """A page's count: a whole number from 1 on, else 0 (none)."""
+    return value if type(value) is int and 0 < value < 2 ** 53 else 0
+
+
+def _save(aid: str, files: dict, base: Optional[int], edit: Optional[str], late: bool = False, seq: int = 0) -> dict:
+    """A page's save of ``files`` (checked), typed on version ``base``. Under the lock from the first look at the versions:
+    a save that waited for a publish to end is one over a newer version. ``late``: what a page that is gone had left to
+    save, sent again by the host; it may have landed long ago, under versions that came since, and may be older than what
+    its own session saved after it. ``seq`` tells: the page's count of what it handed the host, 0 when it says none; in a
+    save, the last one whose words are all in it."""
+    with store._meta_lock():
+        m = _meta(aid)
+        vs = m["versions"]
+        if late:
+            if not base:
+                raise ValueError("a late save says which version it was typed on")
+            saved = max((v.get("seq", 0) for v in vs if edit and v.get("edit") == edit), default=0)
+            if 0 < seq <= saved or any(v["n"] > base and _holds(aid, v["n"], files) for v in vs):
+                return _saved(aid, m)
+            if base != vs[-1]["n"] and not (seq and saved):
+                edit = None  # older than its session's last save, or newer: put beside it as anybody else's
+        if base and base != vs[-1]["n"]:
+            # The same save sent again (the host resends one whose connection dropped before its answer): if it
+            # landed, the latest version is it on its base (or, folded, its session's), and that version is the
+            # answer, not a conflict.
+            again = (len(vs) > 1 and base == vs[-2]["n"]) or (edit and vs[-1].get("edit") == edit)
+            if again and _holds(aid, vs[-1]["n"], files):
+                return _saved(aid, m, len(vs) > 1 and base < vs[-2]["n"])
+            if m.get("type") in _SAVES_OVER:
+                return _save_over(aid, base, files, edit, seq)
+            return {"ok": False, "conflict": True, "version": vs[-1]["n"]}
+        return _saved(aid, store.publish(aid=aid, base=True, files=files, by="user", edit=edit, seq=seq))
+
+
 def _op(aid: str, op: str, a: dict) -> dict:
     """Operations an artifact page asks for through the bridge. The page is untrusted: only these."""
     if op == "storage.get":
@@ -221,6 +392,14 @@ def _op(aid: str, op: str, a: dict) -> dict:
     if op in ("send", "ask"):
         item = store.inbox_add(aid, a.get("text", ""), a.get("data"), kind=op)
         return {"ok": True, "id": item["id"]}
+    if op == "files.add":
+        return store.upload_add(aid, str(a.get("name", "")), str(a.get("data", "")))
+    if op == "files.list":
+        return {"files": store.upload_list(aid)}
+    if op == "files.read":
+        return store.upload_read(aid, str(a.get("name", "")))
+    if op == "files.remove":
+        return store.upload_remove(aid, str(a.get("name", "")))
     if op == "save":
         m = _meta(aid)
         pat = _SAVE_PATHS.get(m.get("type", "page"))
@@ -251,15 +430,9 @@ def _op(aid: str, op: str, a: dict) -> dict:
                 val = {"base64": fm.group(1)}
             out[str(rel)] = val
         files = out
-        vs = m["versions"]
-        if a.get("base_version") and a["base_version"] != vs[-1]["n"]:
-            # The same save sent again (the host resends one whose connection dropped before its answer): if it
-            # landed, the latest version is it on its base, and that version is the answer, not a conflict.
-            if len(vs) > 1 and a["base_version"] == vs[-2]["n"] and _holds(aid, vs[-1]["n"], files):
-                return {"ok": True, "version": vs[-1]["n"]}
-            return {"ok": False, "conflict": True, "version": vs[-1]["n"]}
-        nm = store.publish(aid=aid, base=True, files=files, by="user")
-        return {"ok": True, "version": nm["versions"][-1]["n"]}
+        # edit: the page's editing session; its saves fold into one version (store.publish)
+        edit = a.get("edit") if isinstance(a.get("edit"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", a["edit"]) else None
+        return _save(aid, files, _int(a.get("base_version")), edit, a.get("late") is True, _count(a.get("seq")))
     if op == "preview.set":
         # A picture of the version the page shows (a model's view) for the gallery: no version, not an edit.
         v = _int(a.get("version"))
@@ -273,7 +446,8 @@ def _op(aid: str, op: str, a: dict) -> dict:
         m = _meta(aid)
         if m.get("type") != "design-system":
             raise ValueError("only a design system can be made the default")
-        store.settings_set("default_design_system", aid if a.get("on", True) else None)
+        if "on" in a:  # without `on`: only which one is the default
+            store.settings_set("default_design_system", aid if a["on"] else None)
         return {"ok": True, "default": store.settings().get("default_design_system")}
     if op == "dataset.run":
         params = a.get("params") if isinstance(a.get("params"), dict) else {}
@@ -284,6 +458,8 @@ def _op(aid: str, op: str, a: dict) -> dict:
     if op == "history.diff":
         return history.diff(aid, _int(a.get("version")) or 0)
     if op == "history.restore":
+        if _meta(aid).get("type") in ("doc", "sheet", "board"):  # its files are what it was published as: the edits and suggestions since would go
+            raise ValueError("a doc, sheet or board goes back from its own version history")
         return history.restore(aid, _int(a.get("version")) or 0)
     if op == "dataset.call":
         return live.loader_call(aid, str(a.get("id", "")), str(a.get("tool", "")), a.get("args"), version=_int(a.get("version")))
@@ -293,7 +469,7 @@ def _op(aid: str, op: str, a: dict) -> dict:
     if op == "dataset.decline":
         # Declining only ever takes a permission away, so the page may.
         p = live.pending(aid, str(a.get("id", "")), _int(a.get("version")), dialog=False)
-        store.set_approval(aid, p["call"], p["tool"], False)
+        live.set_approval(aid, p["call"], p["tool"], False)
         return {"ok": True, "call": p["call"], "allowed": False}
     if op == "dataset.test":
         params = a.get("params") if isinstance(a.get("params"), dict) else {}
@@ -362,12 +538,11 @@ def _op(aid: str, op: str, a: dict) -> dict:
     if op == "doc.ask":
         # "@Hermes …" typed in the doc, or "Edit with Hermes" on a selection: into the chat (the host
         # words the message), and kept in the inbox with where it was asked.
-        _meta(aid)
-        kind = a.get("kind") if a.get("kind") in ("edit", "convert") else "ask"
-        data = {"kind": kind, "tab": str(a.get("tab") or "")[:40], "blocks": [str(b)[:40] for b in (a.get("blocks") or [])][:50],
-                "selection": str(a.get("selection") or "")[:2000]}
-        item = store.inbox_add(aid, str(a.get("text", ""))[:4000], data, kind="doc-" + kind)
-        return {"ok": True, "id": item["id"]}
+        kind = a.get("kind") or "ask"
+        if kind not in ("ask", "edit", "convert"):
+            raise ApiError(400, "kind: ask, edit or convert")
+        more = {"target": a["target"]} if a.get("target") is not None else {}
+        return _ask(aid, "doc", "doc-" + kind, a, texts=("tab", "selection"), ids="blocks", kind=kind, **more)
     if op.startswith("sheet."):
         return _sheet_op(aid, op, a)
     if op.startswith("board."):
@@ -375,6 +550,22 @@ def _op(aid: str, op: str, a: dict) -> dict:
     if op == "reply.get":
         return {"reply": store.reply_get(aid, str(a.get("request", "")))}
     raise ApiError(400, f"op {op!r} not allowed here")
+
+
+def _ask(aid: str, artifact_type: str, item_kind: str, a: dict, texts: tuple = (), ids: str = "", **data) -> dict:
+    """A live page's request to Hermes, kept in the inbox: only of its own type, only the fields named here (the host
+    shows the person the same ones), refused rather than cut when too long (store.inbox_add)."""
+    if _meta(aid).get("type") != artifact_type:
+        raise ApiError(400, f"only a {artifact_type} asks this way")
+    for name in texts:
+        data[name] = a.get(name) or ""
+        if not isinstance(data[name], str):
+            raise ApiError(400, f"{name}: text")
+    if ids:
+        data[ids] = a.get(ids) or []
+        if not isinstance(data[ids], list) or not all(isinstance(i, str) for i in data[ids]):
+            raise ApiError(400, f"{ids}: a list of ids")
+    return {"ok": True, "id": store.inbox_add(aid, a.get("text", ""), data, kind=item_kind)["id"]}
 
 
 def _sheet_op(aid: str, op: str, a: dict) -> dict:
@@ -405,11 +596,7 @@ def _sheet_op(aid: str, op: str, a: dict) -> dict:
         raise ValueError(e.message)
     if op == "sheet.ask":
         # "Ask Hermes" about a selection: into the chat (the host words the message), kept in the inbox.
-        _meta(aid)
-        data = {"sheet": str(a.get("sheet") or "")[:40], "range": str(a.get("range") or "")[:40],
-                "selection": str(a.get("selection") or "")[:4000]}
-        item = store.inbox_add(aid, str(a.get("text", ""))[:4000], data, kind="sheet-ask")
-        return {"ok": True, "id": item["id"]}
+        return _ask(aid, "sheet", "sheet-ask", a, texts=("sheet", "tab", "range", "selection"))
     raise ApiError(400, f"op {op!r} not allowed here")
 
 
@@ -431,17 +618,16 @@ def _board_op(aid: str, op: str, a: dict) -> dict:
         if op == "board.at":
             return boards.at_rev(aid, _int(a.get("rev")) or 0)
         if op == "board.restore":
-            return boards.restore(aid, _int(a.get("rev")) or 0)
+            cid = a.get("cid")
+            return boards.restore(aid, _int(a.get("rev")) or 0, cid=cid[:80] if isinstance(cid, str) else None)
     except boards.BoardError as e:
         if e.code == "absent":
             raise FileNotFoundError(e.message)
         raise ValueError(e.message)
     if op == "board.ask":
         # "Ask Hermes" about the selected items: into the chat (the host words the message), kept in the inbox.
-        _meta(aid)
-        data = {"ids": [str(i)[:40] for i in (a.get("ids") or [])][:50]}
-        item = store.inbox_add(aid, str(a.get("text", ""))[:4000], data, kind="board-ask")
-        return {"ok": True, "id": item["id"]}
+        more = _int(a.get("selected"))  # how many are selected, when the page could not name them all
+        return _ask(aid, "board", "board-ask", a, ids="ids", **({"selected": more} if more else {}))
     raise ApiError(400, f"op {op!r} not allowed here")
 
 
@@ -490,42 +676,44 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
                 raise ApiError(400, "this type takes no design system")
             if dsid not in (None, "none") and _meta(str(dsid)).get("type") != "design-system":
                 raise ApiError(400, "not a design system")
-            per = dict(store.settings().get("design_system_for") or {})
-            per.pop(kind, None)
-            if dsid:
-                per[kind] = str(dsid)
-            store.settings_set("design_system_for", per or None)
+            with store._meta_lock():
+                per = dict(store.settings().get("design_system_for") or {})
+                per.pop(kind, None)
+                if dsid:
+                    per[kind] = str(dsid)
+                store.settings_set("design_system_for", per or None)
             return {"design_system_for": per}
         if parts == ["folders"] and method == "POST":
             # A gallery folder (New › Folder, Move to › create; its chip's Rename and Delete folder).
             name = " ".join(str(body.get("name") or "").split())[:60]
             if not name:
                 raise ApiError(400, "a folder needs a name")
-            have = list(store.settings().get("folders") or [])
-            if len(name) > FOLDER_MAX and name not in have and "rename" not in body and not body.get("delete"):
-                raise ApiError(400, f"a folder name is at most {FOLDER_MAX} characters")
-            if "rename" in body:
-                # In its place in the list; what is in it moves along (into a folder of that name, if one is there).
-                new = " ".join(str(body.get("rename") or "").split())[:60]
-                if not new:
-                    raise ApiError(400, "a folder needs a name")
-                if len(new) > FOLDER_MAX and new != name:
+            with store._meta_lock():
+                have = list(store.settings().get("folders") or [])
+                if len(name) > FOLDER_MAX and name not in have and "rename" not in body and not body.get("delete"):
                     raise ApiError(400, f"a folder name is at most {FOLDER_MAX} characters")
-                out: list = []
-                for f in (new if f == name else f for f in have):
-                    if f not in out:
-                        out.append(f)
-                store.settings_set("folders", out)
-                for m in store.list_all():
-                    if m.get("folder") == name:
-                        store.update_meta(m["id"], folder=new)
-            elif body.get("delete"):
-                store.settings_set("folders", [f for f in have if f != name])
-                for m in store.list_all():
-                    if m.get("folder") == name:
-                        store.update_meta(m["id"], folder="")
-            elif name not in have:
-                store.settings_set("folders", have + [name])
+                if "rename" in body:
+                    # In its place in the list; what is in it moves along (into a folder of that name, if one is there).
+                    new = " ".join(str(body.get("rename") or "").split())[:60]
+                    if not new:
+                        raise ApiError(400, "a folder needs a name")
+                    if len(new) > FOLDER_MAX and new != name:
+                        raise ApiError(400, f"a folder name is at most {FOLDER_MAX} characters")
+                    out: list = []
+                    for f in (new if f == name else f for f in have):
+                        if f not in out:
+                            out.append(f)
+                    store.settings_set("folders", out)
+                    for m in store.list_all():
+                        if m.get("folder") == name:
+                            store.update_meta(m["id"], folder=new)
+                elif body.get("delete"):
+                    store.settings_set("folders", [f for f in have if f != name])
+                    for m in store.list_all():
+                        if m.get("folder") == name:
+                            store.update_meta(m["id"], folder="")
+                elif name not in have:
+                    store.settings_set("folders", have + [name])
             return {"folders": store.settings().get("folders") or []}
         if parts == ["trash"] and method == "GET":
             # Deleted artifacts, kept store.TRASH_DAYS days (newest deletion first). What is past its time
@@ -563,6 +751,8 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
             if got is None:
                 raise ApiError(404, "unknown shell: GET the html without split")
             return {"hash": parts[1], "head": got[0], "tail": got[1]}
+        if parts == ["vendor", "paper.js"] and method == "GET":
+            return {"name": "paper.js", "text": _paper()}
         if len(parts) == 2 and parts[0] == "vendor" and method == "GET":
             p = (_VENDOR / parts[1]).resolve()
             if p.parent != _VENDOR.resolve() or not p.is_file() or p.suffix != ".js":
@@ -574,7 +764,8 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
                 if method == "GET":
                     m = _meta(aid)
                     vdir = store.version_dir(aid)
-                    return dict(_view(m), size=sum(e.stat().st_size for _, e in store.walk_files(vdir)),
+                    return dict(_view(m), size=sum(e.stat().st_size for _, e in store.walk_files(vdir))
+                                + sum(f["size"] for f in store.upload_list(aid)),
                                 type_label=m.get("type", "page"))
                 if method == "DELETE":
                     _meta(aid)
@@ -589,7 +780,7 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
                     raise ApiError(404, "unknown version or page")
                 shown = int(vdir.name[1:])  # the version answered (the latest when v is left out)
                 if str(query.get("export", "")).lower() in ("1", "true", "yes"):
-                    # A page's Export: its own document, bundled, standalone: no host bridge, no line map. A
+                    # A page's Export: its own document, bundled, standalone: no host bridge (bundle.standalone), no line map. A
                     # typed artifact exports from its own page (its Export menu), not from here.
                     if kind != "page":
                         raise ApiError(400, "a typed artifact exports from its own page")
@@ -597,7 +788,7 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
                         html = render.render(m, vdir, page=query.get("page") or None, lines=False)
                     except FileNotFoundError:
                         raise ApiError(404, "unknown version or page")
-                    return {"id": aid, "version": shown, "type": kind, "html": html}
+                    return {"id": aid, "version": shown, "type": kind, "html": bundle.standalone(html)}
                 if str(query.get("split", "")).lower() in ("1", "true", "yes") and kind != "page":
                     shell = _shell(kind)
                     if shell:
@@ -627,7 +818,10 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
             elif rest == ["files"] and method == "GET":
                 _meta(aid)
                 try:
-                    return {"files": store.list_files(aid, _int(query.get("v")))}
+                    names = store.list_files(aid, _int(query.get("v")))
+                    if str(query.get("text", "")).lower() in ("1", "true", "yes"):
+                        return {"files": _source_texts(aid, names, _int(query.get("v")))}
+                    return {"files": names}
                 except FileNotFoundError:
                     raise ApiError(404, "unknown version")
             elif rest == ["duplicate"] and method == "POST":
@@ -635,15 +829,20 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
                 word = str(body.get("word") or "").strip()
                 word = word if 0 < len(word) <= 30 and not re.search(r"[()\s]", word) else "copy"
                 title = copy_title(m["title"], word, [x["title"] for x in store.list_all()])
-                new = store.publish(path=str(store.version_dir(aid)), title=title,
-                                    description=m.get("description", ""), type=m.get("type", "page"),
-                                    session=m.get("session"))
-                return _view(store.get_meta(new["id"]))
+                return _view(store.duplicate(aid, title))
             elif rest == ["meta"] and method == "POST":
-                _meta(aid)
-                return _view(store.update_meta(aid, title=body.get("title"), pinned=body.get("pinned"),
-                                               session=body.get("session"), folder=body.get("folder"),
-                                               opened=body.get("opened")))
+                for field in ("title", "description"):
+                    if len(str(body.get(field) or "")) > META_TEXT_MAX:
+                        raise ApiError(400, f"a {field} is at most {META_TEXT_MAX} characters")
+                before = _meta(aid)
+                m = store.update_meta(aid, title=body.get("title"), description=body.get("description"), pinned=body.get("pinned"),
+                                      session=body.get("session"), folder=body.get("folder"),
+                                      opened=body.get("opened"))
+                if before.get("type") == "design-system" and m["title"] != before["title"]:
+                    # A design system's name is its index's title: renamed there, as a version (its
+                    # tokens.css, manifest and README follow; the README's "# <old name>" too).
+                    m = store.publish(aid=aid, base=True, files=_retitled_readme(aid, before["title"], m["title"]), title=m["title"], by="user")
+                return _view(m)
             elif rest == ["approval"] and method == "POST":
                 # Host only (a page reaches nothing but /op): the live query Hermes Desktop shows in its own
                 # approval dialog, then the user's answer. {id, version, args?} shows it; with `allowed` and
@@ -658,9 +857,27 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
                 # allowlist lacks and the command that adds them, for Hermes Desktop's own dialog to show.
                 _meta(aid)
                 return live.allow_help(aid)
+            elif rest == ["grants"] and method in ("GET", "POST"):
+                # Host only (a page reaches nothing but /op): the user's yes to the page's model calls
+                # (hermes.sample), given in Hermes Desktop's own dialog and taken back from its title menu.
+                _meta(aid)
+                if method == "POST":
+                    store.sample_grant(aid, body.get("sample") is True)
+                return {"sample": store.sample_granted(aid)}
             elif rest == ["chat"] and method == "GET":
                 # Host only (a page reaches nothing but /op): is the artifact's chat still there?
                 return chat_status(_meta(aid).get("session"))
+            elif rest in (["ask"], ["ask", "undo"]) and method == "POST":
+                # Host only: a request to Hermes about the artifact begins (its mark), or what it changed is taken back.
+                _meta(aid)
+                if rest == ["ask"]:
+                    return asks.mark(aid)
+                if _int(body.get("version")) is None:
+                    raise ApiError(400, "version: the one the request's mark names")
+                try:
+                    return asks.undo(aid, {**body, "version": _int(body.get("version"))})
+                except store.Refusal as e:
+                    raise ApiError(409, str(e))
             elif rest in (["diag"], ["shown"]) and method == "POST":
                 # Host only (a page reaches nothing but /op, and no op is named diag or shown): what the host
                 # saw of a page it shows, for ha_check. The host attaches the version IT holds for that frame
@@ -697,6 +914,12 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
             elif len(rest) == 3 and rest[0] == "comments" and rest[2] == "resolve" and method == "POST":
                 _meta(aid)
                 return store.comment_resolve(aid, rest[1], bool(body.get("resolved", True)))
+            elif len(rest) == 3 and rest[0] == "comments" and rest[2] == "edit" and method == "POST":
+                _meta(aid)
+                return store.comment_edit(aid, rest[1], str(body.get("text", "")))
+            elif len(rest) == 2 and rest[0] == "comments" and method == "DELETE":
+                _meta(aid)
+                return {"ok": True, "deleted": store.comment_delete(aid, rest[1])}
             elif len(rest) == 3 and rest[0] == "comments" and rest[2] == "react" and method == "POST":
                 _meta(aid)
                 try:
@@ -715,6 +938,8 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
         raise ApiError(404 if e.status == "missing" else 400, e.message)
     except FileNotFoundError as e:
         raise ApiError(404, f"not found: {e}")
+    except TimeoutError as e:  # another process held store._meta_lock too long: nothing was changed
+        raise ApiError(503, str(e))
     except PermissionError as e:
         # A plugin file another program (a virus scanner, a backup, another writer here) held open past
         # store.read_text's and write_atomic's retries: nothing was changed; the same request a moment

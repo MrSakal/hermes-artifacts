@@ -3,11 +3,14 @@ environment, folder, no shell), reused, answers the same as a one-shot process, 
 killed on a timeout, replaced when it dies or its files change, ended when idle and on unload; a computation
 it cannot take runs as a one-shot process."""
 
+import json
 import os
+import random
 import shutil
 import subprocess
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import threading
 import time
 import unittest
@@ -62,6 +65,76 @@ class WorkerTests(unittest.TestCase):
         t = time.perf_counter()
         calc.run(BOOK)
         self.assertLess(time.perf_counter() - t, 0.1)  # no node start
+
+    def whole(self, book):
+        """Every value of ``book`` computed by a new process, its cells written in the opposite order."""
+        turned = [{**s, "cells": dict(reversed(s["cells"].items()))} for s in book]
+        return self.shown(calc._once(calc.node_path(), calc._request("en", sheets=turned), turned))
+
+    def shown(self, values):
+        return json.dumps([{k: v for k, v in vals.items() if v is not None} for vals in values], sort_keys=True)
+
+    def test_changed_cells_alone_give_the_values_of_a_whole_calculation(self):
+        dice = random.Random(4)
+        pivot = '=PIVOT(F1:G4,"rows","Kind","sum","Sum")'
+        formulas = ("=A1+B2", "=SUM(A1:B4)", "=COUNTA(T!A:A)", "=SUM(S!2:2)", "=A2/B1", "=T!B2", "=T!A3&\"x\"", "=S!C1", "=D1", "=ROWS(A:A)", "=NOPE(1)",
+                    "=IFERROR(T!C2,S!B3)", "=IFERROR(A1,1)", "=TODAY()&A2", "=COUNTIF(A1:D5,\">1\")", "=B7", "=T!C8+1", pivot, pivot)
+        book = [{"name": name, "cells": {"F1": "Kind", "G1": "Sum", "F2": "x", "G2": 1, "F3": "y", "G3": 2}, "charts": []} for name in "ST"]
+        undo = []
+        for step in range(80):
+            for _ in range(dice.randint(1, 3)):
+                back = undo and dice.random() < 0.25
+                cells, cell = dice.choice(book)["cells"], dice.choice("ABCDFGIJ") + str(dice.randint(1, 5))
+                value = dice.choice((None, 0, 1, True, 2.5, "a", *formulas))
+                if back:
+                    cells, cell, value = undo.pop()
+                else:
+                    undo.append((cells, cell, cells.get(cell)))
+                if value is None:
+                    cells.pop(cell, None)
+                else:
+                    cells[cell] = value
+            if step:
+                self.assertIsNotNone(calc._changes(self.worker().book, book))
+            self.assertEqual(self.shown(calc.run(book)), self.whole(book), (step, book))
+
+    def test_a_circle_gives_the_same_whichever_cell_is_computed_first(self):
+        cycle = {"error": "#CYCLE!"}
+        found = (  # as two random workbooks had them: a lookup and a count hide that what they read leads back
+            ({"D4": "=VLOOKUP(1,A5:F13,2,FALSE)", "D9": 5, "D12": "=SUM(A3:D9)"}, {"D4": cycle, "D12": cycle}),
+            ({"C4": "=MAX(B5:F7)", "B5": 2, "E6": 14, "F4": "=COUNTA(D:F)", "H3": "=COUNTIF(A2:F11,\">2\")"}, {"C4": 14, "F4": cycle, "H3": 2}),
+            ({"A1": "=IFERROR(B1,1)", "B1": "=IFERROR(C1,2)", "C1": "=B1+A1", "D1": "=IFERROR(A1,7)"}, {"A1": cycle, "B1": cycle, "C1": cycle, "D1": 7}),
+            ({**{f"A{i}": f"=IFERROR(A{i + 1},{i})" for i in range(1, 400)}, "A400": "=A150", "B1": "=IFERROR(A1,0)"},
+             {**{f"A{i}": cycle for i in range(150, 401)}, **{f"A{i}": 149 for i in range(1, 150)}, "B1": 149}))
+        for cells, values in found:
+            for order in (list(cells), list(reversed(cells))):
+                book = [{"name": "S", "cells": {}, "charts": []}]
+                for cell in order:  # each edit on its own, then all at once
+                    book[0]["cells"][cell] = cells[cell]
+                    if len(cells) < 10:
+                        self.assertEqual(self.shown(calc.run(book)), self.whole(book), book)
+                self.assertEqual(self.shown(calc.run(book)), self.shown([values]))
+                self.assertEqual(self.whole(book), self.shown([values]))
+
+    def test_a_new_pivot_table_reaches_formulas_that_read_a_cell_it_fills(self):
+        cells = {"F1": "Kind", "G1": "Sum", "F2": "x", "G2": 4, "D1": "=B3"}
+        book = [{"name": "S", "cells": cells, "charts": []}]
+        self.assertEqual(calc.run(book)[0]["D1"], 0)
+        cells["A1"] = '=PIVOT(F1:G2,"rows","Kind","sum","Sum")'
+        self.assertEqual(calc.run(book)[0]["D1"], 4)
+        del cells["A1"]
+        self.assertEqual(calc.run(book)[0]["D1"], 0)
+
+    def test_what_makes_it_another_workbook_is_sent_whole(self):
+        cells = {"A1": 1, "A2": True, "A3": "x"}
+        old = [{"name": "S", "charts": [], "cells": cells}]
+        self.assertEqual(calc._changes(old, [{"name": "S", "charts": [], "cells": {"A1": True, "A2": True, "B1": 0}}]), [{"A1": True, "A3": None, "B1": 0}])
+        self.assertEqual(calc._changes(old, [{**old[0], "cells": dict(cells)}]), [{}])
+        self.assertIsNone(calc._changes(old, [{**old[0], "name": "T"}]))
+        self.assertIsNone(calc._changes(old, [{**old[0], "charts": ["F2"]}]))
+        self.assertIsNone(calc._changes(old, old + old))
+        with mock.patch.object(calc, "MAX_CHANGES", 2):
+            self.assertIsNone(calc._changes(old, [{**old[0], "cells": {}}]))
 
     def test_started_exactly_as_the_runner(self):
         real = subprocess.Popen
@@ -119,8 +192,8 @@ class WorkerTests(unittest.TestCase):
             with mock.patch.object(calc, "RUNNER", boom):
                 self.assertIsNone(calc.run(BOOK))  # and as a one-shot process it exits 7 too
                 self.assertGreater(calc._state["off_until"], time.monotonic())
-                with mock.patch.object(calc, "_once", return_value=["once"]) as once:
-                    self.assertEqual(calc.run(BOOK), ["once"])
+                with mock.patch.object(calc, "_once", return_value=[{"A3": 1}, {}]) as once:
+                    self.assertEqual(calc.run(BOOK), [{"A3": 1}, {}])
                     once.assert_called_once()
         finally:
             os.unlink(boom)

@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -26,7 +27,7 @@ class EditTests(unittest.TestCase):
         d = live.dataset(self.aid, "q")
         store.set_approval(self.aid, live.call_id(d["tool"], d["args"], d["rules"]), d["tool"], True)
         r = live.edit_args(self.aid, "q", {"sql": "SELECT 2", "tool": "terminal"}, base_version=1)
-        self.assertEqual(r, {"ok": True, "version": 2})
+        self.assertEqual((r["ok"], r["version"]), (True, 2))
         spec = json.loads(store.read_file(self.aid, "dashboard.json").decode())
         self.assertEqual(spec["datasets"]["q"]["source"]["tool"], "mcp_db_query")  # the tool can't change
         self.assertEqual(spec["datasets"]["q"]["source"]["args"]["sql"], "SELECT 2")

@@ -1,5 +1,7 @@
 /* Injected into every artifact page. Talks only to the parent shell over a MessagePort. */
 (function () {
+  var anchors = window.hermesAnchor; // assets/anchor.js, put before this script; not left on the page
+  delete window.hermesAnchor;
   if (window.hermes) return;
   // Protocol 4 (the hello's v): besides ops and events, the page sends the host "ready" (once per load),
   // "diag" (the page's errors) and, when the host's port message says v >= 3, "alive" every 2 s; and (4) says
@@ -75,6 +77,39 @@
   }
   document.addEventListener("DOMContentLoaded", scrollbars);
 
+  // The host's light/dark mode, the one thing a page gets from its theme (its palette and fonts are its own,
+  // types/page/GUIDE.md): data-theme on the root, and color-scheme on a :where(:root) rule put first into <head>
+  // (specificity 0) so the page's own wins. Live on every "theme"; a card has no host, so it reads the mode the
+  // host wrote into <meta name="hermes-theme">.
+  var MODE_ID = "hermes-color-scheme";
+  var modeWritten = null; // the data-theme this bridge set last: one the page set itself is left alone
+  function publishMode(theme) {
+    try {
+      var mode = theme && theme.mode;
+      if (mode !== "dark" && mode !== "light") return;
+      var mine = document.getElementById(MODE_ID);
+      var root = document.documentElement, pageMode = root.getAttribute("data-theme");
+      // A page that set its own data-theme keeps its own color-scheme too.
+      if (pageMode !== null && pageMode !== modeWritten) {
+        if (mine) mine.remove();
+        return;
+      }
+      if (!mine) {
+        mine = document.createElement("style");
+        mine.id = MODE_ID;
+        var head = document.head || document.documentElement;
+        head.insertBefore(mine, head.firstChild);
+      }
+      mine.textContent = ":where(:root){color-scheme:" + mode + "}";
+      root.setAttribute("data-theme", mode);
+      modeWritten = mode;
+    } catch (_) {}
+  }
+  try {
+    var themeMeta = document.querySelector('meta[name="hermes-theme"]');
+    if (themeMeta) publishMode(JSON.parse(themeMeta.getAttribute("content") || "null"));
+  } catch (_) {}
+
   function offlineError(msg) { var e = new Error(msg); e.__hermesOffline = true; return e; }
   function call(op, args) {
     return new Promise(function (resolve, reject) {
@@ -85,12 +120,44 @@
       port ? port.postMessage(msg) : queue.push(msg);
     });
   }
+  // The page turned picking on itself (pick) and the host has not said "on" since: an "off" it sent before it heard of
+  // that (its first word to a page just opened) is old, and would drop the click that comes right after Comment.
+  var askedToPick = false;
   function emit(event, detail) { // page -> host, no answer expected
+    if (event === "pick-start") askedToPick = true;
+    else if (event === "picked" || event === "comment" || event === "pick-cancel") askedToPick = false;
     var msg = { event: event, detail: detail };
     if (port) port.postMessage(msg);
     else if (queuedEvents < MAX_QUEUED_EVENTS) { queuedEvents++; queue.push(msg); }
   }
   function send(msg) { try { if (port) port.postMessage(msg); } catch (_) {} }
+  var UNSENT_MS = 200, UNSENT_MAX = 500000; // shortcut: a longer edit is not held (the window's store is a few MB), until the host has a bigger one
+  var afterAnswer = null; // set while something is held
+  // Every held save has a number, and a save says up to which one its words hold them all (seq): one of those sent late,
+  // after that save, is an old copy.
+  var heldCopy = 1, savedCopy = 1;
+  /** Has the host hold what read() says waits to be saved, for as long as it waits. -> look(): something may wait now
+   *  that no key or press in this window tells of. */
+  function holdUnsent(read) {
+    var timer = null, held = "";
+    function tell() {
+      clearTimeout(timer); timer = null;
+      var began = performance.now(), calls = read(), now = calls && calls.length ? JSON.stringify(calls) : "";
+      if (now.length > UNSENT_MAX) now = "";
+      if (now !== held) {
+        held = now; heldCopy++;
+        if (now) calls.forEach(function (c) { if (c.op === "save") c.args.seq = heldCopy; });
+        emit("unsent", now && JSON.stringify(calls));
+      }
+      afterAnswer = held ? tell : null;
+      if (calls && calls.length) soon(Math.max(UNSENT_MS, 20 * (performance.now() - began))); // until it is saved; never more than a twentieth of the time
+    }
+    function soon(ms) { if (!timer) timer = setTimeout(tell, ms); }
+    ["input", "keyup", "pointerup"].forEach(function (type) { window.addEventListener(type, function () { soon(UNSENT_MS); }, true); });
+    window.addEventListener("beforeunload", tell);
+    window.addEventListener("pagehide", tell);
+    return function () { soon(UNSENT_MS); };
+  }
   // An event that comes before anyone listens (the port can arrive while the page is still loading)
   // is kept, and the first listener for it gets the last one. A state the host sends once and again only
   // when it changes (STICKY: the comment threads) goes to every listener that comes later too: this bridge
@@ -98,7 +165,7 @@
   // threads sent before its script ran. Nor would a page's own pick (a deck's blank, a design's artboards) hear
   // that picking is on when the host armed it right after the frame opened ("comment-mode": the bridge listens
   // to it from the start too; V6d, the first pick of a deck just opened made no draft).
-  var early = {}, last = {}, STICKY = { pins: 1, "comment-mode": 1 };
+  var early = {}, last = {}, STICKY = { pins: 1, "comment-mode": 1, "single-keys": 1 };
   function on(name, fn) {
     (listeners[name] = listeners[name] || []).push(fn);
     var has = Object.prototype.hasOwnProperty;
@@ -122,12 +189,18 @@
     port = e.ports[0];
     failed = false; // a port after the timeout: the page works again from here on
     hostV = typeof d.v === "number" ? d.v : 0;
+    if (!d.hot) hotDeliver(null); // a host that hands no snapshot over (the browser viewer)
     port.onmessage = function (ev) {
       var r = ev.data;
       if (r && r.event) {
         if (r.event === "theme") {
           var ta = r.detail && r.detail.vars && r.detail.vars.accent; if (typeof ta === "string" && /^(rgb|#)/.test(ta)) hostAccent = ta;
           hostBars = r.detail && r.detail.vars; scrollbars();
+          publishMode(r.detail);
+        }
+        if (r.event === "comment-mode") {
+          if (askedToPick && !(r.detail && r.detail.on)) return;
+          askedToPick = false;
         }
         fire(r.event, r.detail);
         return;
@@ -136,6 +209,9 @@
       if (!p) return;
       pending.delete(r.id);
       r.ok ? p.resolve(r.value) : p.reject(new Error(r.error || "bridge error"));
+      // Once the page has taken the answer in, and before it lets a newer version replace it: the host would save again, over
+      // the newest, what it still holds of a page that is gone.
+      if (afterAnswer) setTimeout(afterAnswer, 0);
     };
     queue.splice(0).forEach(function (m) { port.postMessage(m); });
     queuedEvents = 0;
@@ -161,6 +237,156 @@
     try { window.parent.postMessage({ __hermes_bridge: 1, kind: "hello", v: PROTOCOL }, "*"); } catch (_) {}
     setTimeout(goOffline, 10000);
   } else goOffline(); // opened on its own: there is no host to wait for
+
+  // hermes.hot: what the user typed survives a new version. As the next version loads behind this page, the host
+  // asks it for its snapshot ("hot-take") and hands that to the new page ("hot"); nothing is kept anywhere else.
+  var HOT_MAX_CHARS = 256 * 1024; // plugin.js HOT_MAX_CHARS
+  var hotTake = null, hotData = null, hotGot = false, hotWaiting = [];
+  function hotDeliver(data) {
+    if (hotGot) return;
+    hotGot = true;
+    hotData = data;
+    hotWaiting.splice(0).forEach(function (fn) { try { fn(hotData); } catch (e) { setTimeout(function () { throw e; }); } });
+  }
+  on("hot", function (d) {
+    var data = null;
+    try { data = d && typeof d.json === "string" ? JSON.parse(d.json) : null; } catch (_) {}
+    hotDeliver(data);
+  });
+  on("offline", function () { hotDeliver(null); });
+  on("hot-take", function () {
+    var json = null;
+    try { json = hotTake ? JSON.stringify(hotTake()) : null; } catch (e) { console.warn("hermes.hot: the snapshot failed: " + e); }
+    if (json && json.length > HOT_MAX_CHARS) { console.warn("hermes.hot: the snapshot is over 256 KB, not kept"); json = null; }
+    emit("hot", { json: json || null });
+  });
+
+  // hermes.files: a File the user gave the page, sent as base64 under a name the host accepts (store.py
+  // _UPLOAD_NAME: letters, digits, space . _ - ( ), at most 100 characters); the host checks it again.
+  function uploadName(name) {
+    var n = String(name || "file").replace(/[^\p{L}\p{N}_ .()-]+/gu, "-").replace(/^[^\p{L}\p{N}]+/u, "");
+    var dot = n.lastIndexOf(".");
+    return n.length > 100 && dot > 0 ? n.slice(0, 100 - (n.length - dot)) + n.slice(dot) : n;
+  }
+  // Copy as Markdown (the host's Export of a page): the document as Markdown, without scripts, styles, hidden
+  // parts or the host's own marks. A list that draws only the rows in view hands all of them over in the
+  // "hermes:export" event (window): e.detail.setRows(selector, rows), rows [{column label: text}], put in that
+  // element's place as a table.
+  var MD_SKIP = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, HEAD: 1, svg: 1, SVG: 1, CANVAS: 1, IFRAME: 1, BUTTON: 1, SELECT: 1 };
+  var MD_BLOCK = /^(DIV|SECTION|ARTICLE|MAIN|HEADER|FOOTER|NAV|ASIDE|FIGURE|FIGCAPTION|DL|DT|DD|FORM|FIELDSET|DETAILS|SUMMARY|BODY)$/;
+  function mdWrap(mark, text) { // the spaces round the words stay outside the marks
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
+    return m[2] ? m[1] + mark + m[2] + mark + m[3] : text;
+  }
+  function mdCell(v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim().replace(/\|/g, "\\|"); }
+  function mdGrid(head, body) {
+    if (!head.length) return "";
+    var line = function (cells) { return "| " + head.map(function (_, i) { return mdCell(cells[i]); }).join(" | ") + " |\n"; };
+    return line(head) + "|" + head.map(function () { return " --- |"; }).join("") + "\n" + body.map(line).join("");
+  }
+  function mdRows(table) {
+    var rows = [];
+    Array.prototype.forEach.call(table.childNodes, function (c) {
+      if (c.tagName === "TR") rows.push(c);
+      else if (/^(THEAD|TBODY|TFOOT)$/.test(c.tagName || "")) Array.prototype.forEach.call(c.childNodes, function (r) { if (r.tagName === "TR") rows.push(r); });
+    });
+    return rows.map(function (r) {
+      return Array.prototype.filter.call(r.childNodes, function (c) { return c.tagName === "TD" || c.tagName === "TH"; })
+        .map(function (c) { return c.textContent; });
+    });
+  }
+  function markdownOf(root, given) {
+    function kids(n, indent) {
+      return Array.prototype.map.call(n.childNodes, function (c) { return walk(c, indent); }).join("");
+    }
+    function walk(n, indent) {
+      if (n.nodeType === 3) return n.data.replace(/\s+/g, " ");
+      if (n.nodeType !== 1 || MD_SKIP[n.tagName] || n.hidden || n.hasAttribute("data-hermes-ui") || n.getAttribute("aria-hidden") === "true") return "";
+      for (var i = 0; i < given.length; i++) {
+        if (given[i].el !== n) continue;
+        var cols = [];
+        given[i].rows.forEach(function (r) { Object.keys(r || {}).forEach(function (k) { if (cols.indexOf(k) < 0) cols.push(k); }); });
+        return "\n\n" + mdGrid(cols, given[i].rows.map(function (r) { return cols.map(function (k) { return r && r[k]; }); })) + "\n";
+      }
+      var st = window.getComputedStyle ? getComputedStyle(n) : null;
+      if (st && (st.display === "none" || st.visibility === "hidden")) return "";
+      var t = n.tagName, inner;
+      if (/^H[1-6]$/.test(t)) return "\n\n" + "######".slice(0, +t[1]) + " " + kids(n, indent).trim() + "\n\n";
+      if (t === "P" || t === "BLOCKQUOTE") {
+        inner = kids(n, indent).trim();
+        return "\n\n" + (t === "P" ? inner : inner.replace(/^/gm, "> ")) + "\n\n";
+      }
+      if (t === "BR") return "\n";
+      if (t === "HR") return "\n\n---\n\n";
+      if (t === "STRONG" || t === "B") return mdWrap("**", kids(n, indent));
+      if (t === "EM" || t === "I") return mdWrap("*", kids(n, indent));
+      if (t === "CODE") return "`" + n.textContent + "`";
+      if (t === "PRE") return "\n\n```\n" + n.textContent.replace(/\n$/, "") + "\n```\n\n";
+      if (t === "IMG") return n.getAttribute("alt") ? "[" + n.getAttribute("alt") + "]" : "";
+      if (t === "A") {
+        var href = n.getAttribute("href") || "";
+        inner = kids(n, indent).trim();
+        return href && !/^(javascript|data):/i.test(href) && inner ? "[" + inner + "](" + href + ")" : inner;
+      }
+      if (t === "UL" || t === "OL") {
+        var k = 0, out = "\n";
+        Array.prototype.forEach.call(n.childNodes, function (li) {
+          if (li.tagName !== "LI") return;
+          var body = kids(li, indent + "   ").replace(/\n{2,}/g, "\n").trim();
+          out += indent + (t === "OL" ? ++k + ". " : "- ") + body + "\n";
+        });
+        return out + "\n";
+      }
+      if (t === "TABLE") { var rows = mdRows(n); return "\n\n" + mdGrid(rows[0] || [], rows.slice(1)) + "\n"; }
+      inner = kids(n, indent);
+      return MD_BLOCK.test(t) ? "\n\n" + inner + "\n\n" : inner;
+    }
+    return walk(root, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  }
+  on("export-markdown", function () {
+    var given = [];
+    try {
+      window.dispatchEvent(new CustomEvent("hermes:export", { detail: { setRows: function (selector, rows) {
+        var el = null;
+        try { el = document.querySelector(selector); } catch (_) {}
+        if (el && Array.isArray(rows)) given.push({ el: el, rows: rows });
+      } } }));
+    } catch (_) {}
+    var text = "";
+    try { text = markdownOf(document.body, given); } catch (e) { console.warn("hermes: Copy as Markdown failed: " + e); }
+    emit("markdown", { text: text });
+  });
+  /** The page as a PDF ("export-pdf" {scripts, title}: the PDF library and assets/paper.js, run only now). */
+  on("export-pdf", function (d) {
+    var had = window.PDFLib;
+    Promise.resolve().then(function () {
+      (d.scripts || []).forEach(function (text) {
+        var script = document.createElement("script");
+        script.textContent = text;
+        document.documentElement.appendChild(script); script.remove();
+      });
+      var made = window.hermesPaper, library = window.PDFLib;
+      delete window.hermesPaper;
+      if (had === undefined) delete window.PDFLib; else window.PDFLib = had;
+      return made(library, String(d.title || ""));
+    }).then(function (pdf) { emit("pdf", pdf); }, function (e) { emit("pdf", { error: String(e && e.message || e).slice(0, 300) }); });
+  });
+
+  function addFiles(files) {
+    return Promise.all(files.map(function (file) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result).split(",")[1] || ""); };
+        reader.onerror = function () { reject(reader.error); };
+        reader.readAsDataURL(file);
+      }).then(function (data) {
+        return call("files.add", { name: uploadName(file.name), data: data });
+      }).then(function (entry) {
+        entry.url = URL.createObjectURL(file);
+        return entry;
+      });
+    }));
+  }
 
   // --- a gallery card (the host's <meta name="hermes-thumb"> before this script) ---------------------------
   // No host answers a card: its calls fail as above, and a page that calls in a loop would put an "Uncaught
@@ -514,7 +740,13 @@
 
   // --- comments: the host turns pick mode on, the page reports the element clicked ----------
   var picking = false, hoverBox = null, hoverAt = null, pins = [];
+  /** The way to an element; in a page that shows one of several parts at a time (a deck's slide: data-comment-scope, the
+   *  part's own selector) from that part, since another may use the same ids. */
   function selectorOf(el) {
+    var scope = el && el.closest && el.closest("[data-comment-scope]"), path = pathOf(el), part = scope && scope.getAttribute("data-comment-scope");
+    return !part || path === part || path.indexOf(part + " ") === 0 ? path : part + " " + path;
+  }
+  function pathOf(el) {
     if (!el || el === document.body || el === document.documentElement) return "body";
     if (el.id && /^[A-Za-z][\w-]*$/.test(el.id)) return "#" + el.id;
     var parts = [];
@@ -576,8 +808,124 @@
     }
     return best && best.el;
   }
+  // ---- a word or a dragged region of a free-form page (the host's comment-mode {words: true}): the word under the
+  // pointer is tinted, a drag tints what it covers; the tint stays while its comment is written. The comment is on
+  // the element that holds them, its title says which words.
+  var byWords = false, dragStart = null, dragging = false, dragEnded = 0, tintStyle = null;
+  var DRAG_PX = 6, DRAG_CLICK_MS = 300, QUOTE_MAX = 60, SECTION_MAX = 40;
+  function tint(ranges) {
+    if (!(window.CSS && CSS.highlights && typeof Highlight === "function")) return;
+    CSS.highlights.delete("hermes-comment");
+    if (!ranges.length) return;
+    if (!tintStyle) {
+      tintStyle = document.createElement("style");
+      tintStyle.setAttribute("data-hermes-ui", "");
+      document.documentElement.appendChild(tintStyle);
+    }
+    tintStyle.textContent = "::highlight(hermes-comment){background-color:color-mix(in srgb," + mark() + " 35%,transparent)}";
+    var words = new Highlight();
+    ranges.forEach(function (range) { words.add(range); });
+    CSS.highlights.set("hermes-comment", words);
+  }
+  /** The word at a point of the window, a Range; null where there is none. */
+  function wordAt(x, y) {
+    var caret = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null, node = caret && caret.startContainer;
+    if (!node || node.nodeType !== 3) return null;
+    var text = node.nodeValue, start = caret.startOffset, end = start;
+    while (start > 0 && /\S/.test(text[start - 1])) start--;
+    while (end < text.length && /\S/.test(text[end])) end++;
+    if (start === end) return null;
+    var word = document.createRange();
+    word.setStart(node, start); word.setEnd(node, end);
+    var hit = Array.prototype.some.call(word.getClientRects(), function (r) { return x >= r.left - 1 && x <= r.right + 1 && y >= r.top && y <= r.bottom; });
+    return hit ? word : null;
+  }
+  function crosses(r, area) { return r.width > 0 && r.height > 0 && r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top; }
+  /** The words an area covers, a Range per text node, in the page's order. */
+  function wordsIn(area) {
+    var found = [], node, range = document.createRange();
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: function (n) {
+      if (n.nodeType === 3) return /\S/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      if (n.hasAttribute("data-hermes-ui") || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(n.tagName)) return NodeFilter.FILTER_REJECT;
+      return !n.children.length && !crosses(n.getBoundingClientRect(), area) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    } });
+    while ((node = walker.nextNode())) {
+      range.selectNodeContents(node);
+      if (!crosses(range.getBoundingClientRect(), area)) continue;
+      var words = /\S+/g, word, first = -1, last = -1;
+      while ((word = words.exec(node.nodeValue))) {
+        range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length);
+        if (!crosses(range.getBoundingClientRect(), area)) continue;
+        if (first < 0) first = word.index;
+        last = word.index + word[0].length;
+      }
+      if (first < 0) continue;
+      var covered = document.createRange();
+      covered.setStart(node, first); covered.setEnd(node, last);
+      found.push(covered);
+    }
+    return found;
+  }
+  function dragArea(e) {
+    return { left: Math.min(dragStart.x, e.clientX), top: Math.min(dragStart.y, e.clientY), right: Math.max(dragStart.x, e.clientX), bottom: Math.max(dragStart.y, e.clientY) };
+  }
+  window.addEventListener("pointermove", function (e) {
+    if (!dragStart) return;
+    if (!picking || !e.buttons) { dragStart = null; dragging = false; tint([]); return; } // let go outside the page
+    if (!dragging && Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) < DRAG_PX) return;
+    dragging = true;
+    var area = dragArea(e);
+    tint(wordsIn(area));
+    hoverBox = hoverBox || box(mark());
+    hoverBox.style.display = "";
+    hoverBox.style.left = area.left - 2 + "px"; hoverBox.style.top = area.top - 2 + "px";
+    hoverBox.style.width = area.right - area.left + "px"; hoverBox.style.height = area.bottom - area.top + "px";
+  }, true);
+  /** The drag's end: a comment on what it covered; on nothing, picking goes on. */
+  function pickRegion(area) {
+    var ranges = wordsIn(area), el;
+    if (ranges.length) {
+      var all = document.createRange();
+      all.setStart(ranges[0].startContainer, ranges[0].startOffset);
+      all.setEnd(ranges[ranges.length - 1].endContainer, ranges[ranges.length - 1].endOffset);
+      el = all.commonAncestorContainer;
+      if (el.nodeType === 3) el = el.parentElement;
+      if (el === document.body || el === document.documentElement) el = ranges[0].startContainer.parentElement;
+    } else { // a picture, a field: no words
+      el = document.elementsFromPoint((area.left + area.right) / 2, (area.top + area.bottom) / 2).filter(function (n) { return !n.closest("[data-hermes-ui]"); })[0];
+      if (!el || !SOLID.test(el.tagName)) return;
+    }
+    tint(ranges);
+    var words = ranges.map(String).join(" ").replace(/\s+/g, " ");
+    var measure = function () {
+      if (!el.isConnected) return null;
+      var boxes = ranges.length ? ranges.map(function (r) { return r.getBoundingClientRect(); }) : [el.getBoundingClientRect()];
+      var l = Math.min.apply(null, boxes.map(function (b) { return b.left; })), t = Math.min.apply(null, boxes.map(function (b) { return b.top; }));
+      return { el: el, x: l, y: t, w: Math.max.apply(null, boxes.map(function (b) { return b.right; })) - l, h: Math.max.apply(null, boxes.map(function (b) { return b.bottom; })) - t };
+    };
+    pickedPart({ el: el, sel: selectorOf(el), box: measure }, titleOf(el, words), boxRect(el, measure()), false);
+  }
+  /** A comment's title on a free-form page: the section it is in and the words it is on. */
+  function titleOf(el, words) {
+    var before = Array.prototype.filter.call(document.querySelectorAll("h1, h2, h3, h4, h5, h6"), function (heading) {
+      return heading !== el && !heading.contains(el) && !el.contains(heading) && heading.compareDocumentPosition(el) & 4; });
+    var section = before.length ? clipWords(before[before.length - 1].textContent, SECTION_MAX) : "", quote = clipWords(words, QUOTE_MAX);
+    return section && quote ? section + " \u203a \u201c" + quote + "\u201d" : quote || section;
+  }
+  /** What a word is quoted with: the words round it, as many as its title shows. */
+  function wordsRound(word, words) {
+    if (!word || words.length <= QUOTE_MAX) return words;
+    var at = words.indexOf(String(word)), from = Math.max(0, at - (QUOTE_MAX - String(word).length) / 2);
+    if (at < 0 || from === 0) return words;
+    return "\u2026" + words.slice(words.indexOf(" ", from) + 1);
+  }
   function onMove(e) {
-    if (!picking) return;
+    if (!picking || dragging) return;
+    if (byWords && !hoverAt) {
+      var word = e.target.closest && e.target.closest("[data-hermes-ui]") ? null : wordAt(e.clientX, e.clientY);
+      tint(word ? [word] : []);
+      if (word) { if (hoverBox) hoverBox.style.display = "none"; return; }
+    }
     var el = wholeOf(e.target, e.clientX, e.clientY);
     if (!el || el.hasAttribute("data-hermes-ui")) return;
     hoverBox = hoverBox || box(mark());
@@ -709,18 +1057,17 @@
    *  scrolls in (half the window tall or more: a sheet's grid under its toolbar, not a table's own scroll),
    *  less the page's own bars at its top and bottom. */
   function band(el) {
-    var t = 0, b = innerHeight;
-    for (var p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) {
-        var pr = p.getBoundingClientRect();
-        if (pr.height < innerHeight / 2) continue;
-        t = Math.max(t, pr.top); b = Math.min(b, pr.bottom);
-        break;
-      }
-    }
+    var t = 0, b = innerHeight, scroller = scrollerOf(el);
+    if (scroller) { var pr = scroller.getBoundingClientRect(); t = Math.max(t, pr.top); b = Math.min(b, pr.bottom); }
     for (var i = 0; i < 3; i++) { var nt = barEdge(el, t + 1, true); if (nt == null || nt <= t) break; t = nt; }
     for (i = 0; i < 3; i++) { var nb = barEdge(el, b - 1, false); if (nb == null || nb >= b) break; b = nb; }
     return { t: t, b: Math.max(t, b) };
+  }
+  /** The page's main box that el scrolls in, or null: the window. */
+  function scrollerOf(el) {
+    for (var p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement)
+      if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1 && p.getBoundingClientRect().height >= innerHeight / 2) return p;
+    return null;
   }
   /** Whether any of el can be seen: a point of its box inside the band shows el (or what is in it), not
    *  something over it (the page's bar, a pinned header row) nor what it scrolled out of. */
@@ -931,24 +1278,32 @@
   // A control of the page's that acts while picking too ([data-comment-use]: a design's artboard Play and Full window,
   // V6s; its view's Play and that menu, its name strip, V6u): its click is its own, picks nothing, and picking stays on.
   function used(t) { return !!(t && t.closest && t.closest("[data-comment-use]")); }
-  function onPick(e) {
+  function onPick(e, alt) {
+    if (Date.now() - dragEnded < DRAG_CLICK_MS) { dragEnded = 0; e.preventDefault(); e.stopImmediatePropagation(); return; } // the click a drag ends with
     if (!picking) return;
     if (used(e.target)) { atNone = true; return; }
     e.preventDefault(); e.stopImmediatePropagation();
     var el = wholeOf(e.target, e.clientX, e.clientY);
     if (blank(el, e.clientX, e.clientY)) { atNone = true; return; }
-    var text = wordsOf(el).trim().replace(/\s+/g, " ");
     atDone = true;
+    var word = byWords ? wordAt(e.clientX, e.clientY) : null;
+    if (byWords) tint(word ? [word] : []);
     // titled by the words clicked, or a part drawn as one with no name of its own (a design system's bullet) by its own
-    var k = follow({ el: el, sel: selectorOf(el) });
-    emit("picked", { selector: selectorOf(el), text: text.slice(0, 200), label: pickLabel(el.contains(e.target) && !(el.hasAttribute("data-comment-whole") && !el.hasAttribute("data-comment-label")) ? e.target : el), rect: pickRect(el), k: k });
+    var label = byWords && !el.closest("[data-comment-label]") ? titleOf(el, wordsRound(word, wordsOf(el).trim().replace(/\s+/g, " ")))
+      : pickLabel(el.contains(e.target) && !(el.hasAttribute("data-comment-whole") && !el.hasAttribute("data-comment-label")) ? e.target : el);
+    pickedPart({ el: el, sel: selectorOf(el) }, label, pickRect(el), alt === true);
+  }
+  var pointOnly = false; // a part pointed at for a request (comment-mode {point}): no comment's pin to keep by it
+  function pickedPart(part, label, rect, alt) {
+    var text = wordsOf(part.el).trim().replace(/\s+/g, " ");
+    emit("picked", { selector: part.sel, text: text.slice(0, 200), near: anchors ? anchors.nearOf(part.el) : "", label: label, rect: rect, k: pointOnly ? 0 : follow(part), alt: alt });
   }
   // The elements picked for new comments (each kept by its pin while its words are: the host's drafts), and the
   // open threads' marks: wherever they move (a scroll, a resize, a canvas panned or zoomed, a re-layout) the pins
   // go with them. Watched every frame while there is one (only their boxes are read; the host is told of each at
   // most every PICKED_GAP_MS, by its k). An element the page drew again is found again by its selector; one no
   // longer drawn (removed, a slide not shown) is "gone": the host takes its pin away until it is back. The host
-  // says when a draft goes (pick-follow off, its k). Each: {el, sel} (a pick), or {el, box} where box() measures a
+  // says when a draft goes (pick-follow off, its k) and which to follow again in a page drawn anew (on). Each: {el, sel} (a pick), or {el, box} where box() measures a
   // page's own part again (null: gone).
   var PICKED_GAP_MS = 40;
   var followed = [], followK = 0, watchRaf = 0;
@@ -956,20 +1311,22 @@
     if (p.box) {
       var b = p.box();
       if (b && b.el && b.el.nodeType === 1) p.el = b.el; // what holds the part now (a slide's canvas made again)
-      return b ? [b.x, b.y, b.w, b.h] : null;
+      var said = b && p.it && b.el && wordsRect(b.el);
+      return said ? [said.left, said.top, said.width, said.height] : b ? [b.x, b.y, b.w, b.h] : null;
     }
     // an open thread's mark: its part found again as it was found at first (V6w: a dashboard's chart drawn again at a
     // new width, its new svg not taken for the old one by its words, the mark hidden for good)
     if (!p.el.isConnected && p.it) {
-      var t = locate(p.it)[p.i];
+      var t = lookAgain(p) ? locate(p.it)[p.i] : null;
       if (t && t.nodeType === 1) p.el = t;
+      else if (t && t.el && t.box) { p.el = t.el; p.box = t.box; return where(p); }
     } else if (!p.el.isConnected && p.sel) {
       var did = p.el.getAttribute("data-id"), again = null;
-      try { again = (did && window.CSS && CSS.escape ? document.querySelector("[data-id=\"" + CSS.escape(did) + "\"]") : null) || document.querySelector(p.sel); } catch (_) {}
+      try { again = (did && window.CSS && CSS.escape ? document.querySelector("[data-id=\"" + CSS.escape(did) + "\"]") : null) || partAt(p.sel); } catch (_) {}
       if (again && same(again, p)) p.el = again;
     }
     if (!p.el.isConnected || !p.el.getClientRects().length) return null;
-    var r = p.el.getBoundingClientRect();
+    var r = p.it && wordsRect(p.el) || p.el.getBoundingClientRect(); // a mark by the words, as its comment's pin was (pickRect)
     return [r.left, r.top, r.width, r.height];
   }
   /** Whether a drawn-again element is the one followed (p): the same id (a board item's data-id, an id); one with
@@ -988,10 +1345,26 @@
   function watch() {
     watchRaf = 0;
     followed.forEach(function (p) { var k = keyOf(p); if (k !== p.key) { p.key = k; pickedMoved(p); } });
-    placePins();
-    if (followed.length || pins.length) watchRaf = requestAnimationFrame(watch);
+    placePins(); placeRing();
+    if (followed.length || pins.length || ring) watchRaf = requestAnimationFrame(watch);
   }
   function watchOn() { if (!watchRaf) watchRaf = requestAnimationFrame(watch); }
+  // The part a request to Hermes is about ("ring"), outlined while it is written and while Hermes works on it.
+  var ring = null, ringBox = null;
+  on("ring", function (d) {
+    ring = d && d.selector ? { it: d, el: null } : null;
+    if (!ring && ringBox) { ringBox.remove(); ringBox = null; }
+    if (ring) watchOn();
+  });
+  function placeRing() {
+    if (!ring) return;
+    if (!(ring.el && ring.el.isConnected) && lookAgain(ring)) try { ring.el = anchored(ring.it); } catch (_) { ring.el = null; }
+    if (ring.el && !ringBox) { ringBox = box(mark()); ringBox.setAttribute("data-hermes-ring", ""); ringBox.style.transition = "none"; }
+    if (!ringBox) return;
+    var r = ring.el && ring.el.isConnected ? drawnBox(ring.el) : null;
+    ringBox.style.display = r && r.width ? "" : "none";
+    if (r) place2(ringBox, ring.el);
+  }
   function pickedMoved(p) {
     if (p.timer) return;
     p.timer = setTimeout(function () {
@@ -1014,9 +1387,13 @@
     return p.k;
   }
   on("pick-follow", function (d) {
-    if (d && d.on) return;
+    if (d && d.on) { // a new comment from before this page was drawn: its part looked for by its anchor, its place told at once
+      var p = { el: document.createElement("i"), it: d, i: 0 };
+      follow(p); p.k = d.k; p.key = null;
+      return;
+    }
     followed = followed.filter(function (p) { if (p.k !== (d && d.k)) return true; clearTimeout(p.timer); return false; });
-    if (!followed.length) document.documentElement.removeAttribute("data-comment-draft");
+    if (!followed.length) { document.documentElement.removeAttribute("data-comment-draft"); if (!picking) tint([]); }
   });
   // While picking, a crosshair over all of the page (its own cursors, a link's hand or a text's caret, would say
   // a click does what it always does there); gone with pick mode.
@@ -1024,6 +1401,8 @@
   function setPicking(on) {
     picking = !!on;
     if (!picking) heldPick = null;
+    dragStart = null; dragging = false;
+    if (picking || !followed.length) tint([]);
     document.documentElement.style.cursor = picking ? "crosshair" : "";
     if (picking) document.documentElement.setAttribute("data-commenting", "1"); else document.documentElement.removeAttribute("data-commenting");
     // A page's hover-only affordances ([data-comment-hide]: a doc's block handles) are not shown while a part is
@@ -1047,6 +1426,20 @@
     if (!picking && pickStyle) { pickStyle.remove(); pickStyle = null; }
     if (!picking && hoverBox) { hoverBox.remove(); hoverBox = null; }
   }
+  // "Single-key shortcuts" off in the host's shortcuts list: a letter, digit or sign pressed alone reaches none of the
+  // page's shortcuts (nor this bridge's C). Typing, a menu's own letters and Space stay. A place where a letter starts
+  // the typing with no field focused yet: a sheet's grid and a searchable list's button take only typing, so they get
+  // the key; one with shortcuts of its own too (a board) hears "hermes-typed" and says it took the letter.
+  var singleKeys = true;
+  on("single-keys", function (d) { singleKeys = !(d && d.on === false); });
+  window.addEventListener("keydown", function (e) {
+    var altGr = !!e.getModifierState && e.getModifierState("AltGraph"); // a character, even where Ctrl and Alt are said to be held
+    if (singleKeys || e.key.length !== 1 || e.key === " " || (!altGr && (e.ctrlKey || e.metaKey || e.altKey))) return;
+    var t = e.target && e.target.nodeType === 1 ? e.target : null;
+    if (t && (t.isContentEditable || t.closest("input, textarea, select, [role=textbox], [role=menu], [role=listbox], [role=combobox], [role=grid], .kit-combo-btn"))) return;
+    e.stopImmediatePropagation();
+    if (t && !t.dispatchEvent(new CustomEvent("hermes-typed", { detail: e.key, bubbles: true, cancelable: true }))) e.preventDefault();
+  }, true);
   // Esc while picking ends it (the host's band says so): the page's own Esc handlers never see that press. One while a
   // menu of a control that acts while picking is open (a design's Play: V6u) closes that menu first, as Esc does.
   window.addEventListener("keydown", function (e) {
@@ -1074,6 +1467,12 @@
   }
   ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "dragstart", "selectstart"]
     .forEach(function (t) { window.addEventListener(t, pressOut, { capture: true, passive: false }); });
+  // Esc in the page closes the box too (a popover's Esc); a page's own frames pass theirs on here (a design's artboard).
+  window.addEventListener("keydown", function (e) {
+    if (!boxOpen || e.key !== "Escape") return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    emit("press-out", {});
+  }, true);
   on("comment-open", function (d) {
     boxOpen = !!(d && d.on);
     if (boxOpen && !openStyle) {
@@ -1097,13 +1496,20 @@
     if (t && t.closest && (t.closest("[data-hermes-ui]") || used(t))) return;
     if (e.cancelable && e.type.slice(0, 5) !== "touch") e.preventDefault();
     e.stopImmediatePropagation();
+    if (!byWords || e.pointerType === "touch") return;
+    if (e.type === "pointerdown") { dragStart = e.button ? null : { x: e.clientX, y: e.clientY }; }
+    if (e.type !== "pointerup") return;
+    var area = dragging && dragStart ? dragArea(e) : null;
+    dragStart = null; dragging = false;
+    if (area) { dragEnded = Date.now(); if (hoverBox) hoverBox.style.display = "none"; tint([]); pickRegion(area); }
   }
   ["pointerdown", "mousedown", "pointerup", "mouseup", "dblclick", "auxclick", "contextmenu", "dragstart", "selectstart"]
     .forEach(function (t) { window.addEventListener(t, swallow, { capture: true, passive: false }); });
   ["touchstart", "touchend"].forEach(function (t) { window.addEventListener(t, swallow, { capture: true, passive: true }); });
   // On every page (V6k: a free-form page's Reset too): a control a press focused keeps no ring after Esc (V6h: a
   // design's Properties pill clicked shut, then Esc, rang as if the keyboard had reached it); one the keyboard
-  // reached keeps its focus and its ring. As the host's own buttons (plugin.js pointerFocus).
+  // reached keeps its focus and its ring. As the host's own buttons (plugin.js pointerFocus). One whose menu that
+  // Esc closed has the focus back without a ring (kit.js): it stays there (R4-4: a deck's Zoom lost it to the page).
   var pressed = null, pressFocus = null;
   document.addEventListener("pointerdown", function (e) {
     pressed = e.target;
@@ -1114,7 +1520,7 @@
   document.addEventListener("keydown", function (e) {
     var a = pressFocus;
     if (e.key !== "Escape" || !a || document.activeElement !== a || !a.matches("button, [role=button], [role=tab]")) return;
-    setTimeout(function () { if (document.activeElement === a) a.blur(); }, 0);
+    setTimeout(function () { if (document.activeElement === a && a.matches(":focus-visible")) a.blur(); }, 0);
   }, true);
   // A press in the page takes the keys here too: one whose own press keeps the focus where it is (a toolbar's
   // button, mousedown cancelled) left them with the host, and Esc never reached the menu it opened (V6l: a doc's
@@ -1124,6 +1530,25 @@
   on("key", function (d) {
     if (!d || d.key !== "Escape") return;
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  });
+  // Ctrl+/ (Cmd+/) pressed in the page: the host's keyboard shortcuts, as for a press outside it.
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "/" || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    e.preventDefault();
+    emit("shortcuts", {});
+  }, true);
+  // Edit in the host's title menu (Undo, Redo, Find; shown for a page that says it handles them: hermes.chrome({edit})):
+  // first a cancelable "hermes-edit" event on window ({detail: {command}}) for a page that acts on the command itself
+  // (a made-up key press never undoes text being edited); unless it cancels that, its key press where the focus is,
+  // as the person's own would be.
+  var EDIT_KEYS = { undo: { key: "z", code: "KeyZ", shiftKey: false }, redo: { key: "Z", code: "KeyZ", shiftKey: true },
+    find: { key: "f", code: "KeyF", shiftKey: false } };
+  on("edit", function (d) {
+    if (!d || !Object.prototype.hasOwnProperty.call(EDIT_KEYS, d.command)) return;
+    if (!window.dispatchEvent(new CustomEvent("hermes-edit", { detail: { command: d.command }, cancelable: true }))) return;
+    var k = EDIT_KEYS[d.command], mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform || "");
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k.key, code: k.code, shiftKey: k.shiftKey,
+      ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }));
   });
   document.addEventListener("mousemove", onMove, true);
   document.addEventListener("click", onPick, true);
@@ -1153,7 +1578,27 @@
     e.preventDefault(); e.stopImmediatePropagation();
     if (!heldPick) heldPick = { x: e.clientX, y: e.clientY };
   }, true);
+  // Alt+click on what was made: a comment there without Comment first, picked as a click while picking is (onPick: the
+  // same parts are commentable, a blank one picks nothing and the click stays the page's). Not on a page that picks
+  // inside frames of its own (data-pick-later), nor before its first render.
+  window.addEventListener("click", function (e) {
+    if (picking || !e.altKey || !e.isTrusted || !rd.msg || document.documentElement.hasAttribute("data-pick-later")) return;
+    if (used(e.target) || (e.target && e.target.closest && e.target.closest("[data-hermes-ui]"))) return;
+    picking = true;
+    try { onPick(e, true); } finally { picking = false; }
+  }, true);
+  // C: comment mode, in every page, as Comment does (R3-6); never while typing (a field, an editor, a cell being
+  // written: a page that takes the letter itself says so with preventDefault) nor before the page's first render.
+  window.addEventListener("keydown", function (e) {
+    if (picking || !singleKeys || e.defaultPrevented || !rd.msg || (e.key !== "c" && e.key !== "C") || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+    if (e.getModifierState && e.getModifierState("AltGraph")) return; // a character
+    var t = e.target && e.target.nodeType === 1 ? e.target : null;
+    if (t && (t.isContentEditable || t.closest("input, textarea, select, [role=textbox], [role=combobox], [role=searchbox]"))) return;
+    e.preventDefault();
+    emit("pick-start", {});
+  });
   on("comment-mode", function (d) {
+    byWords = !!(d && d.words); pointOnly = !!(d && d.point);
     setPicking(d && d.on);
     framesPick = false;
     sayPickReady();
@@ -1179,16 +1624,29 @@
    *  would sit on them).
    */
   var MARK_H = 18, MARK_GAP = 2;
+  // The marks lie in the document, so the window's scroll carries them: they are measured again SETTLE_MS after it.
+  // What is measured round them (the page's bars and controls) is kept while they move, and read afresh then too.
+  var SETTLE_MS = 120, settleTimer = 0, pinScroll = "", around = null;
+  function settlePins() {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(function () { around = null; pins.forEach(function (p) { p.key = ""; }); placePins(); }, SETTLE_MS);
+  }
   function placePins() {
-    var moved = false;
-    for (var i = 0; i < pins.length; i++) {
-      var p = pins[i];
-      var w = where(p), k = w ? w.join() + "," + innerWidth + "," + innerHeight : "gone";
-      if (k === p.key) continue;
+    if (!pins.length) return;
+    var moved = false, scroll = window.scrollX + "," + window.scrollY;
+    if (scroll !== pinScroll) { pinScroll = scroll; settlePins(); }
+    var boxes = pins.map(where);
+    pins.forEach(function (p, i) {
+      var w = boxes[i], k = w ? [w[0] + window.scrollX, w[1] + window.scrollY, w[2], w[3], innerWidth, innerHeight].map(Math.round).join() : "gone";
+      if (k === p.key) return;
+      if (p.key) settlePins();
       p.key = k; moved = true;
-      var seen = w && inSight(p.el, w); // measured only when it moved
+      if (!around) around = { bands: [], controls: null };
+      var out = w && (w[1] >= innerHeight || w[1] + w[3] <= 0); // scrolled off the window: its own place, there as it comes
+      var seen = !w ? null : out && !clippedAway(p.el, w) ? { r: w[0] + w[2], t: -Infinity } : inSight(p.el, w);
+      p.out = !!(out && seen);
       p.at = seen ? [Math.min(w[0] + w[2], seen.r) + window.scrollX + EDGE + HALO + 1, Math.max(w[1] - 9, seen.t) + window.scrollY] : null;
-    }
+    });
     if (!moved) return;
     chromeWordsAt = null; // measured again for this placing
     // Each inside the window (V6u: the second of two marks kept at a sheet's frame edge went right of the first, out of
@@ -1197,12 +1655,12 @@
     // of the page's controls (V6u: a free-form page's "+1" had its mark on the corner of the Reset beside it): up off
     // it, by its own height at most, still at the part's top right.
     var placed = [], sx = window.scrollX, sy = window.scrollY, x0 = sx + MARK_GAP;
-    pins.slice().sort(function (a, b) { return a.it.n - b.it.n; }).forEach(function (p) {
-      p.b.style.display = p.at ? "" : "none";
-      if (!p.at) return;
-      var bw = p.b.offsetWidth || MARK_H, x1 = sx + innerWidth - bw - MARK_GAP;
-      var l0 = Math.max(x0, Math.min(p.at[0], x1)), l = l0, t = Math.max(sy + MARK_GAP, p.at[1]), o;
-      while ((o = controlUnder(p.el, l - sx, t - sy, bw))) {
+    pins.forEach(function (p) { p.w = p.w || p.b.offsetWidth; }); // all read before any is written: one layout
+    var writes = pins.slice().sort(function (a, b) { return a.it.n - b.it.n; }).map(function (p) {
+      if (!p.at) return null;
+      var bw = p.w || MARK_H, x1 = sx + innerWidth - bw - MARK_GAP;
+      var l0 = Math.max(x0, Math.min(p.at[0], x1)), l = l0, t = p.out ? Math.max(0, p.at[1]) : Math.max(sy + MARK_GAP, p.at[1]), o;
+      while (!p.out && (o = controlUnder(p.el, l - sx, t - sy, bw))) {
         var up = o.top + sy - MARK_GAP - MARK_H;
         if (up < p.at[1] - MARK_H || up < sy + MARK_GAP) break;
         t = up;
@@ -1217,13 +1675,41 @@
       // Still on a control or on the words of the type's chrome (V6x: a deck's strip at 391 px, mark 2 on its Hide
       // thumbnails, mark 3, kept at the frame's edge and moved under mark 2, on thumbnail 3's number): the nearest place
       // that is on neither nor on another mark, by its part.
-      if (blockedAt(p.el, l - sx, t - sy, bw, placed)) {
+      if (!p.out && blockedAt(p.el, l - sx, t - sy, bw, placed)) {
         var f = nearFree(p.el, l - sx, t - sy, bw, placed, x0 - sx, x1 - sx);
         if (f) { l = f[0] + sx; t = f[1] + sy; }
       }
       placed.push({ l: l, t: t, r: l + bw, b: t + MARK_H });
-      p.b.style.left = l + "px"; p.b.style.top = t + "px";
+      return { b: p.b, left: l + "px", top: t + "px" };
     });
+    pins.forEach(function (p) { if (!p.at) p.b.style.display = "none"; });
+    writes.forEach(function (w) { if (w) { w.b.style.display = ""; w.b.style.left = w.left; w.b.style.top = w.top; } });
+  }
+  /** Whether a box off the window is also out of a box of the page's that el scrolls or is clipped in. */
+  function clippedAway(el, w) {
+    for (var p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      var cs = getComputedStyle(p);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") return true;
+    }
+    return false;
+  }
+  /** band(el), measured once per box el scrolls in and bar it is in, while the marks move. */
+  function bandOf(el) {
+    var scroller = scrollerOf(el), bar = stuckBox(el);
+    var hit = around && around.bands.filter(function (b) { return b.scroller === scroller && b.bar === bar; })[0];
+    if (hit) return hit.band;
+    var made = band(el);
+    if (around) around.bands.push({ scroller: scroller, bar: bar, band: made });
+    return made;
+  }
+  /** The boxes of the page's controls and of what its chrome names (a mark keeps off them), read once per placing. */
+  function controlBoxes() {
+    if (!around) return null;
+    if (!around.controls) around.controls = Array.prototype.slice.call(document.querySelectorAll(FOCUSABLE + ", [data-comment-keep]"));
+    if (!chromeWordsAt) chromeWords();
+    if (!chromeWordsAt.controls) chromeWordsAt.controls = around.controls.map(function (c) { return c.getBoundingClientRect(); }).filter(function (r) {
+      return r.width && r.height && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth; });
+    return chromeWordsAt.controls;
   }
   // The places tried round a mark that lies on a control (dx, dy in px, nearest first): 2 px steps, 48 left to 24
   // right and 24 up to 32 down of where it was put, its part's top right.
@@ -1286,6 +1772,8 @@
    *  (a deck's thumbnails); not el's own nor one holding it; null when none is. */
   function controlUnder(el, x, y, w) {
     if (!document.elementsFromPoint) return null;
+    var boxes = controlBoxes(); // none near: nothing to look under the mark for
+    if (boxes && !boxes.some(function (r) { return x < r.right && r.left < x + w && y < r.bottom && r.top < y + MARK_H; })) return null;
     // its corners half a pixel in (V6x: a mark 1 px over the Hide thumbnails above it, the points 1 px in missed it)
     var pts = [[x + 0.5, y + 0.5], [x + w - 0.5, y + 0.5], [x + 0.5, y + MARK_H - 0.5], [x + w - 0.5, y + MARK_H - 0.5], [x + w / 2, y + MARK_H / 2]];
     for (var i = 0; i < pts.length; i++) {
@@ -1315,7 +1803,7 @@
       l = Math.max(l, q.left); t = Math.max(t, q.top); r = Math.min(r, q.right); b = Math.min(b, q.bottom);
     }
     if (r - l < 1 || b - t < 1) return null;
-    var bd = band(el);
+    var bd = bandOf(el);
     var vt = Math.max(t, bd.t); // its top cut (scrolled under a bar, out of its box): what is seen of it starts there
     return Math.min(b, bd.b) - vt >= 1 ? { r: r, t: vt > w[1] ? vt : -Infinity } : null;
   }
@@ -1323,35 +1811,80 @@
   // them itself first (hermes.locate): an element, {el, box()} with box() the part's rect in the window (null: not
   // drawn now), or a list of them (a slide: its thumbnail and its frame). Else the selector. It gets the thread too
   // (its label and words: a sheet's chart from before charts had ids).
-  var locator = null, pinItems = [], pinTries = 0, pinTimer = 0;
+  var locator = null, pinItems = [], pinTries = 0, pinTimer = 0, pinsHidden = false, goneSaid = "", lookedFor = {};
   on("pins", function (items) { pinItems = items || []; pinTries = 0; drawPins(); });
+  // The host's comment menu hides the open threads' marks (Hide comment pins) and shows them again.
+  on("pins-hidden", function (d) { pinsHidden = !!(d && d.on); pinTries = 0; drawPins(); });
+  /** Whether it is worth looking for a missing part again: the page has another number of elements than at the last
+   *  look, or that was a second ago. */
+  function lookAgain(last) {
+    var size = document.getElementsByTagName("*").length, now = performance.now();
+    if (last.size === size && now - last.at < 1000) return false;
+    last.size = size; last.at = now;
+    return true;
+  }
+  /** The element a selector names, never one in a small picture of a part ([data-comment-copy]: a slide's thumbnail,
+   *  whose elements have the ids of the slide's own). */
+  function partAt(selector) {
+    return Array.prototype.filter.call(document.querySelectorAll(selector), function (el) { return !el.closest("[data-comment-copy]"); })[0] || null;
+  }
   /** Where a thread's part is now: the page's own finding (locator), else its selector; a list, empty when none. */
   function locate(it) {
     var L = null;
     if (locator) try { L = locator(String(it.selector || ""), it); } catch (_) {}
-    if (!L) try { L = document.querySelector(it.selector); } catch (_) {}
+    if (!L) try { L = anchored(it); } catch (_) {}
     return [].concat(L || []);
   }
+  /** The element a thread was made on, by its selector; where that names a place only, known again by its words or
+   *  what is beside it (anchor.js), else none: its place is gone. */
+  function anchored(it) {
+    var at = partAt(it.selector), tag = anchors && typeof it.kept === "string" ? anchors.placeTag(it.selector) : null;
+    if (!tag || (at && anchors.unmoved({ text: it.kept, near: it.near }, wordsOf(at), at))) return at;
+    var list = candidates(it.selector, tag), index = list.elements.indexOf(at);
+    if (index >= 0) list.known[index] = { words: wordsOf(at), near: list.known[index].near };
+    return list.elements[anchors.find({ text: it.kept, near: it.near }, list.known, index)] || null;
+  }
+  /** Every element a place selector could mean, with its words: read once for all the threads looked for together. */
+  var candidateLists = null;
+  function candidates(selector, tag) {
+    var scope = Array.prototype.filter.call(document.querySelectorAll("[data-comment-scope]"), function (part) {
+      return !part.closest("[data-comment-copy]") && selector.indexOf(part.getAttribute("data-comment-scope") + " ") === 0; })[0] || document;
+    if (!candidateLists) {
+      candidateLists = [];
+      setTimeout(function () { candidateLists = null; }, 0);
+    }
+    var list = candidateLists.filter(function (made) { return made.scope === scope && made.tag === tag; })[0];
+    if (list) return list;
+    var elements = Array.prototype.filter.call(scope.querySelectorAll(tag), function (el) { return !el.closest("[data-comment-copy], [data-hermes-ui]"); });
+    list = { scope: scope, tag: tag, elements: elements, known: elements.map(function (el) {
+      return { words: el.textContent, near: function () { return anchors.nearOf(el); } }; }) };
+    candidateLists.push(list);
+    return list;
+  }
   function drawPins() { // [{selector, n}] numbered badges on commented elements, each part with an open thread
-    pins.forEach(function (p) { p.b.remove(); }); pins = [];
     clearTimeout(pinTimer);
-    var missing = false;
-    pinItems.forEach(function (it) {
-      var L = locate(it);
-      if (!L.length) missing = true;
+    if (!pinTries) lookedFor = {};
+    if (!lookAgain(lookedFor) && pinTries < 15) { pinTries++; pinTimer = setTimeout(drawPins, 400); return; }
+    pins.forEach(function (p) { p.b.remove(); }); pins = [];
+    var gone = [];
+    var found = (pinsHidden ? [] : pinItems).map(locate); // all found before a badge is added: one layout
+    found.forEach(function (L, n) {
+      var it = pinItems[n];
+      if (!L.length) gone.push(it.id);
       L.forEach(function (t, i) {
         var el = t && t.nodeType === 1 ? t : t && typeof t.box === "function" ? (t.el && t.el.nodeType === 1 ? t.el : document.body) : null;
         if (el) badge(it, el, t.nodeType === 1 ? null : t.box, i);
       });
     });
     // a part the page has not drawn yet (a board's items come after the threads): looked for again, for 6 s at most
-    if (missing && pinTries++ < 15) pinTimer = setTimeout(drawPins, 400);
+    if (gone.length && pinTries++ < 15) pinTimer = setTimeout(drawPins, 400);
+    else if (!pinsHidden && gone.join() !== goneSaid) { goneSaid = gone.join(); emit("pins-gone", gone); }
     placePins();
     watchOn();
   }
   function badge(it, el, box, i) {
     var b = document.createElement("div");
-    b.setAttribute("data-hermes-ui", "");
+    b.setAttribute("data-hermes-ui", ""); b.setAttribute("data-hermes-pin", "");
     b.textContent = String(it.n);
     // its own sizing, not the page's (V6u: a free-form page, content-box, drew it 28 x 18 where a type's is 18 x 18)
     b.style.cssText = "position:absolute;z-index:2147483645;box-sizing:border-box;min-width:18px;height:18px;padding:0 5px;" +
@@ -1380,9 +1913,11 @@
     b.style.left = l + "px"; b.style.width = rt - l - 2 * EDGE + "px";
   }
   on("flash", function (d) {
-    var el; try { el = document.querySelector(d && d.selector); } catch (_) {}
+    // A part the page may have to bring on screen first (a deck's other slide): its own show() does, and gives the element.
+    var el = null, part = locate({ selector: d && d.selector }).filter(function (t) { return !t.nodeType && typeof t.show === "function"; })[0]; // not a dialog element
+    try { el = part ? part.show() : anchored(d); } catch (_) {}
     if (!el) return;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (!part) el.scrollIntoView({ block: "center", behavior: "smooth" });
     var b = box(mark()); place2(b, el); keepClear(b, el);
     setTimeout(function () { place2(b, el); keepClear(b, el); }, 350);
     setTimeout(function () { b.remove(); }, 1600);
@@ -1402,10 +1937,15 @@
     send: function (text, data, opts) {
       return call("send", { text: String(text), data: data === undefined ? null : data, deliver: opts && opts.deliver === "send" ? "send" : "stage" });
     },
+    /** Hermes' own composer over the artifact, for a type's "Ask Hermes" (in a click or key press): {label, selector}
+     *  the part it is about, data (JSON) for Hermes, which the person sees too. The person writes and sends it; its running card, Stop
+     *  and Undo are the host's. In the browser viewer a plain question, sent as hermes.send does. */
+    askHere: function (about) {
+      about = about || {};
+      return call("ask.open", { label: String(about.label || ""), selector: String(about.selector || ""), data: about.data === undefined ? null : about.data });
+    },
     /** Ask Hermes and wait for its answer: resolves with {text, data} once it replies. */
     ask: function (text, data) { return call("ask", { text: String(text), data: data === undefined ? null : data }); },
-    /** Call an allowlisted Hermes tool (browser viewer only). */
-    callTool: function (name, args) { return call("callTool", { name: name, args: args || {} }); },
     /** Download a file the page made: hermes.download("report.csv", text, "text/csv"). */
     download: function (name, content, type) {
       return call("download", { name: String(name), content: content, type: type || "application/octet-stream" });
@@ -1432,10 +1972,11 @@
     }),
     /** Design systems: get(id, version) one to build on (none: the default one; {none: true} when there is none;
      *  version: the one the artifact was built on, else the latest);
-     *  makeDefault(on) from a design system's own page. */
+     *  makeDefault(on) from a design system's own page (a click) and isDefault() there: both answer {default: id|null}. */
     ds: Object.freeze({
       get: function (id, version) { return call("ds.get", { id: id || null, version: typeof version === "number" ? version : null }); },
-      makeDefault: function (on) { return call("ds.default", { on: on !== false }); }
+      makeDefault: function (on) { return call("ds.default", { on: on !== false }); },
+      isDefault: function () { return call("ds.default", {}); }
     }),
     /** Docs: the live doc on the server (read a tab, edit blocks, ask Hermes in the doc). */
     doc: Object.freeze({
@@ -1443,6 +1984,8 @@
       edit: function (tab, ops, baseRev) { return call("doc.edit", { tab: tab || null, ops: ops, base_rev: baseRev == null ? null : baseRev }); },
       ask: function (a) { return call("doc.ask", a || {}); },
       history: function (tab) { return call("doc.history", { tab: tab || null }); },
+      /** The tab as it was at rev (read only): {title, rev, current_rev, by, at, blocks:[{id, kind, md}]}. */
+      at: function (tab, rev) { return call("doc.at", { tab: tab || null, rev: rev }); },
       restore: function (tab, rev) { return call("doc.restore", { tab: tab || null, rev: rev }); },
       /** Suggesting mode: propose ops instead of making them; the person accepts or rejects each. */
       suggest: function (tab, ops) { return call("doc.suggest", { tab: tab || null, ops: ops }); },
@@ -1467,7 +2010,7 @@
       edit: function (ops, baseRev) { return call("board.edit", { ops: ops, base_rev: baseRev == null ? null : baseRev }); },
       history: function () { return call("board.history", {}); },
       at: function (rev) { return call("board.at", { rev: rev }); },
-      restore: function (rev) { return call("board.restore", { rev: rev }); },
+      restore: function (rev) { return call("board.restore", { rev: rev, cid: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()) }); }, // cid: sent again after a dropped connection, done once
       ask: function (a) { return call("board.ask", a || {}); }
     }),
     /** History: the versions, one version's changes, Restore (needs a click), and showing a
@@ -1478,6 +2021,57 @@
       restore: function (v) { return call("history.restore", { version: v }); },
       show: function (v, panel) { return call("showVersion", { version: v == null ? null : v, panel: panel || null }); }
     }),
+    /** State kept across a new version: snapshot(fn) (fn returns plain JSON, at most 256 KB), ready(fn) (fn gets
+     *  the last version's snapshot, or null), data (that snapshot once ready ran). */
+    hot: Object.freeze({
+      snapshot: function (fn) { hotTake = typeof fn === "function" ? fn : null; },
+      ready: function (fn) {
+        if (typeof fn !== "function") return;
+        if (hotGot) setTimeout(function () { fn(hotData); }, 0); else hotWaiting.push(fn);
+      },
+      get data() { return hotData; }
+    }),
+    /** Files the user gives the page, kept with the artifact: pick({accept, multiple}) opens the file dialog (call it
+     *  in a click), add(files) takes File objects (a drop); both -> [{name, size, type, url}]. list() ->
+     *  [{name, size, type}], url(name) -> a blob: URL, remove(name). */
+    files: Object.freeze({
+      pick: function (opts) {
+        opts = opts || {};
+        return new Promise(function (resolve) {
+          var input = document.createElement("input");
+          input.type = "file";
+          input.multiple = !!opts.multiple;
+          if (opts.accept) input.accept = String(opts.accept);
+          input.addEventListener("change", function () { resolve(Array.prototype.slice.call(input.files || [])); });
+          input.addEventListener("cancel", function () { resolve([]); });
+          input.click();
+        }).then(addFiles);
+      },
+      add: function (files) { return addFiles(files && files.length !== undefined ? Array.prototype.slice.call(files) : [files]); },
+      list: function () { return call("files.list", {}).then(function (r) { return r.files; }); },
+      url: function (name) {
+        return call("files.read", { name: String(name) }).then(function (r) {
+          var bin = atob(r.base64), bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return URL.createObjectURL(new Blob([bytes], { type: r.type }));
+        });
+      },
+      remove: function (name) { return call("files.remove", { name: String(name) }); }
+    }),
+    /** One question to the user's model (no tools, no web, no chat): -> its text, or with {json: true} the parsed
+     *  JSON. The first call asks the user (call it in a click). Rejects with error.code not_granted | rate_limited |
+     *  unavailable. */
+    sample: function (prompt, opts) {
+      opts = opts || {};
+      return call("sample", { prompt: String(prompt), system: opts.system ? String(opts.system) : "", json: opts.json === true,
+        maxTokens: typeof opts.maxTokens === "number" ? Math.floor(opts.maxTokens) : null }).then(function (r) {
+        return opts.json === true ? r.json : r.text;
+      }, function (e) {
+        var m = /^(not_granted|rate_limited|unavailable):/.exec(e.message);
+        e.code = m ? m[1] : "unavailable";
+        throw e;
+      });
+    },
     /** Full screen for the artifact (the host fills the window; Esc leaves). */
     fullscreen: function (on) { return call("present", { on: on !== false }); },
     /** Start a comment on a part of the page (the host opens its comment form there). where (optional): the
@@ -1485,7 +2079,8 @@
      *  function giving it again wherever it moves, with the element that holds it now as el when that one was made
      *  again; null while it is not drawn; boxRect says what more it may carry): the host then
      *  opens the form beside it with its pin, as for a pick, and not in its panel. */
-    /** The page finds the parts its comments name its own way: fn(selector) -> an element, {el, box()}, or null. */
+    /** The page finds the parts its comments name its own way: fn(selector) -> an element, {el, box()}, or null; with
+     *  show() too when the part may be off screen (the comment's Show): it brings it there and returns its element. */
     locate: function (fn) { locator = typeof fn === "function" ? fn : null; drawPins(); },
     /** A page that draws its parts itself (a model's view): fn(x, y) -> the box {x, y, w, h} in the window of the
      *  part a click there picks, or null; the comment pick's ring goes round it. */
@@ -1504,19 +2099,40 @@
       atDone = true;
       emit("comment", a);
     },
+    /** The host's comment mode on, as its Comment button (a page's own key for it: a design's C); pick(false) ends it. */
+    pick: function (on) {
+      var was = picking;
+      setPicking(on !== false); // at once, not when the host answers: the next click may come before that
+      if (was && on !== false) return; // the host has it on: it would not say so again
+      emit(on === false ? "pick-cancel" : "pick-start", {});
+    },
+    /** For a page that draws the comment control in its own top row (chrome({comments: true}); kit.commentControl is it):
+     *  the host's list of comments opened, and the numbered marks hidden or shown ("pins-hidden" {on} tells the page). */
+    showComments: function () { emit("comments-list", {}); },
+    hidePins: function (on) { emit("pins-hide", { on: !!on }); },
     /** A page that moved what was commented on without a scroll (a canvas panned or zoomed): its pin follows. */
     moved: function () { followed.forEach(pickedMoved); },
     /** A page that picks inside frames of its own (<html data-pick-later>): its clicks pick from now on. */
     pickReady: function () { if (picking) { framesPick = true; sayPickReady(); } },
     /** Type runtimes only: a vendored export library's source text (loaded on demand). */
     vendor: function (name) { return call("vendor", { name: String(name) }).then(function (r) { return r.text; }); },
-    /** Type runtimes only (slides, doc): save edited files as a new version. */
-    save: function (files, baseVersion) { return call("save", { files: files, base_version: baseVersion || null }); },
+    /** Type runtimes only (slides, doc): save edited files as a new version. edit: the page's editing session
+     *  (letters, digits, - and _), whose saves make one version. */
+    save: function (files, baseVersion, edit, wordsLeft) { // wordsLeft: the page has words this save lacks (still in a field)
+      if (!wordsLeft) savedCopy = heldCopy;
+      return call("save", { files: files, base_version: baseVersion || null, edit: edit || null, seq: savedCopy });
+    },
     /** Type runtimes: a picture of the version shown (a PNG data URL, at most 400 KB) for the gallery's card;
      *  version: the one drawn (nothing is kept when a newer one exists). Makes no version. */
     preview: function (dataUrl, version) { return call("preview.set", { data: String(dataUrl), version: typeof version === "number" ? version : null }); },
-    /** Type runtimes: tell the host which exports to offer in its toolbar ([{id, label}]); the host
-     *  then sends an "export" event with the id the user picked. */
+    /** Type runtimes: tell the host which exports to offer in its toolbar (exports: [{id, label}]; the host
+     *  then sends an "export" event with the id the user picked), which of Undo, Redo and Find its title menu may
+     *  offer (edit: ["undo", "redo", "find"]: each comes as a cancelable "hermes-edit" event on window, then, unless
+     *  cancelled, as its key press) and the page's own keyboard shortcuts for
+     *  the host's list (shortcuts: [{keys, label, group}]). An export may name a group (one step further in the
+     *  host's dialog). view: [{id, label, keys, on, disabled}] are its View commands: a pick comes back as a
+     *  "view-command" event with the id. comments: true: the page draws the comment control in its own top row
+     *  (kit.commentControl), so the host's header leaves its own out. Each part is kept until a call names it again. */
     chrome: function (opts) { return call("chrome", opts || {}); },
     /** Type runtimes: a short note to the person, shown by the host as its own toast (kind: info, success,
      *  error). Resolves {ok: true} when the host showed it; a host without the op rejects (the page shows its own). */
@@ -1524,8 +2140,18 @@
       return call("notify", { message: String(message == null ? "" : message).slice(0, 300),
         kind: kind === "error" || kind === "success" ? kind : "info", ms: typeof ms === "number" && ms > 0 ? Math.min(ms, 15000) : null });
     },
+    /** Copy a link that opens the artifact at a part of it (its id: letters, digits, - and _); the page opened by it
+     *  gets a "goto" event ({part}). The host puts it on the clipboard and says so. */
+    copyLink: function (part) { return call("link", { part: String(part) }); },
     /** Type runtimes: where the user is in the page (sent along with their next chat message). */
     view: function (context) { return call("view", { context: context || {} }); },
+    /** Type runtimes whose page keeps an edit over a newer version: the user is in the middle of one (on), or it is over
+     *  and saved. The host lets a newer version wait meanwhile; its "finish" event asks the page to end the edit. */
+    editing: function (on) { emit("editing", { on: !!on }); },
+    /** Type runtimes, once their own leaving is wired: read() -> the calls that would save all that waits, in order,
+     *  [{op, args}], the words of a field still open among them, or null. It changes nothing. The host holds them until
+     *  they are saved: a window closed before that saves them when the artifact is opened again. */
+    unsent: holdUnsent,
     /** Live types: the parts the user is typing in now (a doc's block ids, "<sheet>!A1", a board's item ids),
      *  words not saved yet; Hermes' edit of them is refused until the save (a few seconds). */
     typing: function (keys) { return call("typing", { keys: (keys || []).slice(0, 20).map(String) }); },
@@ -1538,8 +2164,13 @@
     allowlist: function () { return call("allowlist", {}); },
     /** Slides: present full screen (the host makes the frame fill the window and goes full screen). */
     present: function (on) { return call("present", { on: !!on }); },
+    /** Films: one step of an MP4 export in the host's window (start, picture, sound, finish, cancel), where the page's own frame
+     *  has no encoders; an "mp4" event says the host can. Refused but for one export at a time, started by a press. */
+    mp4: function (step, args) { return call("mp4." + step, args); },
     /** Host events for type runtimes (e.g. "theme"); "offline" when no host answered (the page's own). */
     on: on,
+    /** What the open comments' titles say now ({id: title}), where they change with the page (a film's moments). */
+    pinLabels: function (labels) { emit("pinLabels", labels); },
     /** Open a comment thread in the host's panel (a page that draws its own comment marks). */
     openPin: function (n) { emit("pinOpen", { n: Number(n) || 0 }); },
     /** Type runtimes that set window.__hermesDefer = true before load: the first real render is on screen

@@ -17,14 +17,14 @@
         charts: ["#2dd4bf", "#818cf8", "#fbbf24", "#fb7185", "#38bdf8", "#a3e635", "#c084fc", "#94a3b8"] } },
     Ocean: { system: { name: "Ocean" },
       light: { ground: "#f0f5fa", card: "#ffffff", text: "#0f2233", muted: "#5a6d80", border: "#d8e2ec", good: "#15803d", warning: "#b45309", bad: "#dc2626",
-        charts: ["#1d4e89", "#2a78d6", "#1b9aaa", "#62b6e6", "#7fd1ae", "#7a4fb8", "#7a8b99", "#d9c8a0"] },
+        charts: ["#1d4e89", "#7fd1ae", "#2a78d6", "#62b6e6", "#7a4fb8", "#1b9aaa", "#d9c8a0", "#7a8b99"] },
       dark: { ground: "#0b1219", card: "#15202b", text: "#e6edf5", muted: "#8796a8", border: "#222d3a", good: "#4ade80", warning: "#fbbf24", bad: "#f87171",
-        charts: ["#608fcc", "#2f7fe8", "#49b2c2", "#81cffe", "#9deac8", "#a58be8", "#93a3b1", "#edddb6"] } },
+        charts: ["#608fcc", "#9deac8", "#2f7fe8", "#81cffe", "#a58be8", "#49b2c2", "#edddb6", "#93a3b1"] } },
     Meadow: { system: { name: "Meadow" },
       light: { ground: "#f2f5ec", card: "#ffffff", text: "#1e2a1f", muted: "#66735f", border: "#dde4d2", good: "#15803d", warning: "#b45309", bad: "#dc2626",
-        charts: ["#2d6a4f", "#52b788", "#a3b43c", "#7a5c3e", "#d99a2b", "#2b8c8c", "#8a8f85", "#a8415b"] },
+        charts: ["#2d6a4f", "#52b788", "#7a5c3e", "#a3b43c", "#2b8c8c", "#d99a2b", "#8a8f85", "#a8415b"] },
       dark: { ground: "#0e130e", card: "#192019", text: "#e6edf5", muted: "#8796a8", border: "#222d3a", good: "#4ade80", warning: "#fbbf24", bad: "#f87171",
-        charts: ["#488166", "#72d0a2", "#d8e983", "#917356", "#f1b454", "#4ea4a4", "#a3a79e", "#c05c73"] } }
+        charts: ["#488166", "#72d0a2", "#917356", "#d8e983", "#4ea4a4", "#f1b454", "#a3a79e", "#c05c73"] } }
   };
 
   var COLOR_FORM = /^(#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch)\([^()]{1,80}\))$/i;
@@ -58,10 +58,13 @@
     return LIM;
   }
 
+  /** A set with its own text colour is a whole palette; one without (a page colour or chart colours changed alone) changes
+   *  only what it names and leaves the rest to the theme. */
+  function whole(set) { return !!set && typeof set === "object" && set.text != null; }
   /** One theme's set, checked (forms, ground bounds, contrast); null when its ground can't be used. */
   function checkSet(set, dark) {
     if (!set || typeof set !== "object") return null;
-    var g = rgb(set.ground);
+    var g = set.ground == null && !whole(set) ? (dark ? BLACK : WHITE) : rgb(set.ground);
     if (!g || g.a < 1) return null;
     var L = lum(g), B = lims();
     if (!dark && L < B.ea) { if (L < B.x76) return null; while (lum(g) < B.ea) g = mix(g, WHITE, 0.08); }
@@ -75,6 +78,7 @@
     if (!muted || contrast(muted, g) < 3 || contrast(muted, card) < 3) muted = mix(text, g, 0.38);
     var border = rgb(set.border); border = border ? flat(border, g) : mix(text, g, 0.85);
     var out = { ground: hex(g), card: hex(card), text: hex(text), muted: hex(muted), border: hex(border) };
+    if (!whole(set)) Object.keys(out).forEach(function (k) { if (set[k] == null) delete out[k]; });
     ["good", "warning", "bad"].forEach(function (k) {
       var c = rgb(set[k]); c = c ? flat(c, g) : null;
       if (c && contrast(c, g) >= 3 && contrast(c, card) >= 3) out[k] = hex(c);
@@ -110,7 +114,7 @@
     var f = look.fonts || {};
     if (stack(f.text)) out.fonts.text = f.text;
     if (stack(f.display)) out.fonts.display = f.display;
-    return out.light || out.dark ? out : null;
+    return out.light || out.dark || out.corners || Object.keys(out.sizes).length || Object.keys(out.fonts).length ? out : null;
   }
   var worn = null;
   function mode() {
@@ -118,18 +122,24 @@
     if (t === "dark" || t === "light") return t;
     return window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
+  var putKeys = []; // what the last apply set, taken off first (a preview can drop a value)
   function apply() {
-    if (!worn) return;
     // The look dresses the dashboard's own area; the bar, the panel and the menus keep the app's theme.
     var host = (document.getElementById && document.getElementById("dash-main")) || document.documentElement;
-    var st = host.style, m = mode(), set = worn[m] || worn.light || worn.dark;
-    var put = function (k, v) { if (v) st.setProperty(k, v); };
+    var st = host.style;
+    putKeys.forEach(function (k) { st.removeProperty(k); });
+    putKeys = [];
+    if (!worn) { document.documentElement.removeAttribute("data-dash-look"); return; }
+    var m = mode(), set = worn[m] || [worn.light, worn.dark].filter(whole)[0] || { charts: [] };
+    var put = function (k, v) { if (v) { st.setProperty(k, v); putKeys.push(k); } };
     put("--color-bg", set.ground); put("--color-panel", set.card); put("--color-fg", set.text);
-    put("--color-fg-secondary", hex(mix(rgb(set.text), rgb(set.muted), 0.45)));
     put("--color-fg-muted", set.muted); put("--color-border-line", set.border);
-    put("--color-border-strong", hex(mix(rgb(set.border), rgb(set.text), 0.18)));
-    put("--color-hover", "color-mix(in srgb, " + set.text + " 7%, transparent)");
-    put("--chart-grid", hex(mix(rgb(set.border), rgb(set.card), 0.2)));
+    if (whole(set)) {
+      put("--color-fg-secondary", hex(mix(rgb(set.text), rgb(set.muted), 0.45)));
+      put("--color-border-strong", hex(mix(rgb(set.border), rgb(set.text), 0.18)));
+      put("--color-hover", "color-mix(in srgb, " + set.text + " 7%, transparent)");
+      put("--chart-grid", hex(mix(rgb(set.border), rgb(set.card), 0.2)));
+    }
     put("--color-ok", set.good); put("--color-warn", set.warning); put("--color-bad", set.bad);
     set.charts.forEach(function (c, i) { if (c) put("--chart-" + (i + 1), c); });
     if (set.charts[0]) { put("--color-accent", set.charts[0]); put("--color-accent-soft", "color-mix(in srgb, " + set.charts[0] + " 14%, transparent)"); }
@@ -138,13 +148,74 @@
     put("--font-sans", worn.fonts.text); put("--font-display", worn.fonts.display || worn.fonts.text);
     document.documentElement.setAttribute("data-dash-look", worn.name || "custom");
   }
+  var following = false;
+  /** Wear a look (again: the Properties panel previews each change this way); null takes it off. */
   function wear(look) {
     worn = check(look);
     apply();
-    if (kit.hostTheme) kit.hostTheme(function () { apply(); });
-    if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", apply);
+    if (!following) {
+      following = true;
+      if (kit.hostTheme) kit.hostTheme(function () { apply(); });
+      if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", apply);
+    }
     return worn;
   }
 
-  window.dashDesignKit = { LOOKS: LOOKS, rgb: rgb, contrast: contrast, flat: flat, check: check, wear: wear };
+  // ------------------------------------------------------------------ the person's own changes (Properties)
+  // Fonts and text sizes the panel offers; "default" removes the value (the dashboard's own).
+  var FONTS = { "default": null, serif: "Georgia, Times New Roman, serif", mono: "ui-monospace, Menlo, Consolas, monospace" };
+  var SIZES = { small: { caption: "11px", body: "13px", heading: "14px", title: "23px" }, "default": null,
+    large: { caption: "13px", body: "16px", heading: "17px", title: "30px" } };
+  function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  /** The look with one change: {charts: a ready-made look's name}, {ground: the page's colour in the theme shown, where
+   *  that theme can have it}, {font: FONTS key}, {corners: px} or {size: SIZES key}.
+   *  Only that change is stored: with no look yet, it is all the look has. A recorded look stays in it as asRecorded, for
+   *  {reset: true}, which takes every change off again. Unknown values change nothing. */
+  function tweak(look, change) {
+    var out = look && typeof look === "object" ? copy(look) : {}, palette = whole(out.light) || whole(out.dark), recorded = palette ? out.asRecorded || copy(out) : {};
+    if (change.reset) return recorded;
+    delete out.asRecorded;
+    if (change.charts && LOOKS[change.charts]) {
+      ["light", "dark"].forEach(function (m) { if (out[m] || !palette) out[m] = Object.assign({}, out[m], { charts: LOOKS[change.charts][m].charts.slice() }); });
+    }
+    if (change.ground) {
+      var shown = out[mode()] || !palette ? mode() : out.light ? "light" : "dark", set = Object.assign({}, out[shown], { ground: change.ground });
+      if (checkSet(set, shown === "dark")) out[shown] = set;
+    }
+    if (Object.prototype.hasOwnProperty.call(FONTS, change.font)) {
+      out.fonts = out.fonts && typeof out.fonts === "object" ? out.fonts : {};
+      if (FONTS[change.font]) { out.fonts.text = FONTS[change.font]; out.fonts.display = FONTS[change.font]; } else delete out.fonts;
+    }
+    if (typeof change.corners === "number" && isFinite(change.corners)) out.corners = Math.round(Math.max(0, Math.min(32, change.corners))) + "px";
+    if (Object.prototype.hasOwnProperty.call(SIZES, change.size)) { if (SIZES[change.size]) out.sizes = copy(SIZES[change.size]); else delete out.sizes; }
+    if (palette && JSON.stringify(out) !== JSON.stringify(recorded)) out.asRecorded = recorded;
+    return out;
+  }
+  /** Whether the person changed the look (tweak): what Reset all takes off. */
+  function adjusted(look) { return !!look && (!!look.asRecorded || (!whole(look.light) && !whole(look.dark) && Object.keys(look).length > 0)); }
+  /** Which of the offered values the look has now ("" when it is none of them: as recorded). */
+  function current(look) {
+    look = look || {};
+    var same = function (a, b) { return JSON.stringify(a || null) === JSON.stringify(b || null); };
+    var fontText = look.fonts && look.fonts.text || null;
+    return {
+      charts: Object.keys(LOOKS).filter(function (n) { return !!look.light && same(look.light.charts, LOOKS[n].light.charts); })[0] || "",
+      font: Object.keys(FONTS).filter(function (k) { return FONTS[k] === fontText; })[0] || "",
+      size: Object.keys(SIZES).filter(function (k) { return same(SIZES[k], look.sizes && Object.keys(look.sizes).length ? look.sizes : null); })[0] || "",
+      corners: px(look.corners, 0, 32) ? Math.round(parseFloat(look.corners) * (/rem$/.test(look.corners) ? 16 : 1)) : null
+    };
+  }
+
+  // ------------------------------------------------------------------ load new data (dashboard.json "refresh")
+  // "off": only the last answer on open; "open" (the default): a live run on each open; "5m", "1h": and again while open.
+  var REFRESH = { off: 0, open: 0, "5m": 5 * 60 * 1000, "1h": 60 * 60 * 1000 };
+  function refreshSetting(v) { return Object.prototype.hasOwnProperty.call(REFRESH, v) ? v : "open"; }
+  /** Whether the timed refresh is due: a timed setting, the page in sight, its interval gone by since the last run. */
+  function refreshDue(setting, lastRunAt, now, hidden) {
+    var every = REFRESH[refreshSetting(setting)];
+    return every > 0 && !hidden && now - lastRunAt >= every;
+  }
+
+  window.dashDesignKit = { LOOKS: LOOKS, mode: mode, rgb: rgb, contrast: contrast, flat: flat, check: check, whole: whole, wear: wear,
+    tweak: tweak, adjusted: adjusted, current: current, REFRESH: REFRESH, refreshSetting: refreshSetting, refreshDue: refreshDue };
 })();

@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -40,8 +41,17 @@ class EditTests(unittest.TestCase):
         self.aid = store.publish(title="D", type="doc", files={"doc.md": MD})["id"]
         self.st = docs.read(self.aid)
 
+    def past_the_log(self):
+        """How many edits push the ones before them out of the log, made short here: each is written to the disk."""
+        self.addCleanup(setattr, docs, "MAX_LOG", docs.MAX_LOG)
+        docs.MAX_LOG = 10
+        return docs.MAX_LOG + 5
+
     def ids(self):
         return [b["id"] for b in docs.read(self.aid)["blocks"]]
+
+    def texts(self):
+        return [b["md"] for b in docs.read(self.aid)["blocks"]]
 
     def test_replace_insert_delete_move(self):
         b = self.ids()
@@ -118,6 +128,8 @@ class EditTests(unittest.TestCase):
             docs.apply(self.aid, [{"op": "replace", "block": "b-gone", "md": "x", "cid": "pg.4"}], by="user")
         self.assertIsNone(docs._done(docs.load(self.aid), "pg.4", "user"))
         # Bounded: the last MAX_DONE.
+        docs.MAX_DONE, kept = 8, docs.MAX_DONE
+        self.addCleanup(setattr, docs, "MAX_DONE", kept)
         for i in range(docs.MAX_DONE + 5):
             docs.apply(self.aid, [{"op": "replace", "block": b[0], "md": f"# t{i}", "cid": f"pg.n{i}"}], by="user")
         st = docs.load(self.aid)
@@ -295,7 +307,7 @@ class EditTests(unittest.TestCase):
 
     def test_a_since_rev_older_than_the_log_returns_the_whole_tab(self):
         b = [x["id"] for x in docs.read(self.aid)["blocks"]]
-        for i in range(docs.MAX_LOG + 5):
+        for i in range(self.past_the_log()):
             docs.apply(self.aid, [{"op": "replace", "block": b[0], "md": f"t{i}"}], by="user")
         r = docs.read(self.aid, since_rev=1)
         self.assertEqual(r.get("since"), "unavailable")
@@ -306,7 +318,7 @@ class EditTests(unittest.TestCase):
         # The doc page saves the block being typed in against the rev its words were typed from, which can
         # fall behind the log in a long session: each block's last text change, kept beyond the log, says.
         b = self.ids()
-        for i in range(docs.MAX_LOG + 5):
+        for i in range(self.past_the_log()):
             docs.apply(self.aid, [{"op": "replace", "block": b[0], "md": f"t{i}"}], by="hermes", base_rev=docs.read(self.aid)["rev"])
         self.assertGreater(min(e["rev"] for e in docs.load(self.aid)["log"]), 2)  # the log no longer reaches rev 1
         docs.apply(self.aid, [{"op": "replace", "block": b[1], "md": "mine"}], by="user", base_rev=1)  # untouched since: no conflict
@@ -351,7 +363,7 @@ class EditTests(unittest.TestCase):
         # Beyond the log too: a move is not a text change.
         base = docs.read(self.aid)["rev"]
         docs.apply(self.aid, [{"op": "move", "block": b[3], "after": None}], by="hermes", base_rev=base)
-        for i in range(docs.MAX_LOG + 5):
+        for i in range(self.past_the_log()):
             docs.apply(self.aid, [{"op": "replace", "block": b[0], "md": f"t{i}"}], by="user")
         docs.apply(self.aid, [{"op": "replace", "block": b[3], "md": "| x | y |\n|---|---|\n| 3 | 4 |"}], by="user", base_rev=base)
 
@@ -386,6 +398,64 @@ class EditTests(unittest.TestCase):
         self.assertEqual(docs.history(self.aid)["snaps"][0]["by"], "restore")
         with self.assertRaises(docs.DocError):
             docs.at_rev(self.aid, None, 0)
+
+    def test_long_text_is_kept_whole_or_refused_never_cut(self):
+        words = " ".join(["word"] * 8000)  # 40 000 characters
+        r = docs.apply(self.aid, [{"op": "replace", "block": self.ids()[1], "md": words}], by="user")
+        self.assertEqual(self.texts()[1], words)
+        before = self.texts()
+        for op in ({"op": "replace", "block": self.ids()[1]}, {"op": "insert", "after": self.ids()[1]}):
+            with self.assertRaises(docs.DocError) as e:
+                docs.apply(self.aid, [{**op, "md": "x" * (docs.MAX_OP_CHARS + 1)}], by="user", base_rev=r["rev"])
+            self.assertEqual(e.exception.code, "too_large")
+            with self.assertRaises(docs.DocError):
+                docs.suggest(self.aid, [{**op, "md": "x" * (docs.MAX_OP_CHARS + 1)}], by="hermes")
+        self.assertEqual(self.texts(), before)
+
+    def test_a_long_stretch_of_typing_leaves_a_snapshot_every_two_minutes(self):
+        real = docs.time.time
+        try:
+            start = real()
+            for minute in range(10):  # an edit a minute: never a gap of SNAP_GAP
+                docs.time.time = lambda at=start + minute * 60: at
+                docs.apply(self.aid, [{"op": "replace", "block": self.ids()[1], "md": f"minute {minute}"}], by="user")
+        finally:
+            docs.time.time = real
+        self.assertGreaterEqual(len(docs.history(self.aid)["snaps"]), 5)
+
+    def test_two_windows_of_one_person_never_overwrite_each_other(self):
+        base, block = docs.read(self.aid)["rev"], self.ids()[1]
+        write = lambda page, n, md, rev: docs.apply(self.aid, [{"op": "replace", "block": block, "md": md, "cid": f"{page}.{n}"}], by="user", base_rev=rev)  # noqa: E731
+        write("left", 1, "from the left window", base)
+        with self.assertRaises(docs.DocError) as e:
+            write("right", 1, "from the right window", base)
+        self.assertEqual((e.exception.code, e.exception.extra.get("by")), ("conflict", "user"))
+        write("left", 2, "the left window types on", base)  # its own earlier save is no conflict
+        self.assertEqual(self.texts()[1], "the left window types on")
+
+    def test_an_undone_delete_brings_the_block_and_the_tab_back_as_they_were(self):
+        first, block = self.ids()[:2]
+        docs.apply(self.aid, [{"op": "delete", "block": block}], by="user")
+        back = {"op": "insert", "after": first, "md": "Back", "id": block}
+        self.assertEqual(docs.apply(self.aid, [back], by="user")["per_op"], [[block]])
+        self.assertNotEqual(docs.apply(self.aid, [back], by="user")["per_op"], [[block]])  # taken: a new one
+        tab = docs.apply(self.aid, [{"op": "add_tab", "title": "Second", "md": "One\n\nTwo"}], by="user")["new_tab"]
+        was = docs.read(self.aid, tab)["blocks"]
+        gone = docs.apply(self.aid, [{"op": "delete_tab"}], by="user", tab=tab)["rev"]
+        r = docs.apply(self.aid, [{"op": "add_tab", "title": "Second", "id": tab, "at": 0, "blocks": was}], by="user")
+        self.assertEqual(r["new_tab"], tab)
+        now = docs.read(self.aid, tab)
+        self.assertEqual([(b["id"], b["md"]) for b in now["blocks"]], [(b["id"], b["md"]) for b in was])
+        self.assertGreater(now["rev"], gone)
+        self.assertEqual(now["tabs"][0]["id"], tab)
+
+    def test_the_design_system_setting(self):
+        system = store.publish(path=str(ROOT / "examples" / "design-system"), title="Look", type="design-system")["id"]
+        put = lambda value: docs.apply(self.aid, [{"op": "settings", "set": {"system": value}}], by="user") and docs.read(self.aid).get("settings", {})  # noqa: E731
+        self.assertEqual(put(system), {"system": system})
+        with self.assertRaises(docs.DocError):
+            put(self.aid)  # not a design system
+        self.assertEqual(put(None), {})
 
     def test_bad_ops(self):
         for ops in ([], [{"op": "explode"}], [{"op": "replace", "block": "nope", "md": "x"}]):
@@ -512,7 +582,7 @@ class ApiAndToolTests(unittest.TestCase):
             op(self.aid, "doc.decide", id=dele["id"], verdict="maybe")
 
     def test_dropdowns_look_and_pictures(self):
-        docs.apply(self.aid, [{"op": "set_select", "name": "Status", "options": ["Todo", "Done", "Done", "x}"]},
+        docs.apply(self.aid, [{"op": "set_select", "name": "Status", "options": ["Todo", "Done", "Done"]},
                               {"op": "settings", "set": {"head": "sans", "wide": True, "evil": 1}}], by="hermes")
         st = docs.read(self.aid)
         self.assertEqual(st["selects"], {"Status": ["Todo", "Done"]})
@@ -534,6 +604,24 @@ class ApiAndToolTests(unittest.TestCase):
         self.assertEqual(store.comments_list(self.aid)[-1]["reactions"], {})
         with self.assertRaises(ValueError):
             store.comment_react(self.aid, c["id"], "<b>")
+
+    def test_a_comment_thread_edited_and_deleted_for_good(self):
+        keep = store.comment_add(self.aid, "Another thread")
+        c = store.comment_add(self.aid, "Looks right?", anchor={"selector": "#b1"})
+        r = store.comment_add(self.aid, "Yes", author="hermes", parent=c["id"])
+        store.comment_add(self.aid, "Sure?", parent=r["id"])
+        api.handle("POST", f"artifacts/{self.aid}/comments/{c['id']}/edit", {}, {"text": " Looks wrong? "})
+        self.assertEqual(store.comments_list(self.aid)[1]["text"], "Looks wrong?")
+        with self.assertRaises(api.ApiError):  # Hermes' words are its own
+            api.handle("POST", f"artifacts/{self.aid}/comments/{r['id']}/edit", {}, {"text": "No"})
+        got = api.handle("DELETE", f"artifacts/{self.aid}/comments/{c['id']}", {}, None)
+        self.assertEqual(got["deleted"], 3)
+        self.assertEqual([x["id"] for x in store.comments_list(self.aid)], [keep["id"]])
+        held = list(store.version_dir(self.aid).parent.glob("comments*"))  # comments.json and any backup of it
+        self.assertTrue(held)
+        self.assertFalse(any("Looks" in p.read_text("utf-8", "ignore") for p in held))
+        with self.assertRaises(api.ApiError):
+            api.handle("DELETE", f"artifacts/{self.aid}/comments/{c['id']}", {}, None)
 
     def test_render_carries_the_live_doc(self):
         b = docs.read(self.aid)["blocks"][0]["id"]
@@ -569,6 +657,14 @@ class MarkdownJsTests(unittest.TestCase):
         self.assertEqual(bullet, "<ul><li></li></ul>")
         self.assertEqual(number, "<ol><li></li></ol>")
         self.assertIn('class="task"', task)
+
+    def test_a_callout_is_a_quote_that_keeps_its_kind(self):
+        note, warning, plain = self._html(["> [!NOTE]\n> Read **this**", "> [!warning]\n>", "> [!OTHER]\n> x"])
+        self.assertEqual(note, '<blockquote class="callout" data-callout="note"><p>Read <strong>this</strong></p></blockquote>')
+        self.assertEqual(warning, '<blockquote class="callout" data-callout="warning"></blockquote>')
+        self.assertTrue(plain.startswith("<blockquote><p>[!OTHER]"))  # not a known kind: a quote as written
+        editor = (PLUGIN / "hermes_artifacts" / "types" / "doc" / "editor.js").read_text("utf-8")
+        self.assertIn('"[!" + callout.toUpperCase() + "]\\n"', editor)  # written back with its kind line first
 
     def test_text_that_only_looks_like_a_marker_stays_text(self):
         tag, dash, decimal, rule = self._html(["#hashtag", "-x", "1.5 m", "---"])

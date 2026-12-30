@@ -33,23 +33,22 @@ Read a topic (`ha_guide type=design topic=<name>`) BEFORE the work it covers:
 2. **Index + first artboard in one publish**:
    `ha_publish type=design title="Spring Menu Poster" files={"canvas.json": {...}, "Main.dc.html": "<!doctype html>..."}`
 3. Each later artboard: `ha_publish id=<id> base=true files={"Next.dc.html": "..."}` (+ `canvas.json`
-   when `boards`/`order` gain it). Then the link + one line on what you made and assumed. No render,
-   screenshot or re-read unless asked.
+   when `boards`/`order` gain it). Then the result's one `ha_check` (fix what its `layout` names), and the link + one line on what you
+   made and assumed. No render, screenshot or re-read unless asked.
 
 ## `canvas.json`, the index
 
 ```json
-{"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T09:00:00Z"}, "title": "Spring Menu Poster",
+{"v": 3, "title": "Spring Menu Poster",
  "launch": {"view": "canvas"}, "pages": [],
  "boards": {"Main.dc.html": {"x": 0, "y": 0, "w": 880, "h": 560}},
  "order": ["Main.dc.html"], "notes": {}, "designSystems": []}
 ```
 
-- `createdOnFiles`: a new index carries it exactly so, `at` = now.
 - `boards`: keyed by file path; `x y w h` = frame, CSS px (`w`/`h` 40–8000; gap 80 in a row, 120
   between rows). Optional: `title` (strip name, else filename); `page`; `expand: "fill"` = a PAGE (fills
   window, scrolls full-window); `print`/`paper` (`topic=print`); `is_interactive: true`
-  (`topic=interactive`); `guides` (`topic=canvas`); `radius` (corner px); `frameless` (editor-set, keep);
+  (`topic=interactive`); `guides` (`topic=canvas`); `radius` (corner px); `frameless` (no frame drawn);
   `props` = user's Tweaks values (`{"accent": "#9fd3c7"}`) → `this.props`; user-owned, keep.
 - `order`: same paths, back to front. First artboard = `Main.dc.html`.
 - Every `.dc.html` outside `ds/` shows, listed or not (`<dc-import>`ed too): list each (`w`/`h` =
@@ -58,7 +57,9 @@ Read a topic (`ha_guide type=design topic=<name>`) BEFORE the work it covers:
   window).
 - The user draws on the canvas too: notes, pages, and empty artboards saved as `Board-<n>.dc.html`. Fill a
   `Board-<n>` when asked, never drop one. Existing index: keep every key/entry you don't change, unknown
-  ones too.
+  ones too. `designSystems[0].theme`: the look the user picked; keep it.
+- User-drawn artboard content: `position: absolute` elements, `<svg data-dc-drawing>` strokes, `<div
+  data-dc-frame>` frames, `<div data-dc-group>` groups; `data-dc-locked` / `data-dc-hidden`: user's, keep.
 
 Paths: `<path>.dc.html`, ≤4 folders; segments `[A-Za-z0-9_][A-Za-z0-9._-]*`; stems unique.
 
@@ -95,13 +96,13 @@ class Component extends DCLogic {
 ```
 
 Rules that bite (each fails silently):
-- Head `<script src="./support.js"></script>` exactly. Close every non-void element; quote attributes.
+- Close every non-void element; quote attributes.
 - Root FIXED `w`×`h`: device mockup, poster, social post, print. FLUID for a PAGE (web page,
   dashboard, web/desktop app screen, mockup or not): `"expand": "fill"`, no px width, `max-width`
   container, %/rem/fr, px/rem heights (`vh` only on a whole-screen root; no `%` root height). Phone
   width: menus stack, toolbars wrap, wide tables scroll in a box. `$preview` = `w`×`h`; PAGE `h` = its
   height at `w` (canvas `100vh` = frame `h`; over-tall beats clipped).
-- Panel edits inline `style="…"`; `<helmet><style>` only page basics + `a`/`a:hover` colors. Sibling
+- Panel edits inline `style="…"` (a system token as `var(--name)`, a type style as its class); `<helmet><style>` only page basics + `a`/`a:hover` colors. Sibling
   groups: flex/grid + `gap`.
 - Always the `<script type="text/x-dc" data-dc-script>` block: classic JS, `class Component extends
   DCLogic` with `renderVals()`, no imports. All UI is `<x-dc>` markup, never script-built (`innerHTML`,
@@ -142,8 +143,8 @@ Rules that bite (each fails silently):
 
 ## Designing well
 
-- No filler, invented stats, lorem ipsum: missing fact = visible placeholder ([YOUR PRICE]). Ask before
-  adding unrequested sections; targeted changes stay targeted.
+- No filler, invented stats, lorem ipsum. Ask before adding unrequested sections; targeted changes stay
+  targeted.
 - Rationale/options in your reply, never on an artboard. Exploring: 2–4 genuinely different
   artboards, each named for its axis, names stable across turns.
 - No design system: type from the subject; neutral → Inter text, Space Grotesk headings (Latin); 1–3
@@ -160,10 +161,12 @@ Rules that bite (each fails silently):
 
 ## Revising
 
-User hand-edits are new versions.
-1. `ha_read id=<id> path=canvas.json`, then each artboard you'll change. Never from memory.
-2. Republish `id=<id> base=true`, changed files only; `canvas.json` only on layout change (artboards,
+User hand-edits are new versions: keep what differs from your last write and name it in your reply.
+1. `ha_read id=<id> path=canvas.json`, then each artboard you'll change. Never from memory. The user
+   deletes, duplicates and renames artboards: never re-add one gone from `boards`.
+2. Republish `id=<id>`: small changes as `edits`, else `base=true`, changed files only; `canvas.json` only on layout change (artboards,
    notes, pages, `launch`, title, design system), keeping untouched keys incl. user `props`/positions.
+   A rewritten artboard keeps the user's inline `style` values.
 3. Add: file + `boards` entry + `order` path. Remove: `"Old.dc.html": null`, both entries out.
 4. Index path with `..`, `\` or leading `/` names no file: stop, say so.
 

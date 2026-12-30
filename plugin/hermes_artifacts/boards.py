@@ -10,29 +10,39 @@ and placed here (see ``_place``): text is measured by a fixed rule the page shar
 unplaced items make a layered flow, a section is sized around what is put ``in`` it, and the rest goes
 in a row under what is already there.
 
-State lives in ``<artifact>/board/state.json``, outside the artifact's versions.
+A board has pages (``pages``: [{id, name}] in order). All items stay in one list; one that is not on the first
+page a board was made with (``FIRST_PAGE``) names its own in ``page``. The limits hold for the whole board,
+because every save, snapshot and read of the page handles it whole.
+
+State lives in ``<artifact>/board/``, outside the artifact's versions: ``state.json`` is the board as last
+written whole, ``state.log`` the edits since (one JSON line each, so an edit writes what it changed, not the
+board), ``history/`` the snapshots, a file each.
 """
 
 from __future__ import annotations
 
-import copy
+import contextlib
 import json
 import os
 import math
 import re
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
 from . import store
 
-_LOCK = threading.RLock()
+_LOCK = globals().get("_LOCK") or threading.RLock()  # the same one after a reload: an edit under way may hold it
 MAX_ITEMS = 800
 MAX_ITEM_BYTES = 200_000
 MAX_BOARD_BYTES = 2_000_000
 MAX_TEXT = 4000
 MAX_TITLE = 200
+MAX_PAGES = 50
+MAX_PAGE_NAME = 80
+FIRST_PAGE = "p1"          # the page of an item that names none; its page may be moved or deleted as any other
 MAX_POINTS = 4000
 MAX_SVG = 60_000
 MAX_IMG = 100 * 1024       # a data: image, decoded
@@ -43,7 +53,11 @@ MAX_VIA = 20
 MAX_OPS = 500
 MAX_LOG = 400
 MAX_LOG_IDS = 400          # an edit touching more items is logged as "everything changed"
-AGENT_ITEMS = 300
+AGENT_ITEMS = 300          # one read hands Hermes at most this many items...
+READ_MAX = 24_000          # ...and about this many characters of them; a whole board past either comes as an outline
+ITEM_MAX = 6_000           # a table longer than this is named there, not shown
+LEFT_IDS = 100
+OUTLINE_SECTIONS = 100
 ACTIVE_SECS = 300          # Hermes counts as at work in a board this long after its last change there
 
 TYPES = ("box", "note", "text", "section", "arrow", "pen", "table", "image", "drawing", "embed")
@@ -55,8 +69,10 @@ SIZES = {"small": 14, "body": 16, "large": 28, "title": 48, "huge": 96}
 ALIGNS = ("left", "center", "right")
 SIDES = ("top", "right", "bottom", "left")
 HEADS = ("none", "arrow", "circle")
+ROUTES = ("elbow", "straight", "curved")
 LAYOUTS = ("row", "column", "grid")
 FLOWS = ("right", "down")
+ALIGN_TO = ("left", "center", "right", "top", "middle", "bottom", "hspace", "vspace")
 
 # The text measure rule (the page's geo.measure uses the same numbers).
 CHAR_W, CHAR_W_BOLD, LINE_H = 0.55, 0.6, 1.4
@@ -75,14 +91,14 @@ _SRC_FILE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9_][A-Za-z0
 _SRC_DATA = re.compile(r"^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$")
 _CSS_URL = re.compile(r"url\(\s*['\"]?\s*([^)'\"]*)", re.I)
 
-# What each type takes besides id, type, x, y, locked, group.
+# What each type takes besides id, type, x, y, locked, group, page.
 FIELDS = {
     "box": ("w", "h", "kind", "text", "color", "stroke", "hollow", "size", "align"),
-    "note": ("w", "h", "text", "color", "size"),
+    "note": ("w", "h", "text", "color", "size", "align"),
     "text": ("w", "text", "size", "color", "align"),
     "section": ("w", "h", "text", "color"),
-    "arrow": ("from", "to", "fromSide", "toSide", "label", "dash", "heads", "color", "via"),
-    "pen": ("points", "color", "width"),
+    "arrow": ("from", "to", "fromSide", "toSide", "label", "dash", "heads", "color", "via", "route", "width"),
+    "pen": ("points", "color", "width", "highlight"),
     "table": ("rows", "colw"),
     "image": ("w", "h", "src"),
     "drawing": ("w", "h", "svg"),
@@ -95,11 +111,11 @@ DERIVED = {"text": ("h",), "table": ("w", "h"), "pen": ("w", "h"), "arrow": ("x"
 # What a compact read leaves out.
 DEFAULTS = {
     "box": {"kind": "rounded", "color": "green", "stroke": "ink", "hollow": False, "size": "body", "align": "center"},
-    "note": {"color": "yellow", "size": "body"},
+    "note": {"color": "yellow", "size": "body", "align": "left"},
     "text": {"color": "ink", "size": "body", "align": "left"},
     "section": {"color": "gray"},
-    "arrow": {"heads": ["none", "arrow"], "dash": False, "color": "ink"},
-    "pen": {"color": "ink", "width": 3},
+    "arrow": {"heads": ["none", "arrow"], "dash": False, "color": "ink", "route": "elbow", "width": 2},
+    "pen": {"color": "ink", "width": 3, "highlight": False},
 }
 _BLOBS = ("svg", "html", "points")
 EXAMPLE = ('board.json: {"title": ..., "items": [{"id": "a", "type": "box", "text": "Draft"}, '
@@ -116,9 +132,60 @@ def _bad(message: str, code: str = "invalid", **extra) -> BoardError:
     return BoardError(code, message, **extra)
 
 
+# ----------------------------------------------------------------------------- pages
+
+def _page_of(it: dict) -> str:
+    return it.get("page", FIRST_PAGE)
+
+
+def _on(items: list, page: str) -> list:
+    return [it for it in items if _page_of(it) == page]
+
+
+def _pages(board: dict) -> list:
+    """The pages of a board or a snapshot; one kept before boards had pages is a single page."""
+    return board.get("pages") or [{"id": FIRST_PAGE, "name": ""}]
+
+
+def _page_name(page: dict) -> str:
+    return page["name"] or "Page 1"  # only a board's first page goes unnamed
+
+
+def _free_name(pages: list) -> str:
+    names = {_page_name(p) for p in pages}
+    n = len(pages) + 1
+    while f"Page {n}" in names:
+        n += 1
+    return f"Page {n}"
+
+
+def _find_page(pages: list, wanted, where: str) -> str:
+    """The id of the page ``wanted`` names, by its id or its name."""
+    for p in pages:
+        if p["id"] == wanted:
+            return p["id"]
+    for p in pages:
+        if _page_name(p).casefold() == str(wanted).strip().casefold():
+            return p["id"]
+    there = ", ".join(f"{p['id']} ({_page_name(p)})" for p in pages)
+    raise BoardError("absent", f"{where}: no page {wanted!r} on the board. Its pages: {there}")
+
+
+def _counted(items: list, pages: list) -> list:
+    """The pages for Hermes: [{id, name, items (how many)}]."""
+    counts = {p["id"]: 0 for p in pages}
+    for it in items:
+        counts[_page_of(it)] += 1
+    return [{"id": p["id"], "name": _page_name(p), "items": counts[p["id"]]} for p in pages]
+
+
 # ----------------------------------------------------------------------------- measuring
 
-_MARKS = ((re.compile(r"\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)"), r"\1"), (re.compile(r"`([^`\n]*)`"), r"\1"),
+# A link's or an underline's opening mark with no closing one takes what it looked through as it is (group 1 is empty):
+# the marks in there have none either, and looking again from each took seconds for a text of brackets.
+_inside = lambda m: m[0] if m[1] is None else m[1]  # noqa: E731
+_MARKS = ((re.compile(r"\[(?:([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)|[^\]\n]*)"), _inside), (re.compile(r"`([^`\n]*)`"), r"\1"),
+          (re.compile(r"<u>(?:([^\n]+?)</u>|[^\n]*)"), _inside), (re.compile(r"~~([^~\n]+)~~"), r"\1"),
           (re.compile(r"\*\*([^\n]+?)\*\*"), r"\1"), (re.compile(r"\*([^*\n]+?)\*"), r"\1"))
 
 
@@ -133,10 +200,15 @@ def _plain(text) -> str:
 def measure(text, px: float, wrap: Optional[float] = None, bold: bool = False) -> tuple:
     """(width, height, lines) of ``text`` by the measure rule: a character is 0.55 x px wide (bold 0.6),
     a line 1.4 x px tall; ``wrap``: the width lines break at, on spaces (a longer word is cut)."""
+    return _measure_plain(_plain(text), px, wrap, bold)
+
+
+def _measure_plain(plain: str, px: float, wrap: Optional[float], bold: bool = False) -> tuple:
+    """measure() of a text that has no marks any more."""
     cw = (CHAR_W_BOLD if bold else CHAR_W) * px
     most = max(1, int(wrap / cw + 1e-9)) if wrap and wrap > 0 else 0
     lines = []
-    for para in _plain(text).split("\n"):
+    for para in plain.split("\n"):
         if not most or len(para) <= most:
             lines.append(para)
             continue
@@ -216,17 +288,17 @@ def _fit_box(it: dict, grow_only: bool = False) -> None:
     """Size a box or note to its text: default width 180 (more for big type), 30 % wider for the kinds
     whose outline eats into the text, min 120x60; then wide enough that its longest word fits the
     shape's text area (geo.shapeInset) and tall enough that every line does."""
-    px, text = _px(it), it.get("text", "")
+    px, text = _px(it), _plain(it.get("text", ""))
     kind = it.get("kind", "rounded") if it["type"] == "box" else "rect"
     k = 1.3 if kind not in ("rect", "rounded", "pill") else 1.0
-    word = max((len(w) for w in re.split(r"\s+", _plain(text))), default=0) * CHAR_W * px
+    word = max((len(w) for w in re.split(r"\s+", text)), default=0) * CHAR_W * px
     lo = math.ceil(60 * k)
 
     def height(w):
         h = lo
         for _ in range(400):
             ins = inset(kind, w, h)
-            tw, th, _l = measure(text, px, ins[2])
+            tw, th, _l = _measure_plain(text, px, ins[2])
             if (ins[3] >= th and ins[2] >= tw) or h > 20_000:
                 break
             h += max(2, math.ceil(th - ins[3]))
@@ -253,9 +325,13 @@ def _fit_box(it: dict, grow_only: bool = False) -> None:
 def table_layout(it: dict) -> tuple:
     """(column widths, row heights) of a table: cells at body size, the header bold, min column 80,
     10 x 8 padding."""
-    rows = it["rows"]
+    return _table_layout(tuple(map(tuple, it["rows"])), tuple(it.get("colw") or ()))
+
+
+@lru_cache(maxsize=64)  # one read or edit asks where a table reaches once per section, or per item that moves
+def _table_layout(rows: tuple, given: tuple) -> tuple:
     n = len(rows[0])
-    colw = list(it.get("colw") or [])
+    colw = list(given)
     if len(colw) != n:
         colw = [min(360, max(80, math.ceil(max(measure(r[c], 16, None, i == 0)[0] for i, r in enumerate(rows)) + 20))) for c in range(n)]
     wrap = [max(8, w - 20) for w in colw]
@@ -321,10 +397,12 @@ def _centre_in(r: tuple, box: tuple) -> bool:
 
 
 def members(section: dict, items: list) -> list:
-    """The items whose centre lies inside the section (not the sections that hold it)."""
-    box = rect(section)
+    """The items of its page whose centre lies inside the section (not the sections that hold it)."""
+    box, page = rect(section), _page_of(section)
     out = []
     for it in items:
+        if _page_of(it) != page:
+            continue
         r = rect(it)
         if r is None or it is section or it["id"] == section["id"]:
             continue
@@ -443,8 +521,10 @@ def _field(t: str, k: str, v, where: str):
     if k == "color":
         return _color(v, FILLS if t in ("box", "note", "section") else STROKES, w)
     if k == "stroke":
-        return _color(v, STROKES, w)
-    if k in ("hollow", "dash"):
+        return _color(v, (*STROKES, "none"), w)
+    if k == "route":
+        return _one_of(v, ROUTES, w)
+    if k in ("hollow", "dash", "highlight"):
         return _flag(v, w)
     if k == "size":
         return _one_of(v, tuple(SIZES), w)
@@ -467,7 +547,7 @@ def _field(t: str, k: str, v, where: str):
             raise _bad(f"{w}: [x0, y0, x1, y1, …], at most {MAX_POINTS} numbers")
         return [_num(p, w) for p in v]
     if k == "width":
-        return _num(v, w, 1, 40)
+        return _num(v, w, 1, 12 if t == "arrow" else 40)
     if k == "rows":
         return _rows(v, w)
     if k == "colw":
@@ -522,6 +602,10 @@ def clean_item(raw, where: str, hints_ok: bool = True) -> tuple:
             if not isinstance(v, str) or not _ID.match(v):
                 raise _bad(f"{where}.group: a group id")
             out[k] = v
+        elif k == "page":
+            if not isinstance(v, str) or not _ID.match(v):
+                raise _bad(f"{where}.page: a page id")
+            out[k] = v
         elif k in ("in", "near") and hints_ok and t != "arrow":
             if not isinstance(v, str) or not _ID.match(v):
                 raise _bad(f"{where}.{k}: an item id")
@@ -552,12 +636,18 @@ def _check_refs(items: list) -> None:
             v = it[k]
             if isinstance(v, str) and (v not in by or by[v]["type"] == "arrow"):
                 raise _bad(f"arrow {it['id']}: {k} names no item {v!r} (an item's id, not an arrow, or a point [x, y])")
+            if isinstance(v, str) and _page_of(by[v]) != _page_of(it):
+                raise _bad(f"arrow {it['id']}: {v!r} is on another page (an arrow joins items of one page)")
 
 
 def _check_limits(items: list) -> None:
-    if len(items) > MAX_ITEMS:
+    _check_size(len(items), len(json.dumps(items, ensure_ascii=False, separators=(",", ":"))))
+
+
+def _check_size(count: int, size: int) -> None:
+    if count > MAX_ITEMS:
         raise _bad(f"a board holds at most {MAX_ITEMS} items", "too_large")
-    if len(json.dumps(items, ensure_ascii=False, separators=(",", ":"))) > MAX_BOARD_BYTES:
+    if size > MAX_BOARD_BYTES:
         raise _bad(f"a board is at most {MAX_BOARD_BYTES // 1_000_000} MB", "too_large")
 
 
@@ -1104,8 +1194,26 @@ def _next_id(taken: set, seq: int, prefix: str = "e") -> tuple:
             return f"{prefix}{seq}", seq
 
 
-def _add(items: list, seq: int, raw, flow: str, near: Optional[str], where: str) -> tuple:
-    """Validate, name, place and insert new items. -> (ids added, ids of existing items changed, seq)."""
+def _choose_pages(new: list, hints: dict, items: list, near: Optional[str], page: str) -> None:
+    """Which page each new item goes on: an arrow where its ends are; any other where it says, else where what it
+    is put in or next to is, else ``page``."""
+    lies = {it["id"]: _page_of(it) for it in items}
+    order = {"section": 0, "arrow": 2}  # what others may name first
+    for it in sorted(new, key=lambda x: order.get(x["type"], 1)):
+        hint = hints.get(it["id"], {})
+        said = [it["page"]] if "page" in it else []
+        names = [it["from"], it["to"]] if it["type"] == "arrow" else [hint.get("in"), hint.get("near"), near]
+        beside = [lies[n] for n in names if isinstance(n, str) and n in lies]
+        chosen = ((beside + said if it["type"] == "arrow" else said + beside) or [page])[0]
+        lies[it["id"]] = chosen
+        it.pop("page", None)
+        if chosen != FIRST_PAGE:
+            it["page"] = chosen
+
+
+def _add(items: list, seq: int, raw, flow: str, near: Optional[str], where: str, page: str = FIRST_PAGE) -> tuple:
+    """Validate, name, place and insert new items, on ``page`` where nothing says another.
+    -> (ids added, ids of existing items changed, seq)."""
     if not isinstance(raw, list) or not all(isinstance(r, dict) for r in raw):
         raise _bad(f"{where}: a list of items")
     if flow not in FLOWS:
@@ -1136,8 +1244,13 @@ def _add(items: list, seq: int, raw, flow: str, near: Optional[str], where: str)
         if h:
             hints[it["id"]] = h
         out.append(it)
+    _choose_pages(out, hints, items, near, page)
     _check_refs(items + out)
-    grown = _place(out, [it for it in out if it["type"] == "arrow"], hints, items, flow, near)
+    grown, near_page = set(), next((_page_of(it) for it in items + out if it["id"] == near), None)
+    for p in dict.fromkeys(_page_of(it) for it in out):
+        mine = _on(out, p)
+        grown |= _place(mine, [it for it in mine if it["type"] == "arrow"], hints, _on(items, p), flow,
+                        near if near_page in (None, p) else None)
     # Sections are frames: behind everything; the rest goes on top in the order given. An item with
     # `at` goes to that index (in rising order, so a set of them lands back as it was).
     at = sum(1 for it in items if it["type"] == "section")
@@ -1155,19 +1268,38 @@ def _add(items: list, seq: int, raw, flow: str, near: Optional[str], where: str)
 
 
 def from_spec(spec, title: str = "") -> dict:
-    """board.json as a live board {title, items, seq}: everything named, sized and placed."""
-    if not isinstance(spec, dict) or not isinstance(spec.get("items"), list):
+    """board.json as a live board {title, pages, items, seq}: everything named, sized and placed. Its items stand
+    at the top, or in ``pages``: [{name, items, flow}]."""
+    if not isinstance(spec, dict):
         raise _bad(EXAMPLE)
-    extra = set(spec) - {"title", "items", "flow"}
+    several = "pages" in spec
+    parts = spec["pages"] if several else [spec]
+    if not isinstance(parts, list) or not parts or not all(isinstance(p, dict) and isinstance(p.get("items"), list) for p in parts):
+        raise _bad('board.json: pages is a list of {"name": ..., "items": [...]}' if several else EXAMPLE)
+    if len(parts) > MAX_PAGES:
+        raise _bad(f"a board holds at most {MAX_PAGES} pages", "too_large")
+    known = ("title", "pages") if several else ("title", "items", "flow")
+    extra = set(spec) - set(known)
     if extra:
-        raise _bad(f"board.json: unknown key {sorted(extra)[0]!r} (title, items, flow)")
+        raise _bad(f"board.json: unknown key {sorted(extra)[0]!r} ({', '.join(known)})")
     t = spec.get("title", title)
     if not isinstance(t, str):
         raise _bad("board.json: title is text")
     items: list = []
-    _ids, _grown, seq = _add(items, 0, spec["items"], spec.get("flow", "right"), None, "items")
+    pages: list = []
+    seq = 0
+    for n, part in enumerate(parts):
+        where = f"pages[{n}]." if several else ""
+        extra = set(part) - {"name", "items", "flow"} if several else ()
+        if extra:
+            raise _bad(f"board.json: {where}{sorted(extra)[0]} is not known (name, items, flow)")
+        name = _text(part.get("name", ""), f"{where}name", MAX_PAGE_NAME).strip() if several else ""
+        pages.append({"id": f"p{n + 1}", "name": name or (_free_name(pages) if n else "")})
+        _ids, _grown, seq = _add(items, seq, part["items"], part.get("flow", "right"), None, f"{where}items", pages[-1]["id"])
+    for it in items:
+        _find_page(pages, _page_of(it), it["id"])
     _check_limits(items)
-    return {"title": t[:MAX_TITLE], "items": items, "seq": seq}
+    return {"title": t, "pages": pages, "items": items, "seq": seq}
 
 
 def check_file(path: Path) -> None:
@@ -1199,46 +1331,220 @@ def _fresh(aid: str, meta: dict) -> dict:
         board = from_spec(json.loads(store.read_file(aid, "board.json").decode("utf-8-sig")), meta.get("title", ""))
     except (FileNotFoundError, ValueError, UnicodeDecodeError, BoardError):
         pass
-    board = board or {"title": meta.get("title", ""), "items": [], "seq": 0}
+    board = board or {"title": meta.get("title", ""), "pages": _pages({}), "items": [], "seq": 0}
     return {"version": meta["versions"][-1]["n"], "updated": time.time(), "hermes_at": time.time(), "edits": 0,
             "rev": 1, "log": [], **board}
 
 
-def load(aid: str) -> dict:
+JOURNAL = "state.log"
+JOURNAL_EDITS = 200        # edits in the journal before the board is written whole again
+JOURNAL_BYTES = 512_000
+
+
+class _Raced(Exception):
+    """A process that still runs a plugin before 0.21, which takes no store._meta_lock, changed the board between this
+    one's read and its write."""
+
+
+def _stamp(p: Path) -> Optional[tuple]:
+    """The state on disk as (state.json's, state.log's) mtime, size and inode; None: there is none."""
+    out = []
+    for f in (p, p.with_name(JOURNAL)):
+        try:
+            s = f.stat()
+            out.append((s.st_mtime_ns, s.st_size, s.st_ino))
+        except FileNotFoundError:
+            out.append(None)
+    return tuple(out) if out[0] else None
+
+
+def _kept_state(aid: str) -> tuple:
+    """(its meta, the state on disk; None: none, or of another version)."""
     meta = store.get_meta(aid)
     if not meta or meta.get("type") != "board":
         raise BoardError("absent", "not a board")
+    stamp = _stamp(_state_path(aid))
+    if not stamp:
+        return meta, None
+    hit = _CACHE.get(aid)
+    st = hit[1] if hit and hit[0] == stamp else _read_state(aid)
+    if st is None or st.get("version") != meta["versions"][-1]["n"]:
+        return meta, None
+    store._cache_put(_CACHE, store.STATES_KEPT, aid, stamp, st)  # (a hit too: it goes last)
+    return meta, st
+
+
+def load(aid: str) -> dict:
     with _LOCK:
-        p = _state_path(aid)
-        st = None
-        try:
-            s = p.stat()
-        except FileNotFoundError:
-            s = None
-        if s is not None:
-            stamp = (s.st_mtime_ns, s.st_size, s.st_ino)
-            hit = _CACHE.get(aid)
-            st = hit[1] if hit and hit[0] == stamp else store.load_state(p)
-            if st is not None:
-                store._cache_put(_CACHE, store.STATES_KEPT, aid, stamp, st)  # (a hit too: it goes last)
-        if st is None or st.get("version") != meta["versions"][-1]["n"]:
-            st = _fresh(aid, meta)
-            _save(aid, st)
+        meta, st = _kept_state(aid)
+        if st is None:
+            with store._meta_lock():
+                meta, st = _kept_state(aid)  # another process may have made it meanwhile
+                if st is None:
+                    st = _fresh(aid, meta)
+                    _save(aid, st)
         return st
 
 
-def _save(aid: str, st: dict) -> None:
+def _journal(p: Path) -> tuple:
+    """The edits in ``p`` (a journal) and the bytes they take. A line cut short ends it: its write never
+    finished, so nobody was told it was saved."""
+    try:
+        raw = store._while_held(p, p.read_bytes)
+    except FileNotFoundError:
+        return [], 0
+    edits, at = [], 0
+    for line in raw.splitlines(keepends=True):
+        try:
+            if not line.endswith(b"\n"):
+                break
+            edits.append(json.loads(line))
+        except ValueError:
+            break
+        at += len(line)
+    return edits, at
+
+
+def _read_state(aid: str) -> Optional[dict]:
     p = _state_path(aid)
+    st = store.load_state(p)
+    if st is None:
+        return None
+    st["pages"] = _pages(st)
+    log = p.with_name(JOURNAL)
+    edits, at = _journal(log)
+    whole = at == (log.stat().st_size if log.exists() else 0)
+    if not whole:  # cut short: its copy may hold more
+        more, size = _journal(log.with_name(JOURNAL + ".bak"))
+        if size > at:
+            store.logger.warning("%s is cut short: using its copy", log)
+            edits = more
+    places = {it["id"]: n for n, it in enumerate(st["items"])}
+    for e in edits:
+        if e["v"] == st["version"] and e["rev"] == st["rev"] + 1:  # (an older one is in state.json already)
+            _redo(st, e, places)
+    # Private to this process, never written: where the journal ends, its edits, each item's size as JSON (None: not
+    # counted yet, the first edit does; opening a board needs none).
+    st["_mem"] = {"at": at, "edits": len(edits), "whole": not whole, "sizes": None}
+    return st
+
+
+def _redo(st: dict, e: dict, places: dict) -> None:
+    """One journal line onto the board it was written for. ``places``: {id: its index}, kept right."""
+    items = st["items"]
+    for i, fields in e.get("set", {}).items():
+        items[places[i]] = {k: v for k, v in {**items[places[i]], **fields}.items() if v is not None}
+    if "gone" in e or "new" in e or "order" in e:
+        gone = set(e.get("gone", ()))
+        items = [it for it in items if it["id"] not in gone] + e.get("new", [])
+        if "order" in e:
+            by = {it["id"]: it for it in items}
+            items = [by[i] for i in e["order"]]
+        places.clear()
+        places.update((it["id"], n) for n, it in enumerate(items))
+    st["items"], st["rev"] = items, e["rev"]
+    st.update(e["head"])
+    st["log"] = (st["log"] + [e["log"]])[-MAX_LOG:]
+
+
+def _delta(before: list, items: list) -> dict:
+    """What turns ``before`` into ``items``: fields set (None: removed), items new and gone, the order when
+    it is not simply the old one with the new items on top."""
+    was, now = {it["id"]: it for it in before}, {it["id"] for it in items}
+    changed, new = {}, []
+    for it in items:
+        old = was.get(it["id"])
+        if old is None:
+            new.append(it)
+        elif old is not it:
+            changed[it["id"]] = {**{k: v for k, v in it.items() if k not in old or old[k] != v}, **{k: None for k in old if k not in it}}
+    out = {"set": changed, "new": new, "gone": [i for i in was if i not in now]}
+    order = [it["id"] for it in items]
+    if order != [i for i in was if i in now] + [it["id"] for it in new]:
+        out["order"] = order
+    return {k: v for k, v in out.items() if v}
+
+
+def _size_of(it: dict) -> int:
+    return len(json.dumps(it, ensure_ascii=False, separators=(",", ":")))
+
+
+def _sizes(items: list) -> dict:
+    return {it["id"]: _size_of(it) for it in items}
+
+
+def _line(st: dict, delta: dict) -> bytes:
+    head = {k: st[k] for k in ("title", "pages", "seq", "edits", "hermes_at", "updated", "run") if k in st}
+    return (json.dumps({"v": st["version"], "rev": st["rev"], **delta, "head": head, "log": st["log"][-1]},
+                       ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def _append(p: Path, at: int, line: bytes) -> None:
+    """``line`` onto the journal ``p``, on the disk when this returns; a failed write leaves it as it was."""
+    fresh = not p.exists()
+    with open(p, "wb" if fresh else "r+b") as f:
+        try:
+            f.seek(at)
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            f.truncate(at)
+            raise
+    if fresh:
+        store._fsync_dir(p.parent)
+
+
+def _save(aid: str, st: dict, delta: Optional[dict] = None) -> None:
+    """The state on disk, durably, with a copy, before anybody is told so: the edit that ``delta`` holds goes
+    onto the journal; without one, or when the journal has grown long, the board is written whole."""
+    p = _state_path(aid)
+    log = p.with_name(JOURNAL)
+    copy = log.with_name(JOURNAL + ".bak")
     p.parent.mkdir(parents=True, exist_ok=True)
     st["updated"] = time.time()
-    s = store.write_atomic(p, json.dumps(st, ensure_ascii=False, separators=(",", ":")), backup=True)
-    store._cache_put(_CACHE, store.STATES_KEPT, aid, (s.st_mtime_ns, s.st_size, s.st_ino), st)
+    if "_mem" not in st:
+        st["_mem"] = {"at": 0, "edits": 0, "whole": True, "sizes": None}
+    mem = st["_mem"]
+    line = _line(st, delta) if delta is not None else b""
+    if delta is not None and _stamp(p) != _CACHE.get(aid, (None,))[0]:
+        raise _Raced()
+    if delta is None or mem["whole"] or mem["edits"] >= JOURNAL_EDITS or mem["at"] + len(line) > JOURNAL_BYTES:
+        store.write_atomic(p, json.dumps({k: v for k, v in st.items() if k != "_mem"}, ensure_ascii=False, separators=(",", ":")),
+                           backup=True)
+        mem.update(at=0, edits=0, whole=False)
+        try:
+            log.unlink(missing_ok=True)
+            copy.unlink(missing_ok=True)
+        except OSError:  # held by another program: its edits are in state.json now, and are passed over
+            mem["whole"] = True
+    else:
+        _append(log, mem["at"], line)
+        try:
+            if mem["at"] and (not copy.exists() or copy.stat().st_size != mem["at"]):
+                store.write_atomic(copy, log.read_bytes())
+            else:
+                _append(copy, mem["at"], line)
+        except OSError:  # as write_atomic's copy: one edit behind until the next one
+            store.logger.warning("could not refresh the copy of %s", log, exc_info=True)
+        mem["at"] += len(line)
+        mem["edits"] += 1
+        with contextlib.suppress(OSError):
+            os.utime(p)  # who watches the board watches this file
+    store._cache_put(_CACHE, store.STATES_KEPT, aid, _stamp(p), st)
 
 
 def outline(aid: str) -> dict:
-    """What a just-published board hands Hermes: its rev and how many items it holds."""
+    """What a just-published board hands Hermes: its rev, how many items it holds, and its pages when it has several."""
     st = load(aid)
-    return {"rev": st["rev"], "count": len(st["items"])}
+    return {"rev": st["rev"], "count": len(st["items"]), **_listed(st["items"], st["pages"])}
+
+
+def on_screen(aid: str, session: Optional[str]) -> Optional[str]:
+    """The page of this board that the chat's user has open, or None."""
+    view = store.view_get(session) if session else None
+    seen = view["context"].get("page") if view and view["artifact"] == aid else None
+    return seen if any(p["id"] == seen for p in load(aid)["pages"]) else None
 
 
 def left(st: dict) -> int:
@@ -1270,26 +1576,30 @@ def _ints(v):
 _GEOMETRY = ("x", "y", "w", "h")
 
 
-def compact(it: dict, full: bool = False) -> dict:
+def _is_picture(field: str, value) -> bool:
+    return field == "src" and value.startswith("data:")
+
+
+def compact(it: dict, full: bool = False, places: bool = False) -> dict:
     """An item for the agent: defaults left out, numbers whole, and the bulky fields (svg, html, pen
     points, a data: image, a long embed state) as their length, and no place or size (x, y, w, h: the server
-    lays items out, an edit moves by dx/dy), unless ``full`` (ha_live_read range=<ids>)."""
+    lays items out, an edit moves by dx/dy) unless ``places``. ``full`` (ha_live_read range=<ids>): all of it; picture data never."""
     dflt = DEFAULTS.get(it["type"], {})
     out = {}
     for k, v in it.items():
-        if k in dflt and dflt[k] == v:
+        if k == "page" or k in dflt and dflt[k] == v:  # (the page: said once for a read, or by _tagged)
             continue
         if not full:
-            if k in _GEOMETRY:
+            if k in _GEOMETRY and not places:
                 continue
-            if k in _BLOBS:
-                v = len(v)
-            elif k == "src" and v.startswith("data:"):
+            if k in _BLOBS or _is_picture(k, v):
                 v = len(v)
             elif k == "state" and len(json.dumps(v, ensure_ascii=False)) > 600:
                 v = len(json.dumps(v, ensure_ascii=False))
             elif k in ("x", "y", "w", "h", "via", "from", "to", "colw", "width"):
                 v = _ints(v)
+        elif _is_picture(k, v):
+            v = f"<{v[5:v.index(';')]}, {len(v) // 1024 + 1} KB, never shown>"
         out[k] = v
     return out
 
@@ -1316,15 +1626,17 @@ def _since(st: dict, since: int) -> Optional[tuple]:
 
 
 def read(aid: str, range: Optional[str] = None, *, since_rev: Optional[int] = None, search: Optional[str] = None,
-         agent: bool = False) -> dict:
+         agent: bool = False, page: Optional[str] = None) -> dict:
     """The board. The page's read: every item in full, or what changed since ``since_rev``
-    ({changed, removed, order}; {since: "unavailable"} when that is no longer known). ``agent``: items
-    compact and capped; ``range``: a comma list of ids to read in full; ``search``: the items holding
-    that text; ``since_rev``: the items changed since, and ``removed``."""
+    ({changed, removed, order, theirs: {id: the fields Hermes set, "*": all}}; {since: "unavailable"} when that is
+    no longer known). ``agent``: the items of ``page`` (an id or a name; none: the first), compact and within one read's
+    limits, a large page as its outline. The rest looks on every page:
+    ``range``: a comma list of ids to read in full, or a part of the board (_part); ``search``: the items
+    holding that text; ``since_rev``: the items changed since, and ``removed``."""
     st = load(aid)
     items = st["items"]
     if not agent:
-        out = {"rev": st["rev"], "title": st["title"], "hermes_active": _active(st), "hermes_left": left(st),
+        out = {"rev": st["rev"], "title": st["title"], "pages": st["pages"], "hermes_active": _active(st), "hermes_left": left(st),
                "hermes_ago": ago(st), "edits": st.get("edits", 0)}
         if since_rev is None:
             out["items"] = items
@@ -1336,39 +1648,141 @@ def read(aid: str, range: Optional[str] = None, *, since_rev: Optional[int] = No
         out["changed"] = [it for it in items if it["id"] in d[0]]
         out["removed"] = d[1]
         out["order"] = [it["id"] for it in items]
+        theirs = _set_by_hermes(st, int(since_rev))
+        if theirs:
+            out["theirs"] = theirs
         return out
-    out = {"rev": st["rev"], "title": st["title"], "count": len(items)}
-    full = False
+    pages = st["pages"]
+    page = _find_page(pages, page, "tab") if page else pages[0]["id"]
+    out = {"rev": st["rev"], "title": st["title"], "count": len(items), **_listed(items, pages)}
     if range:
-        want = [x.strip() for x in str(range).split(",") if x.strip()]
-        have = {it["id"] for it in items}
-        missing = [w for w in want if w not in have]
-        if missing:
-            raise BoardError("absent", f"no item {missing[0]!r} on the board (range is a comma list of item ids)")
-        items, full = [it for it in items if it["id"] in set(want)], True
-    elif search:
+        return {**out, **_tagged(_ranged(items, str(range), page), items, pages)}
+    if search:
         q = str(search).casefold()
-        items = [it for it in items if q in _words(it)]
-    elif since_rev is not None:
-        d = _since(st, int(since_rev))
-        if d is not None:
-            items = [it for it in items if it["id"] in d[0]]
-            out["removed"] = d[1]
-    out["items"] = [compact(it, full) for it in items[:AGENT_ITEMS]]
-    if len(items) > AGENT_ITEMS:
-        out["more"] = f"{len(items)} items, the first {AGENT_ITEMS} shown: read the rest with search or range (ids)"
+        return {**out, **_tagged(_within([it for it in items if q in _words(it)]), items, pages)}
+    d = _since(st, int(since_rev)) if since_rev is not None else None
+    if d is not None:
+        return {**out, **_tagged(_within([it for it in items if it["id"] in d[0]]), items, pages), "removed": d[1]}
+    return {**out, **_one_page(items, pages, page)}
+
+
+def _listed(items: list, pages: list) -> dict:
+    return {"pages": _counted(items, pages)} if len(pages) > 1 else {}
+
+
+def _tagged(part: dict, items: list, pages: list) -> dict:
+    """A read across the pages: each item says which it is on, when there are several."""
+    if len(pages) > 1:
+        lies = {it["id"]: _page_of(it) for it in items}
+        for it in part["items"]:
+            it["page"] = lies[it["id"]]
+    return part
+
+
+def _one_page(items: list, pages: list, page: str, places: bool = False) -> dict:
+    return {**({"page": page} if len(pages) > 1 else {}), **_overview(_on(items, page), places)}
+
+
+def _ranged(items: list, range: str, page: str) -> dict:
+    """``range`` of ``items``: a part of the board (_part; "/": of ``page``), or a comma list of ids in full."""
+    if "/" in range:
+        part = range.strip()
+        return _part(_on(items, page) if part.startswith("/") else items, part)
+    want = [x.strip() for x in range.split(",") if x.strip()]
+    have = {it["id"] for it in items}
+    missing = [w for w in want if w not in have]
+    if missing:
+        raise BoardError("absent", f"no item {missing[0]!r} on the board (range: item ids, or <section id>/ for what is in it)")
+    return _within([it for it in items if it["id"] in set(want)], full=True)
+
+
+def _set_by_hermes(st: dict, since: int) -> dict:
+    """{id: the fields Hermes set after rev ``since``, or "*"}: what the page's undo must not write over."""
+    out: dict = {}
+    for e in st["log"]:
+        if e["rev"] > since and e["by"] == "hermes":
+            for i, fields in e.get("ids", {}).items():
+                _mark(out, i, fields)
     return out
 
 
-def snapshot(aid: str) -> dict:
-    """The live board as board.json (ha_read without a path)."""
+def _within(items: list, full: bool = False, places: bool = False) -> dict:
+    """The items that fit one read, and the ids of the others (``left``)."""
+    shown, size = [], 0
+    for it in items[:AGENT_ITEMS]:
+        c = compact(it, full, places)
+        n = len(json.dumps(c, ensure_ascii=False))
+        if n > ITEM_MAX and "rows" in c and not full:
+            c["rows"] = f"{len(it['rows'])} rows: range={it['id']}"
+            n = len(json.dumps(c, ensure_ascii=False))
+        size += n
+        if shown and size > READ_MAX:
+            break
+        shown.append(c)
+    out = {"items": shown}
+    if len(shown) < len(items):
+        out["left"] = [it["id"] for it in items[len(shown):][:LEFT_IDS]]
+        out["more"] = f"{len(items)} items, the first {len(shown)} shown: read others with range=<ids from left>"
+    return out
+
+
+def _homes(items: list) -> dict:
+    """{item id: the id of the smallest section it lies in, "" for none}; an arrow lies where both its ends do."""
+    homes = {it["id"]: "" for it in items}
+    secs = sorted((s for s in items if s["type"] == "section"), key=lambda s: s["w"] * s["h"], reverse=True)
+    for s in secs:  # the smallest last: it wins
+        homes.update((m["id"], s["id"]) for m in members(s, items))
+    for a in items:
+        if a["type"] == "arrow":
+            ends = {homes.get(a[k], "") if isinstance(a[k], str) else "" for k in ("from", "to")}
+            homes[a["id"]] = ends.pop() if len(ends) == 1 else ""
+    return homes
+
+
+def _overview(items: list, places: bool = False) -> dict:
+    """The whole board for Hermes: every item, compact, or for a large board its sections and what they hold."""
+    if len(items) <= AGENT_ITEMS:
+        whole = _within(items, places=places)
+        if "more" not in whole:
+            return whole
+    counts: dict = {}
+    for home in _homes(items).values():
+        counts[home] = counts.get(home, 0) + 1
+    types: dict = {}
+    for it in items:
+        types[it["type"]] = types.get(it["type"], 0) + 1
+    secs = [{"id": s["id"], "text": s.get("text", "")[:80], "items": counts.get(s["id"], 0), **{k: round(s[k]) for k in ("x", "y", "w", "h")}} for s in items if s["type"] == "section"]
+    return {"outline": {"types": types, "sections": secs[:OUTLINE_SECTIONS], "in_no_section": counts.get("", 0)},
+            "more": f"Large board ({len(items)} items): an outline. range=\"<section id>/\" reads a section's items, \"/\" "
+                    "those in none; search= finds text; range=<ids> reads items in full"}
+
+
+def _part(items: list, part: str) -> dict:
+    """``<section id>/<n>``: the items in that section ("" for those in none) from the n-th on, compact, with their places."""
+    sec, _, start = part.partition("/")
+    if sec and not any(it["id"] == sec and it["type"] == "section" for it in items):
+        raise BoardError("absent", f"no section {sec!r} on the board (range=\"<section id>/\", or \"/\" for items in none)")
+    first = int(start) if start.isdigit() else 0
+    homes = _homes(items)
+    mine = [it for it in items if homes[it["id"]] == sec]
+    out = _within(mine[first:], places=True)
+    if out.pop("left", None):
+        end = first + len(out["items"])
+        out["more"] = f"{len(mine)} items here, {first} to {end - 1} shown: go on with range=\"{sec}/{end}\""
+    return out
+
+
+def snapshot(aid: str, page: Optional[str] = None) -> dict:
+    """The live board for ha_read without a path: as ha_live_read first gives it, with where each item is."""
     st = load(aid)
-    return {"title": st["title"], "items": st["items"]}
+    items, pages = st["items"], st["pages"]
+    return {"rev": st["rev"], "title": st["title"], "count": len(items), **_listed(items, pages),
+            **_one_page(items, pages, page or pages[0]["id"], places=True)}
 
 
 # ----------------------------------------------------------------------------- editing
 
-_GUARDED = ("set", "move", "delete", "tidy")
+_GUARDED = ("set", "move", "delete", "tidy", "align")
 
 
 def _ids(o: dict, items: list, where: str, optional: bool = False) -> list:
@@ -1421,6 +1835,33 @@ def _shift(items: list, ids: list, dx, dy) -> None:
                 it["via"] = [[_num(p[0] + dx, "x"), _num(p[1] + dy, "y")] for p in it["via"]]
         elif it["id"] in moved:
             it["x"], it["y"] = _num(it["x"] + dx, "x"), _num(it["y"] + dy, "y")
+
+
+def _to_page(items: list, ids: list, page: str, find_room: bool) -> tuple:
+    """The named items onto ``page``. An arrow goes along with both its ends; one that would lose an end is cut.
+    ``find_room`` (Hermes, who does not see the page): under what is there, when they would cover any of it.
+    -> (ids moved, ids of the arrows cut)."""
+    going = {it["id"] for it in items if it["id"] in ids and _page_of(it) != page}
+    cut = []
+    for a in (it for it in items if it["type"] == "arrow"):
+        ends = [a[k] in going for k in ("from", "to") if isinstance(a[k], str)]
+        if ends and all(ends):
+            going.add(a["id"])
+        elif ends:
+            going.discard(a["id"])
+            if any(ends):
+                cut.append(a["id"])
+    if find_room:
+        there = [o for o in map(_occ, _on(items, page)) if o]
+        come = [o for o in (_occ(it) for it in items if it["id"] in going) if o]
+        if any(_hit(o, there) for o in come):
+            _shift(items, list(going), 0, max(o[1] + o[3] for o in there) + COL_GAP - min(o[1] for o in come))
+    for it in items:
+        if it["id"] in going:
+            it.pop("page", None)
+            if page != FIRST_PAGE:
+                it["page"] = page
+    return [it["id"] for it in items if it["id"] in going], cut
 
 
 def _make_room(items: list, grown: str, before: tuple, where: str) -> dict:
@@ -1489,6 +1930,28 @@ def _head(sel: list) -> list:
     return [title] + ([sub] if sub else [])
 
 
+def _align(rects: dict, to: str, where: str) -> list:
+    """The page's Align menu (geo.align): [(id, dx, dy)] that lines the items ({id: rect}) up on an edge or a
+    middle of the box around them all, or leaves equal gaps between them (hspace, vspace)."""
+    spread = to in ("hspace", "vspace")
+    if len(rects) < (3 if spread else 2):
+        raise _bad(f"{where}: {to} takes {'three' if spread else 'two'} items or more (no arrows)")
+    axis = 0 if to in ("left", "center", "right", "hspace") else 1
+    low = min(r[axis] for r in rects.values())
+    high = max(r[axis] + r[axis + 2] for r in rects.values())
+    spots = {}
+    if spread:
+        gap = (high - low - sum(r[axis + 2] for r in rects.values())) / (len(rects) - 1)
+        for i, r in sorted(rects.items(), key=lambda x: x[1][axis] + x[1][axis + 2] / 2):
+            spots[i] = low
+            low += r[axis + 2] + gap
+    else:
+        part = {"left": 0, "top": 0, "center": 0.5, "middle": 0.5, "right": 1, "bottom": 1}[to]
+        spots = {i: low + (high - low - r[axis + 2]) * part for i, r in rects.items()}
+    moves = [(i, math.floor(spots[i] - rects[i][axis] + 0.5)) for i in rects]  # (as the page rounds)
+    return [(i, d, 0) if axis == 0 else (i, 0, d) for i, d in moves if d]
+
+
 def _tidy(items: list, ids: list, flow: str) -> list:
     """Place the named items (or all) again as if they had come without coordinates; locked ones stay."""
     pick = set(ids) if ids else {it["id"] for it in items}
@@ -1537,10 +2000,14 @@ def _tidy(items: list, ids: list, flow: str) -> list:
     return changed + list(grown)
 
 
-def apply(aid: str, ops, *, by: str, base_rev: Optional[int] = None) -> dict:
+def apply(aid: str, ops, *, by: str, base_rev: Optional[int] = None, page: Optional[str] = None) -> dict:
     """Apply edits to the board, all of them or none (the ops: see the board guide). With ``base_rev``:
-    items someone else changed after that rev are not written over (code "conflict").
-    -> {ok, rev, changed: [ids], added: [ids]?, removed: [ids]?}."""
+    items someone else changed after that rev are not written over (code "conflict"). ``page``: where Hermes'
+    ops work when they name none (an id or a name; none: the first page).
+    -> {ok, rev, changed: [ids], added: [ids]?, removed: [ids]?}. A page's batch may carry a ``cid`` on its
+    first op: one that comes again (its answer was lost) is answered, not applied twice, and one the board can
+    not take is answered {ok: false, refused: true, error, gone: true when an item it names is not there}: any
+    other failure the page may send again."""
     if isinstance(ops, dict):
         ops = [ops]
     if not isinstance(ops, list) or not ops or not all(isinstance(o, dict) for o in ops):
@@ -1549,10 +2016,39 @@ def apply(aid: str, ops, *, by: str, base_rev: Optional[int] = None) -> dict:
         raise _bad(f"at most {MAX_OPS} ops in one edit", "too_large")
     if by not in ("user", "hermes"):
         raise _bad("bad author")
-    with _LOCK:
+    if any(o.get("op") == "restore" for o in ops):
+        if len(ops) > 1:
+            raise _bad("restore goes alone in its edit")
+        return restore(aid, ops[0].get("rev"), by=by, base_rev=base_rev, cid=ops[0].get("cid") if by == "user" else None)
+    cid = ops[0].get("cid") if by == "user" else None
+    if cid is not None:
+        ops = [{k: v for k, v in ops[0].items() if k != "cid"}, *ops[1:]]
+    for _ in range(4):
+        try:
+            return _apply(aid, ops, by, base_rev, cid, page)
+        except _Raced:
+            continue
+        except BoardError as e:
+            if cid is None or e.code == "conflict":
+                raise
+            if e.code == "absent":
+                _kept_state(aid)  # raises when it is the board itself that is gone
+            return {"ok": False, "refused": True, "error": e.message, **({"gone": True} if e.code == "absent" else {})}
+    raise _bad("the board is being changed by another program: try again", "busy")
+
+
+def _apply(aid: str, ops: list, by: str, base_rev: Optional[int], cid: Optional[str], page: Optional[str]) -> dict:
+    with _LOCK, store._meta_lock():
         st = load(aid)
-        work = {"items": copy.deepcopy(st["items"]), "seq": st.get("seq", 0), "title": st["title"]}
-        ctx = {"touched": {}, "added": [], "removed": [], "state_only": True, "by": by, "all": False}
+        again = next((e for e in reversed(st["log"]) if e.get("cid") == cid), None) if cid else None
+        if again:
+            return {"ok": True, "rev": again["rev"], "changed": list(again["ids"]) + again["removed"]}
+        # Every op changes an item by its top-level fields only, so a copy of those is a copy of the board.
+        work = {"items": [dict(it) for it in st["items"]], "seq": st.get("seq", 0), "title": st["title"],
+                "pages": [dict(p) for p in st["pages"]]}
+        ctx = {"touched": {}, "added": [], "removed": [], "state_only": True, "by": by, "all": False, "page": FIRST_PAGE}
+        if by == "hermes":
+            ctx["page"] = _find_page(st["pages"], page, "tab") if page else st["pages"][0]["id"]
         guarded = {}
         if base_rev is not None:  # an item the other one deleted meanwhile is a conflict, not a missing item
             named = {}
@@ -1575,16 +2071,27 @@ def apply(aid: str, ops, *, by: str, base_rev: Optional[int] = None) -> dict:
                 raise store.typing_conflict(BoardError, "items", busy, st["rev"], f"ha_live_read id={aid} range=<ids>")
         if base_rev is not None and guarded:
             _guard(st, by, int(base_rev), guarded, aid)
+        _check_pages(work, ctx)
         _check_refs(work["items"])
-        _check_limits(work["items"])
-        before = None if ctx["state_only"] or _hist(aid, st["version"]) else _snap(st, "start")
+        before = {it["id"]: it for it in st["items"]}
+        items = [before[it["id"]] if before.get(it["id"]) == it else it for it in work["items"]]
+        delta = _delta(st["items"], items)
+        sizes = {i: n for i, n in (st["_mem"]["sizes"] or _sizes(st["items"])).items() if i not in delta.get("gone", ())}
+        sizes.update((it["id"], _size_of(it)) for it in items if it is not before.get(it["id"]))
+        _check_size(len(items), sum(sizes.values()) + len(items) + 1)
+        if not ctx["state_only"]:
+            _begin_run(aid, st, by)
         retitled = work["title"] != st["title"]
-        st["items"], st["seq"], st["title"] = work["items"], work["seq"], work["title"]
+        st["items"], st["seq"], st["title"], st["_mem"]["sizes"] = items, work["seq"], work["title"], sizes
+        st["pages"] = work["pages"]
         st["rev"] += 1
+        if not ctx["state_only"]:
+            st["run"].update(at=time.time(), rev=st["rev"])
         have = {it["id"] for it in st["items"]}
         removed = [i for i in dict.fromkeys(ctx["removed"]) if i not in have]
-        touched = {k: v for k, v in ctx["touched"].items() if k in have}
-        entry = {"rev": st["rev"], "by": by, "at": time.time(), "ids": touched, "removed": removed}
+        lists = have | {PAGE_MARK + p["id"] for p in st["pages"]}
+        touched = {k: v for k, v in ctx["touched"].items() if k in lists}
+        entry = {"rev": st["rev"], "by": by, "at": time.time(), "ids": touched, "removed": removed, **({"cid": cid} if cid else {})}
         if ctx["state_only"]:
             entry["s"] = True  # an embed saving what people entered: never a conflict, not history
         else:
@@ -1597,13 +2104,12 @@ def apply(aid: str, ops, *, by: str, base_rev: Optional[int] = None) -> dict:
         st["log"].append(entry)
         st["log"] = st["log"][-MAX_LOG:]
         try:
-            _save(aid, st)
+            _save(aid, st, delta)
         except BaseException:
             _CACHE.pop(aid, None)
             raise
         if not ctx["state_only"]:
             store.edited(aid)  # the gallery's Last edited
-            _record(aid, st, by, before)
         if retitled and st["title"].strip():
             try:
                 store.update_meta(aid, title=st["title"])  # the gallery shows the board's title
@@ -1615,7 +2121,91 @@ def apply(aid: str, ops, *, by: str, base_rev: Optional[int] = None) -> dict:
             out["added"] = added
         if removed:
             out["removed"] = removed
+        if any(o.get("op") in ("page", "delete_page") for o in ops):
+            out["pages"] = _counted(items, st["pages"])
+        if added and by == "hermes" and len(st["pages"]) > 1:
+            out["page"] = _page_of(next(it for it in items if it["id"] == added[-1]))
         return out
+
+
+PAGE_MARK = "page:"  # a page in the log of edits, beside the items: "page:<its id>" (no item id holds a colon)
+
+
+def _check_pages(work: dict, ctx: dict) -> None:
+    """Every item lies on a page of the board. One the person put on a page that was deleted meanwhile brings it back."""
+    have = {p["id"] for p in work["pages"]}
+    for page in dict.fromkeys(_page_of(it) for it in work["items"]):
+        if page not in have:
+            if ctx["by"] == "hermes":
+                _find_page(work["pages"], page, "page")
+            work["pages"].append({"id": page, "name": _free_name(work["pages"])})
+            _touch(ctx, PAGE_MARK + page, "*")
+
+
+def _named_page(work: dict, o: dict, ctx: dict, where: str) -> str:
+    """The page an op names in ``page``, else the one this edit works on."""
+    wanted = o.get("page")
+    if wanted is None:
+        return ctx["page"]
+    if ctx["by"] == "user" and isinstance(wanted, str) and _ID.match(wanted):
+        return wanted  # (_check_pages: it may be gone)
+    return _find_page(work["pages"], wanted, f"{where}.page")
+
+
+def _edit_page(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
+    """{op: "page"}: a new page (no ``id``), or another name or place (``at``) for one."""
+    pages, wanted = work["pages"], o.get("id")
+    page = next((p for p in pages if p["id"] == wanted), None)
+    if page is None and wanted is not None and ctx["by"] == "hermes":
+        known = _find_page(pages, wanted, f"{where}.id")
+        page = next(p for p in pages if p["id"] == known)
+    if page is None:
+        if len(pages) >= MAX_PAGES:
+            raise _bad(f"a board holds at most {MAX_PAGES} pages", "too_large")
+        if wanted is None:
+            wanted, work["seq"] = _next_id({FIRST_PAGE, *(p["id"] for p in pages)}, work["seq"], "p")
+        elif not isinstance(wanted, str) or not _ID.match(wanted):
+            raise _bad(f"{where}.id: a page id")
+        page = {"id": wanted, "name": _free_name(pages)}
+        pages.append(page)
+        changed = "*"
+        if ctx["by"] == "hermes":
+            ctx["page"] = wanted  # what it adds next goes there
+    else:
+        changed = [k for k in ("name", "at") if k in o]
+        if not changed:
+            raise _bad(f"{where}: name or at (its place, 0 first)")
+        _mark(guarded, PAGE_MARK + page["id"], changed)
+    if "name" in o:
+        page["name"] = _text(o["name"], f"{where}.name", MAX_PAGE_NAME).strip() or page["name"]
+    if "at" in o:
+        at = o["at"]
+        if isinstance(at, bool) or not isinstance(at, int) or at < 0:
+            raise _bad(f"{where}.at: its place among the pages, 0 first")
+        pages.remove(page)
+        pages.insert(at, page)
+    _touch(ctx, PAGE_MARK + page["id"], changed)
+
+
+def _delete_page(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
+    """{op: "delete_page"}: an empty page goes. One that still holds something stays: Hermes is told, and for the
+    person it is what Hermes put there since (their own deleting names every item it takes)."""
+    pages, wanted = work["pages"], o.get("id")
+    if ctx["by"] == "user":
+        if len(pages) > 1 and not _on(work["items"], wanted):
+            work["pages"] = [p for p in pages if p["id"] != wanted]
+        return
+    page = _find_page(pages, wanted, f"{where}.id")
+    holds = _on(work["items"], page)
+    if holds:
+        raise _bad(f"{where}: page {wanted!r} holds {len(holds)} items ({', '.join(it['id'] for it in holds[:20])}): "
+                   "delete them or move them to another page first, and only those the user asked to go")
+    if len(pages) == 1:
+        raise _bad(f"{where}: a board keeps one page")
+    _mark(guarded, PAGE_MARK + page, "*")
+    work["pages"] = [p for p in pages if p["id"] != page]
+    if ctx["page"] == page:
+        ctx["page"] = work["pages"][0]["id"]
 
 
 CONFLICT_ITEMS = 20  # items a conflict hands back
@@ -1633,7 +2223,7 @@ def _as_now(it: dict) -> dict:
 
 def _conflict(aid: str, st: dict, ids: list, base: int) -> BoardError:
     """Hermes' edit met the user's: the items as they are now (a removed one {id, deleted})."""
-    have = {it["id"]: it for it in st["items"]}
+    have = {it["id"]: it for it in (*st["items"], *({"type": "page", **p, "id": PAGE_MARK + p["id"]} for p in st["pages"]))}
     current = None
     if len(ids) <= CONFLICT_ITEMS:
         current = [_as_now(have[i]) if i in have else {"id": i, "deleted": True} for i in ids]
@@ -1643,6 +2233,8 @@ def _conflict(aid: str, st: dict, ids: list, base: int) -> BoardError:
 
 def _guard(st: dict, by: str, base: int, guarded: dict, aid: Optional[str] = None) -> None:
     hits = []
+    if base < st["rev"] and (not st["log"] or st["log"][0]["rev"] > base + 1):
+        hits = list(guarded)  # older than the log tells: anything may have changed
     for e in st["log"]:
         if e["rev"] <= base or e["by"] == by or e.get("s"):
             continue
@@ -1687,7 +2279,8 @@ def _one(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
     if op != "state":
         ctx["state_only"] = False
     if op == "add":
-        new, grown, work["seq"] = _add(items, work["seq"], o.get("items"), o.get("flow", "right"), o.get("near"), f"{where}.items")
+        new, grown, work["seq"] = _add(items, work["seq"], o.get("items"), o.get("flow", "right"), o.get("near"), f"{where}.items",
+                                       _named_page(work, o, ctx, where))
         ctx["added"] += new
         for i in new:
             _touch(ctx, i, "*")
@@ -1704,6 +2297,8 @@ def _one(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
         if fields.get("type", old["type"]) != old["type"]:
             raise _bad(f"{where}: an item keeps its type (delete it and add another)")
         fields.pop("type", None)
+        if "page" in fields:
+            raise _bad(f"{where}: an item goes to another page with move, page")
         merged = dict(old)
         for k, v in fields.items():
             if v is None:
@@ -1731,7 +2326,7 @@ def _one(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
             items[index[i]] = new
             was, now = rect(old), rect(new)
             if by == "hermes" and was and now and was[:2] == now[:2] and (now[2] > was[2] or now[3] > was[3]):
-                for k, f in _make_room(items, i, was, where).items():
+                for k, f in _make_room(_on(items, _page_of(new)), i, was, where).items():
                     _touch(ctx, k, f)
         _touch(ctx, i, mark)
         _mark(guarded, i, mark)
@@ -1749,17 +2344,29 @@ def _one(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
         _shift(items, ids, dx, dy)
         for i in ids:
             _touch(ctx, i, ("x", "y"))
+        if o.get("page") is not None:
+            moved, cut = _to_page(items, ids, _named_page(work, o, ctx, where), by == "hermes")
+            for i in moved:
+                _touch(ctx, i, ("x", "y", "page"))
+            if by == "hermes":
+                locked = [i for i in cut if items[index[i]].get("locked")]
+                if locked:
+                    raise _bad(f"{where}: {', '.join(locked)} locked by the user would be cut: leave its ends on one page")
+                for i in cut:
+                    _mark(guarded, i, "*")
+            work["items"] = [it for it in items if it["id"] not in cut]
+            ctx["removed"] += cut
     elif op == "delete":
         ids = _ids(o, items, where)
-        if by == "hermes":
-            locked = [i for i in ids if items[index[i]].get("locked")]
-            if locked:
-                raise _bad(f"{where}: {', '.join(locked)} locked by the user: leave it")
         gone = set(ids)
         for it in items:  # the arrows that held on to a deleted item go with it
             if it["type"] == "arrow" and any(isinstance(it[k], str) and it[k] in gone for k in ("from", "to")):
                 gone.add(it["id"])
-        for i in ids:
+        if by == "hermes":
+            locked = [it["id"] for it in items if it["id"] in gone and it.get("locked")]
+            if locked:
+                raise _bad(f"{where}: {', '.join(locked)} locked by the user: leave it, and what it is tied to")
+        for i in gone if by == "hermes" else ids:  # the person's new arrow on it too
             _mark(guarded, i, "*")
         work["items"] = [it for it in items if it["id"] not in gone]
         ctx["removed"] += ids + [i for i in gone if i not in ids]
@@ -1778,11 +2385,14 @@ def _one(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
         ids = _ids(o, items, where)
         gid = None
         if op == "group":
+            _of_one_page(items, index, ids, where)
             if len(ids) < 2:
                 raise _bad(f"{where}: a group is two items or more")
             gid, work["seq"] = _next_id({it.get("group") for it in items}, work["seq"], "g")
         for i in ids:
             it = items[index[i]]
+            if by == "hermes" and it.get("group"):  # out of the group it is in
+                _mark(guarded, i, ("group",))
             if gid:
                 it["group"] = gid
             else:
@@ -1793,9 +2403,30 @@ def _one(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
         flow = o.get("flow", "right")
         if flow not in FLOWS:
             raise _bad(f"{where}.flow: one of {', '.join(FLOWS)}")
-        for i in _tidy(items, ids, flow):
-            _touch(ctx, i, ("x", "y", "w", "h"))
-            _mark(guarded, i, ("x", "y", "w", "h"))
+        for page in dict.fromkeys(_page_of(items[index[i]]) for i in ids) or [_named_page(work, o, ctx, where)]:
+            mine = _on(items, page)
+            for i in _tidy(mine, [it["id"] for it in mine if it["id"] in ids], flow):
+                _touch(ctx, i, ("x", "y", "w", "h"))
+                _mark(guarded, i, ("x", "y", "w", "h"))
+    elif op == "align":
+        ids = _ids(o, items, where)
+        to = _one_of(o.get("to"), ALIGN_TO, f"{where}.to")
+        _of_one_page(items, index, ids, where)
+        if by == "hermes":
+            locked = [i for i in ids if items[index[i]].get("locked")]
+            if locked:
+                raise _bad(f"{where}: {', '.join(locked)} locked by the user: leave it where it is")
+        for i, dx, dy in _align({i: rect(items[index[i]]) for i in ids if items[index[i]]["type"] != "arrow"}, to, where):
+            along = [m["id"] for m in members(items[index[i]], items) if m["id"] not in ids and not m.get("locked")] \
+                if items[index[i]]["type"] == "section" else []
+            _shift(items, [i, *along], dx, dy)
+            _mark(guarded, i, ("x", "y"))
+            for k in (i, *along):
+                _touch(ctx, k, ("x", "y"))
+    elif op == "page":
+        _edit_page(work, o, ctx, where, guarded)
+    elif op == "delete_page":
+        _delete_page(work, o, ctx, where, guarded)
     elif op == "title":
         work["title"] = _text(o.get("title"), f"{where}.title", MAX_TITLE)
     elif op == "state":
@@ -1805,107 +2436,188 @@ def _one(work: dict, o: dict, ctx: dict, where: str, guarded: dict) -> None:
         items[index[i]]["state"] = _field("embed", "state", o.get("state"), where)
         _touch(ctx, i, ("state",))
     else:
-        raise _bad(f"{where}: unknown op {op!r} (add, set, move, delete, order, group, ungroup, tidy, title, state)")
+        raise _bad(f"{where}: unknown op {op!r} (add, set, move, delete, order, group, ungroup, align, tidy, page, delete_page, title, restore)")
+
+
+def _of_one_page(items: list, index: dict, ids: list, where: str) -> None:
+    if len({_page_of(items[index[i]]) for i in ids}) > 1:
+        raise _bad(f"{where}: these items are on different pages")
 
 
 # ----------------------------------------------------------------------------- history
+# A snapshot is the board at the end of a run of edits: one author's, within SNAP_GAP of the run's first. The run
+# going on is the live board itself (its "run"), so an edit writes no snapshot; the next run's first edit does.
 MAX_SNAPS = 40
 MAX_SNAP_BYTES = 8_000_000  # all snapshots together
-SNAP_GAP = 120              # seconds: edits by the same author closer than this share one snapshot
-
-_HIST_CACHE: dict = {}
+SNAP_GAP = 120              # seconds
 
 
 def _forget(aid: str, d: Path) -> None:
     _CACHE.pop(aid, None)
-    for k in [k for k in _HIST_CACHE if str(k).startswith(str(d) + os.sep)]:
-        _HIST_CACHE.pop(k, None)
 
 
 store.on_forget(_forget)
 
 
-def _hist_path(aid: str) -> Path:
-    return store._dir(aid) / "board" / "history.json"
+def _hist_dir(aid: str) -> Path:
+    return store._dir(aid) / "board" / "history"
 
 
-def _hist(aid: str, version: int) -> list:
+def _snaps(aid: str, version: int) -> list:
+    """The kept snapshots, oldest first: {rev, by, at, title, count, n (bytes)}, their items in <rev>.json. One
+    from history.json, where releases up to 0.20.1 kept them all, brings its items along."""
+    d = _hist_dir(aid)
+    for p in (d / "index.json", d.with_suffix(".json")):
+        try:
+            h = store.read_json(p)
+        except (FileNotFoundError, ValueError):
+            continue
+        if h.get("version") == version:
+            return [x if "count" in x else {**x, "count": len(x["items"])} for x in h.get("snaps", [])]
+    return []
+
+
+def _keep_snap(aid: str, st: dict) -> None:
+    """The board as it stands made a snapshot. Not fsynced: a lost one costs a step of history, not the board."""
+    snaps = _snaps(aid, st["version"])
+    run = st.get("run")
+    if snaps and (run is None or snaps[-1]["rev"] >= run["rev"]):  # kept already (without a run: by history.json)
+        return
+    d = _hist_dir(aid)
+    d.mkdir(parents=True, exist_ok=True)
+
+    def write(name: str, value) -> int:
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        store.write_atomic(d / name, text, durable=False)
+        return len(text)
+    now = {"rev": st["rev"], "by": "start", "at": time.time(), **(run or {}), "title": st["title"], "pages": st["pages"],
+           "count": len(st["items"]), "items": st["items"]}
+    kept = []
+    for x in (*snaps, now):
+        items = x.pop("items", None)
+        if items is not None:
+            x["n"] = write(f"{x['rev']}.json", items)
+        kept.append({k: v for k, v in x.items() if k != "since"})
+    kept = kept[-(MAX_SNAPS - 1):]  # the run going on is one more
+    while len(kept) > 1 and sum(x["n"] for x in kept) > MAX_SNAP_BYTES:
+        kept.pop(0)
+    write("index.json", {"version": st["version"], "snaps": kept})
+    d.with_suffix(".json").unlink(missing_ok=True)
+    names = {"index.json", *(f"{x['rev']}.json" for x in kept)}
+    for f in d.iterdir():
+        if f.name not in names:
+            f.unlink(missing_ok=True)
+
+
+def _begin_run(aid: str, st: dict, by: str) -> None:
+    """Before an edit by ``by``: goes on with the run, or keeps the board as the last one left it and begins one."""
+    run, now = st.get("run"), time.time()
+    if run and run["by"] == by and by != "restore" and now - run["since"] < SNAP_GAP:
+        return
     try:
-        h = store.json_cached(_hist_path(aid), _HIST_CACHE, 8)
-    except (FileNotFoundError, ValueError):
-        return []
-    return list(h.get("snaps", [])) if h.get("version") == version else []
+        _keep_snap(aid, st)
+    except OSError:  # no reason to refuse the edit
+        store.logger.warning("%s: a snapshot of the board could not be kept", aid, exc_info=True)
+    st["run"] = {"by": by, "since": now, "at": now, "rev": st["rev"]}
 
 
-def _hist_save(aid: str, version: int, snaps: list) -> None:
-    snaps = snaps[-MAX_SNAPS:]
-    while len(snaps) > 2 and sum(x["n"] for x in snaps) > MAX_SNAP_BYTES:
-        snaps.pop(0)
-    p = _hist_path(aid)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    h = {"version": version, "snaps": snaps}
-    # Not fsynced (it holds every snapshot: megabytes); written whole and moved, an unreadable one reads as no history.
-    s = store.write_atomic(p, json.dumps(h, ensure_ascii=False, separators=(",", ":")), durable=False)
-    store.json_remember(p, _HIST_CACHE, h, s, 8)
+def _now(st: dict) -> Optional[dict]:
+    """The run going on, as the newest snapshot."""
+    run = st.get("run")
+    return run and {"rev": run["rev"], "by": run["by"], "at": run["at"], "title": st["title"], "pages": st["pages"],
+                    "count": len(st["items"]), "items": st["items"]}
 
 
-def _snap(st: dict, by: str) -> dict:
-    items = copy.deepcopy(st["items"])
-    return {"rev": st["rev"], "by": by, "at": time.time(), "title": st["title"], "items": items,
-            "n": len(json.dumps(items, ensure_ascii=False, separators=(",", ":")))}
-
-
-def _record(aid: str, st: dict, by: str, before: Optional[dict]) -> None:
-    snaps = _hist(aid, st["version"])
-    if not snaps and before:  # the board as it started: always restorable
-        snaps.append(before)
-    last = snaps[-1] if snaps else None
-    if last and last["by"] == by and by != "restore" and time.time() - last["at"] < SNAP_GAP:
-        snaps[-1] = _snap(st, by)
-    else:
-        snaps.append(_snap(st, by))
-    _hist_save(aid, st["version"], snaps)
+def _timeline(aid: str, st: dict) -> list:
+    now = _now(st)
+    return [x for x in _snaps(aid, st["version"]) if not now or x["rev"] < now["rev"]] + ([now] if now else [])
 
 
 def history(aid: str) -> dict:
     """The board's snapshots, newest first: {rev, by, at, items (count)}."""
-    st = load(aid)
-    return {"rev": st["rev"], "snaps": [{"rev": x["rev"], "by": x["by"], "at": x["at"], "items": len(x["items"])}
-                                        for x in reversed(_hist(aid, st["version"]))]}
+    with _LOCK:
+        st = load(aid)
+        return {"rev": st["rev"], "snaps": [{"rev": x["rev"], "by": x["by"], "at": x["at"], "items": x["count"]}
+                                            for x in reversed(_timeline(aid, st))]}
 
 
-def _snap_at(aid: str, st: dict, rev: int) -> dict:
-    cands = [x for x in _hist(aid, st["version"]) if x["rev"] <= int(rev)]
-    if not cands:
+def _snap_at(aid: str, st: dict, rev) -> dict:
+    if isinstance(rev, bool) or not isinstance(rev, int):
+        raise _bad("rev: a rev from the board's history")
+    past = [x for x in _timeline(aid, st) if x["rev"] <= rev]
+    if not past:
         raise BoardError("absent", f"no snapshot at or before rev {rev}")
-    return cands[-1]
+    x = past[-1]
+    if "items" not in x:
+        try:
+            x["items"] = store.read_json(_hist_dir(aid) / f"{x['rev']}.json")
+        except (FileNotFoundError, ValueError):
+            raise BoardError("absent", f"the snapshot of rev {x['rev']} is gone")
+    return x
 
 
-def at_rev(aid: str, rev: int, *, agent: bool = False) -> dict:
-    """The board as it was at ``rev`` (the newest snapshot at or before it), to look at."""
-    st = load(aid)
-    x = _snap_at(aid, st, rev)
-    items = [compact(it) for it in x["items"][:AGENT_ITEMS]] if agent else x["items"]
-    return {"rev": x["rev"], "title": x["title"], "items": items, "current_rev": st["rev"], "by": x["by"], "at": x["at"]}
-
-
-def restore(aid: str, rev: int) -> dict:
-    """Bring the board back to a snapshot, as a new rev by the person (itself undoable the same way)."""
+def at_rev(aid: str, rev: int, *, agent: bool = False, range: Optional[str] = None, page: Optional[str] = None) -> dict:
+    """The board as it was at ``rev`` (the newest snapshot at or before it), to look at. ``agent``: as ha_live_read
+    gives a board, ``page`` one of its pages then, ``range`` a part of a large one."""
     with _LOCK:
         st = load(aid)
         x = _snap_at(aid, st, rev)
-        before = _snap(st, "user")
-        st["items"], st["title"] = copy.deepcopy(x["items"]), x["title"]
+    items, pages = x["items"], _pages(x)
+    if not agent:
+        shown = {"pages": pages, "items": items}
+    else:
+        page = _find_page(pages, page, "tab") if page else pages[0]["id"]
+        shown = {**_listed(items, pages), **(_tagged(_ranged(items, range, page), items, pages) if range else _one_page(items, pages, page))}
+    return {"rev": x["rev"], "title": x["title"], **shown, "current_rev": st["rev"], "by": x["by"], "at": x["at"]}
+
+
+def restore(aid: str, rev: int, *, by: str = "user", base_rev: Optional[int] = None, cid: Optional[str] = None) -> dict:
+    """Bring the board back to a snapshot, as a new rev (itself undoable the same way). Hermes only over a board
+    nobody else changed since ``base_rev``, and never moving what the person locked. One that comes again under
+    its ``cid`` is answered, not done twice (as in apply)."""
+    with _LOCK, store._meta_lock():
+        st = load(aid)
+        again = next((e for e in reversed(st["log"]) if e.get("cid") == cid), None) if cid else None
+        if again:
+            return {"ok": True, "rev": again["rev"], "restored": again.get("restored")}
+        x = _snap_at(aid, st, rev)
+        if by == "hermes":
+            _may_restore(aid, st, x["items"], base_rev)
+        _begin_run(aid, st, "restore")
+        delta = _delta(st["items"], x["items"])
+        st["items"], st["title"], st["pages"] = x["items"], x["title"], _pages(x)
+        st["_mem"]["sizes"] = None
         st["rev"] += 1
-        st["edits"] = st.get("edits", 0) + 1
-        st["log"].append({"rev": st["rev"], "by": "user", "at": time.time(), "ids": {}, "removed": [], "all": True,
-                          "restored": x["rev"]})
-        st["log"] = st["log"][-MAX_LOG:]
+        st["run"].update(at=time.time(), rev=st["rev"])
+        if by == "user":
+            st["edits"] = st.get("edits", 0) + 1
+        else:
+            st["hermes_at"] = time.time()
+        st["log"] = (st["log"] + [{"rev": st["rev"], "by": by, "at": time.time(), "ids": {}, "removed": [], "all": True,
+                                   "restored": x["rev"], **({"cid": cid} if cid else {})}])[-MAX_LOG:]
         try:
-            _save(aid, st)
-        except BaseException:
+            _save(aid, st, delta)
+        except BaseException as e:
             _CACHE.pop(aid, None)
+            if isinstance(e, _Raced):
+                raise _bad("the board is being changed by another program: try again", "busy")
             raise
         store.edited(aid)
-        _record(aid, st, "restore", before)
         return {"ok": True, "rev": st["rev"], "restored": x["rev"]}
+
+
+def _may_restore(aid: str, st: dict, items: list, base_rev: Optional[int]) -> None:
+    if base_rev is None:
+        raise BoardError("missing_guard", "restore needs base_rev: the rev you read (ha_live_read)", rev=st["rev"])
+    ids = [it["id"] for it in st["items"]]
+    busy = store.typing_hits(aid, ids)
+    if busy:
+        raise store.typing_conflict(BoardError, "items", busy, st["rev"], f"ha_live_read id={aid} range=<ids>")
+    theirs = [e for e in st["log"] if e["rev"] > int(base_rev) and e["by"] != "hermes" and not e.get("s")]
+    if theirs or int(base_rev) < st["rev"] - len(st["log"]):
+        hits = {i for e in theirs for i in (*e["ids"], *e["removed"])}
+        raise _conflict(aid, st, sorted(hits) or ids, int(base_rev))
+    then = {it["id"]: it for it in items}
+    locked = [it["id"] for it in st["items"] if it.get("locked") and then.get(it["id"]) != it]
+    if locked:
+        raise _bad(f"restore: it would change {', '.join(locked[:20])}, locked by the user")

@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import time
 import unittest
 from pathlib import Path
@@ -199,11 +200,11 @@ class TypingAndChatNoteTests(unittest.TestCase):
         store.typing_set(doc, ["b-1"])  # the user typed, then stopped: no more pings, nothing rewrites it
         self.assertFalse(store.typing_expire())  # still live
         self.assertTrue(self.typing.exists())
-        later = time.time() + store.TYPING_TTL_S + 1
         for poll in (lambda: api.handle("GET", "artifacts", {}, None),  # the gallery's poll
                      lambda: op(doc, "doc.read"),  # the doc page's poll
                      lambda: store.typing_hits(doc, ["b-1"])):  # Hermes' edit check
             store.typing_set(doc, ["b-1"])
+            later = time.time() + store.TYPING_TTL_S + 1  # from this mark on: the polls before it may have taken long
             with mock.patch.object(store.time, "time", return_value=later):
                 poll()
             self.assertFalse(self.typing.exists())
@@ -231,11 +232,11 @@ class TypingAndChatNoteTests(unittest.TestCase):
 
     def test_notes_are_bounded(self):
         for i in range(store.MAX_CHAT_NOTES + 20):
-            store.chat_note_add(f"m{i} " + "w" * 3000, "[" + "r" * 1000 + "]")
+            store.chat_note_add(f"m{i} " + "w" * 3000, "[" + "r" * 10_000 + "]")
         notes = json.loads(self.notes.read_text("utf-8"))
         self.assertEqual(len(notes), store.MAX_CHAT_NOTES)
-        self.assertTrue(all(len(n["text"]) <= 2000 and len(n["ref"]) <= 600 for n in notes))
-        self.assertLess(self.notes.stat().st_size, 140_000)  # 50 x (2000 + 600) characters at most, and the keys
+        self.assertTrue(all(len(n["text"]) <= 2000 and len(n["ref"]) <= store.CHAT_NOTE_REF_MAX for n in notes))
+        self.assertLess(self.notes.stat().st_size, 560_000)  # 50 x (2000 + 9000) characters at most, and the keys
         self.assertEqual(notes[0]["text"][:3], "m20")  # the oldest went first
 
     def test_a_taken_note_is_never_replayed(self):
@@ -413,7 +414,7 @@ class SweepTests(unittest.TestCase):
         self.sweep()
         self.assertEqual(store.kv_all(dash), {"notes": [1]})
         self.assertEqual(len(store.kv_all(page)), 3)  # only a dashboard's own keys
-        self.assertEqual(json.loads(load_plugin()._read({"id": dash}))["storage"], {"notes": [1]})
+        self.assertEqual(json.loads(load_plugin()._read({"id": dash, "storage": True}))["storage"], {"notes": [1]})
 
     def test_bounded_per_call_and_goes_on_next_time(self):
         for i in range(3):
@@ -496,6 +497,8 @@ class SweepKeepsWhatIsWantedTests(unittest.TestCase):
         a = store.publish(html="<p>a</p>", title="Lost meta")["id"]
         b = store.publish(html="<p>b</p>", title="Lost both")["id"]
         store.publish(html="<p>b2</p>", aid=b)
+        store.sample_grant(a, True)
+        store.upload_add(a, "notes.txt", "aGk=")
         da, db = store._dir(a), store._dir(b)
         (da / "meta.json").unlink()
         (db / "meta.json").unlink()

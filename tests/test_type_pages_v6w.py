@@ -163,7 +163,9 @@ class RoundV6wPages(unittest.TestCase):
         aid = self.store.publish(path=str(EX / "design-system"), title="Test design system", type="design-system")["id"]
         for w, hh in ((420, 900), (1250, 716), (1250, 560)):
             o = self.drive_page(aid, """
+              if (await api.frame('!document.getElementById("ds-nav").getClientRects().length')) { await api.clickIn('document.querySelector(".ds-sections")'); await api.sleep(300) } // narrow: the list opens from its button
               await api.clickIn('[...document.querySelectorAll("button, a")].find(b => b.textContent.trim().startsWith("Files"))'); await api.sleep(800)
+              await api.frame('(() => { for (let i = 0; i < 40; i++) { const shut = document.querySelector(".ds-fl .ds-fl-c[aria-expanded=false]"); if (!shut) return; shut.click() } })()'); await api.sleep(300)
               return await api.frame('(() => { const l = document.querySelector(".ds-fl"), r = l.getBoundingClientRect(); return { h: r.height, scroll: l.scrollHeight > l.clientHeight + 1, cut: [...l.children].map(c => c.getBoundingClientRect()).filter(c => c.top < r.bottom - 0.5 && c.bottom > r.bottom + 0.5).length } })()')""", w=w, hh=hh, settle=1500)
             self.assertTrue(o["scroll"], (w, hh, o))  # more rows than it shows
             self.assertEqual(o["cut"], 0, (w, hh, o))

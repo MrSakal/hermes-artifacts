@@ -23,7 +23,16 @@ MAX_EXPR = 200
 MAX_MESH_FACES = 5000
 MAX_ERRORS = 8
 
-MESH_EXT = ("glb", "gltf", "stl", "obj", "ply", "3mf")
+MESH_EXT = ("glb", "gltf", "fbx", "dae", "obj", "stl", "ply", "3mf", "ifc")
+# files only their own program can read: what to do instead (files.js NATIVE says it in the page)
+NATIVE_EXT = {"rvt": "Revit", "rfa": "Revit", "skp": "SketchUp", "dwg": "AutoCAD", "dxf": "AutoCAD", "step": "STEP", "stp": "STEP",
+              "iges": "IGES", "igs": "IGES", "3dm": "Rhino", "max": "3ds Max", "blend": "Blender"}
+IFC_TOO_BIG = "; a bigger IFC (up to 100 MB) the user can drop on the model's open page, which keeps only what it shows"
+MAX_HIDDEN = 5000
+VIEW_STATE = {"section", "hide", "ghost", "isolate", "ghostOthers", "select", "layersOff", "explode", "display", "dims"}  # what a view may set without a camera
+MAX_SECTIONS = 6
+MAX_AREA_POINTS = 500
+LENGTH_UNITS = ("mm", "cm", "m", "in", "ft")
 PRESETS = ("aluminium", "steel", "stainless", "glass", "concrete", "wood", "plastic", "rubber", "white", "black")
 KINDS = ("box", "cyl", "cone", "sphere", "torus", "prism", "extrude", "lathe", "sweep", "loft", "hull", "mesh",
          "file", "group", "ref")
@@ -34,6 +43,13 @@ SHAPES = {"rect": 2, "rrect": 3, "circle": 3, "ngon": 4, "slot": 4}
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _PARAM = re.compile(r"^[a-z][A-Za-z0-9_]{0,31}$")
 _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def not_a_mesh(ext: str) -> str:
+    """Why a file of this extension is no mesh file, and what is."""
+    if ext in NATIVE_EXT:
+        return f"a {NATIVE_EXT[ext]} file (.{ext}) can't be read here: export it as GLB, FBX, OBJ, DAE or STL (GLB keeps names, colours and properties best)"
+    return f"a model is made from model.json or a mesh file ({', '.join(MESH_EXT)})"
 
 
 class _Bad(Exception):
@@ -66,7 +82,7 @@ def _tokens(text: str) -> list:
 
 
 class _Parser:
-    """expr := term (('+'|'-') term)* · term := unary (('*'|'/') unary)* · unary := '-' unary | power ·
+    """expr := term (('+'|'-') term)* · term := unary (('*'|'/') unary)* · unary := ('-'|'+') unary | power ·
     power := primary ('^' unary)? · primary := number | name | func '(' expr (',' expr)* ')' | '(' expr ')'.
     Parsing yields a small tree; :func:`_eval` computes it (trig in degrees)."""
 
@@ -109,6 +125,9 @@ class _Parser:
         if self.peek() == "-":
             self.take()
             return ("neg", self.unary())
+        if self.peek() == "+":
+            self.take()
+            return self.unary()
         return self.power()
 
     def power(self):
@@ -215,6 +234,8 @@ class _Check:
         self.mats: set = set()
         self.nparts = 0
         self.instances = 0
+        self.counts: dict = {}  # part id -> how many its own array and mirror make of it
+        self.brought: dict = {}  # part id -> brings()
 
     def bad(self, path: str, msg: str) -> None:
         self.errors.append(f"model.json: {path}: {msg}" if path else f"model.json: {msg}")
@@ -248,6 +269,15 @@ class _Check:
             return float(_eval(tree, self.values))
         except Exception:
             return None
+
+    def side_count(self, n: Optional[float], path: str) -> None:
+        """A prism's or an ngon's sides: a whole number from 3 to 256, as the page builds them."""
+        if n is None:
+            return
+        if abs(n - round(n)) > 1e-9:
+            self.bad(path, f"a whole number of sides (got {n:g})")
+        elif not 3 <= n <= 256:
+            self.bad(path, "at least 3 sides" if n < 3 else "at most 256 sides")
 
     def vec(self, v, n: int, path: str, *, required: bool = True) -> Optional[list]:
         if v is None:
@@ -379,8 +409,8 @@ class _Check:
                     self.bad(f"{path}.{k}", f"a list of {SHAPES[k]} numbers")
                     return
                 vals = [self.num(x, f"{path}.{k}[{i}]") for i, x in enumerate(args)]
-                if k == "ngon" and vals[3] is not None and vals[3] < 3:
-                    self.bad(f"{path}.{k}[3]", "at least 3 sides")
+                if k == "ngon":
+                    self.side_count(vals[3], f"{path}.{k}[3]")
                 return
             if len(shapes) > 1:
                 self.bad(path, f"one shape, not {', '.join(shapes)}")
@@ -462,6 +492,8 @@ class _Check:
             self.bad(f"{path}.mirror", '"x", "y" or "z"')
         count = self.array(p.get("array"), f"{path}.array") * (2 if p.get("mirror") in ("x", "y", "z") else 1)
         here = mult * count
+        if isinstance(pid, str):
+            self.counts[pid] = count
         if kind != "group":
             self.instances += here
         req = lambda k: self.num(p.get(k), f"{path}.{k}")  # noqa: E731
@@ -478,9 +510,7 @@ class _Check:
         elif kind == "torus":
             req("r"), req("tube")
         elif kind == "prism":
-            n = req("n")
-            if n is not None and n < 3:
-                self.bad(f"{path}.n", "at least 3 sides")
+            self.side_count(req("n"), f"{path}.n")
             req("r"), req("h")
         elif kind == "extrude":
             self.profile(p.get("profile"), f"{path}.profile")
@@ -605,6 +635,8 @@ class _Check:
         src = p.get("src")
         if not isinstance(src, str) or not src:
             self.bad(f"{path}.src", 'missing (the mesh file, "meshes/<name>.glb")')
+        elif src.rsplit(".", 1)[-1].lower() in NATIVE_EXT:
+            self.bad(f"{path}.src", not_a_mesh(src.rsplit(".", 1)[-1].lower()))
         elif src.rsplit(".", 1)[-1].lower() not in MESH_EXT:
             self.bad(f"{path}.src", f"a mesh file ({', '.join(MESH_EXT)})")
         elif self.files is not None and src not in self.files:
@@ -614,13 +646,95 @@ class _Check:
             self.vec(fit, 3, f"{path}.fit")
         if p.get("unit") is not None and p["unit"] not in ("mm", "cm", "m", "in"):
             self.bad(f"{path}.unit", '"mm", "cm", "m" or "in"')
+        self.ids_list(p.get("hide"), f"{path}.hide", "element keys")
+
+    def ids_list(self, value, path: str, what: str) -> None:
+        if value is not None and not (isinstance(value, list) and len(value) <= MAX_HIDDEN and all(isinstance(x, str) for x in value)):
+            self.bad(path, f"a list of {what} (at most {MAX_HIDDEN})")
+
+    def view(self, v: dict, path: str) -> None:
+        """A saved view, or `show`: a camera with its target, or only what else it sets."""
+        if v.get("cam") is not None or not VIEW_STATE & v.keys():
+            self.vec(v.get("cam"), 3, f"{path}.cam")
+            self.vec(v.get("target"), 3, f"{path}.target")
+        section = v.get("section")
+        cuts = section if isinstance(section, list) else [] if section is None else [section]
+        if len(cuts) > MAX_SECTIONS:
+            self.bad(f"{path}.section", f"at most {MAX_SECTIONS} cuts")
+        for i, cut in enumerate(cuts[:MAX_SECTIONS]):
+            self.cut(cut, f"{path}.section[{i}]" if isinstance(section, list) else f"{path}.section")
+        for key, what in (("hide", "part or element ids"), ("ghost", "part or element ids"), ("isolate", "part or element ids"), ("select", "part or element ids"), ("layersOff", "layers")):
+            self.ids_list(v.get(key), f"{path}.{key}", what)
+        if v.get("display") not in (None, "shaded", "wire", "xray"):
+            self.bad(f"{path}.display", '"shaded", "wire" or "xray"')
+        for key in ("ghostOthers", "dims"):
+            if v.get(key) is not None and not isinstance(v[key], bool):
+                self.bad(f"{path}.{key}", "true or false")
+
+    def cut(self, cut, path: str) -> None:
+        """One section plane (on an axis, or on any normal) or a box that keeps what is inside it."""
+        if isinstance(cut, dict) and cut.get("box") is not None:
+            corners = cut["box"]
+            if not isinstance(corners, list) or len(corners) != 2:
+                self.bad(f"{path}.box", "[[x, y, z] lowest, [x, y, z] highest]")
+                return
+            for i, corner in enumerate(corners):
+                self.vec(corner, 3, f"{path}.box[{i}]")
+        elif not isinstance(cut, dict) or (cut.get("normal") is None and cut.get("axis") not in ("x", "y", "z")):
+            self.bad(path, '{"axis": "x" | "y" | "z", "at": mm, "flip"?}, {"normal": [x, y, z], "at": mm} or {"box": [low, high]}')
+        else:
+            if cut.get("normal") is not None:
+                self.vec(cut["normal"], 3, f"{path}.normal")
+            self.num(cut.get("at"), f"{path}.at")
+
+    def area_outline(self, points, path: str) -> None:
+        if not isinstance(points, list) or not 3 <= len(points) <= MAX_AREA_POINTS:
+            self.bad(path, f"3 to {MAX_AREA_POINTS} points [x, y, z]")
+            return
+        for i, point in enumerate(points):
+            self.vec(point, 3, f"{path}[{i}]")
+
+    def dimension(self, d: dict, path: str) -> None:
+        if d.get("part") is not None:
+            if not isinstance(d["part"], str) or d["part"] not in self.parts:
+                self.bad(f"{path}.part", f"no part {d['part']!r}")
+            if d.get("axis") not in ("x", "y", "z"):
+                self.bad(f"{path}.axis", '"x", "y" or "z"')
+        elif d.get("angle") is not None:
+            if not isinstance(d["angle"], list) or len(d["angle"]) != 3:
+                self.bad(f"{path}.angle", "3 points [x, y, z], the angle at the second")
+                return
+            for i, point in enumerate(d["angle"]):
+                self.vec(point, 3, f"{path}.angle[{i}]")
+        elif d.get("area") is not None:
+            area = d["area"]
+            several = isinstance(area, list) and area and isinstance(area[0], list) and area[0] and isinstance(area[0][0], list)
+            for i, points in enumerate(area if several else [area]):
+                self.area_outline(points, f"{path}.area[{i}]" if several else f"{path}.area")
+        else:
+            self.vec(d.get("from"), 3, f"{path}.from")
+            self.vec(d.get("to"), 3, f"{path}.to")
+        self.num(d.get("offset"), f"{path}.offset", required=False)
+        if d.get("text") is not None and not isinstance(d["text"], str):
+            self.bad(f"{path}.text", "text")
+
+    def lengths(self, value) -> None:
+        if value is None:
+            return
+        if not isinstance(value, dict):
+            self.bad("lengths", '{"unit": "mm" | "cm" | "m" | "in" | "ft", "digits": 0 to 4}')
+            return
+        if value.get("unit") is not None and value["unit"] not in LENGTH_UNITS:
+            self.bad("lengths.unit", ", ".join(f'"{unit}"' for unit in LENGTH_UNITS))
+        if value.get("digits") is not None and value["digits"] not in (0, 1, 2, 3, 4):
+            self.bad("lengths.digits", "0 to 4")
 
     def check_refs(self) -> None:
         for path, _, of, mult in self.refs:
             if of not in self.parts:
                 self.bad(f"{path}.of", f"no part {of!r}")
             else:
-                self.instances += mult * max(1, self.subtree_size(of))
+                self.instances += mult * (self.brings(of) - 1)  # check_parts counted it as one
         # A ref may not reach a group that contains it (directly or through other refs).
         edges = {}
         for pid, p in self.parts.items():
@@ -648,15 +762,24 @@ class _Check:
                     state[nxt] = 1
                     stack.append((nxt, iter(edges.get(nxt, ()))))
 
-    def subtree_size(self, pid: str, seen: Optional[set] = None) -> int:
-        seen = seen or set()
-        if pid in seen:
-            return 0
-        seen.add(pid)
-        p = self.parts.get(pid) or {}
-        if p.get("kind") == "group" and isinstance(p.get("parts"), list):
-            return sum(self.subtree_size(c.get("id"), seen) for c in p["parts"] if isinstance(c, dict))
-        return 1
+    def brings(self, pid: str) -> int:
+        """How many shapes one reference to a part puts in: a group's parts with their arrays and mirrors, references
+        followed (types/model/build.js counts the same way); just over the limit when more. A part met inside itself
+        counts 0: check_refs reports the cycle."""
+        waiting = [pid]  # no recursion: references follow each other up to MAX_PARTS deep
+        while waiting:
+            p = self.parts.get(waiting[-1]) or {}
+            if p.get("kind") == "group" and isinstance(p.get("parts"), list):
+                inner = {c["id"]: self.counts.get(c["id"], 1) for c in p["parts"] if isinstance(c, dict) and isinstance(c.get("id"), str)}
+            else:
+                inner = {p["of"]: 1} if p.get("kind") == "ref" and isinstance(p.get("of"), str) else {}
+            if waiting[-1] not in self.brought:
+                self.brought[waiting[-1]] = 0
+                waiting += [part for part in inner if part not in self.brought]
+            else:
+                total = sum(self.brought[part] * count for part, count in inner.items())
+                self.brought[waiting.pop()] = min(max(1, total), MAX_INSTANCES + 1)
+        return self.brought[pid]
 
     def check_dims_views(self) -> None:
         dims = self.m.get("dims")
@@ -666,19 +789,11 @@ class _Check:
             else:
                 for i, d in enumerate(dims):
                     path = f"dims[{i}]"
-                    if not isinstance(d, dict):
-                        self.bad(path, '{"from", "to", "offset"} or {"part", "axis"}')
-                    elif "part" in d:
-                        if d["part"] not in self.parts:
-                            self.bad(f"{path}.part", f"no part {d['part']!r}")
-                        if d.get("axis") not in ("x", "y", "z"):
-                            self.bad(f"{path}.axis", '"x", "y" or "z"')
+                    if isinstance(d, dict):
+                        self.dimension(d, path)
                     else:
-                        self.vec(d.get("from"), 3, f"{path}.from")
-                        self.vec(d.get("to"), 3, f"{path}.to")
-                        self.num(d.get("offset"), f"{path}.offset", required=False)
-                        if d.get("text") is not None and not isinstance(d["text"], str):
-                            self.bad(f"{path}.text", "text")
+                        self.bad(path, '{"from", "to", "offset"}, {"part", "axis"}, {"angle": [3 points]} or {"area": [points]}')
+        self.lengths(self.m.get("lengths"))
         views = self.m.get("views")
         if views is not None:
             if not isinstance(views, list):
@@ -689,8 +804,12 @@ class _Check:
                     if not isinstance(v, dict):
                         self.bad(path, '{"id", "name", "cam", "target"}')
                         continue
-                    self.vec(v.get("cam"), 3, f"{path}.cam")
-                    self.vec(v.get("target"), 3, f"{path}.target")
+                    self.view(v, path)
+        show = self.m.get("show")
+        if isinstance(show, dict):
+            self.view(show, "show")
+        elif show is not None and show not in [v.get("id") for v in (views if isinstance(views, list) else []) if isinstance(v, dict)]:
+            self.bad("show", "a view, or the id of one of the views")
 
     def run(self) -> list:
         m = self.m
@@ -709,7 +828,7 @@ class _Check:
         if self.nparts > MAX_PARTS:
             self.bad("parts", f"{self.nparts} parts: at most {MAX_PARTS} (nested included)")
         if self.instances > MAX_INSTANCES:
-            self.bad("parts", f"about {self.instances} instances with arrays: at most {MAX_INSTANCES}")
+            self.bad("parts", f"about {self.instances} instances (arrays, mirrors and references counted): at most {MAX_INSTANCES}")
         return self.errors
 
 
@@ -738,7 +857,7 @@ def check_mesh(rel: str, data: bytes) -> Optional[str]:
     """What is wrong with a mesh file (None: nothing)."""
     ext = rel.rsplit(".", 1)[-1].lower()
     if len(data) > MAX_MESH_BYTES:
-        return f"{rel}: a mesh file of at most {MAX_MESH_BYTES // (1024 * 1024)} MB"
+        return f"{rel}: a mesh file of at most {MAX_MESH_BYTES // (1024 * 1024)} MB" + (IFC_TOO_BIG if ext == "ifc" else "")
     if ext == "glb" and data[:4] != b"glTF":
         return f"{rel}: not a binary glTF (.glb)"
     if ext == "gltf":
@@ -746,11 +865,20 @@ def check_mesh(rel: str, data: bytes) -> Optional[str]:
             doc = json.loads(data.decode("utf-8-sig"))
         except (ValueError, UnicodeDecodeError):
             return f"{rel}: not a glTF (JSON) file"
-        for key in ("buffers", "images"):
-            for b in (doc.get(key) or []) if isinstance(doc, dict) else []:
-                uri = b.get("uri") if isinstance(b, dict) else None
-                if isinstance(uri, str) and not uri.startswith("data:"):
-                    return f"{rel}: a .gltf must be a single file (its {key} embedded), or bring the .glb"
+        for b in (doc.get("buffers") or []) if isinstance(doc, dict) else []:
+            uri = b.get("uri") if isinstance(b, dict) else None
+            if isinstance(uri, str) and not uri.startswith("data:"):
+                return f"{rel}: a .gltf must be a single file (its buffers embedded), or bring the .glb"
+    if ext == "fbx" and not (data.startswith(b"Kaydara FBX Binary") or b"FBXHeaderExtension" in data[:4096]):
+        return f"{rel}: not an FBX file"
+    if ext == "ifc" and b"ISO-10303-21" not in data[:200]:
+        return f"{rel}: not an IFC file (unpack a zipped one first)"
+    if ext == "ifc" and b"END-ISO-10303-21" not in data[-400:]:
+        return f"{rel}: this IFC file is cut short, its end is missing"
+    if ext == "dae" and b"<COLLADA" not in data[:4096]:
+        return f"{rel}: not a Collada file"
+    if ext == "dae" and re.search(rb"<!\s*(DOCTYPE|ENTITY)", data, re.I):
+        return f"{rel}: its XML declares a document type, which is not read here"
     if ext in ("glb", "gltf") and _draco(data, ext):
         return f"{rel}: Draco-compressed glTF can't be read here; export it without Draco compression"
     return None
@@ -777,7 +905,7 @@ def check_file(path: Path) -> None:
     for rel in meshes:
         size = (vdir / rel).stat().st_size
         if size > MAX_MESH_BYTES:
-            errors.append(f"{rel}: a mesh file of at most {MAX_MESH_BYTES // (1024 * 1024)} MB")
+            errors.append(check_mesh(rel, (vdir / rel).read_bytes()))
         elif rel in wanted:
             msg = check_mesh(rel, (vdir / rel).read_bytes())
             if msg:
@@ -809,7 +937,7 @@ def wrap_mesh(src: Path, vdir: Path, title: str = "") -> None:
     model.json is already there (a new version on top of the last), the part is added to it."""
     ext = src.suffix.lower().lstrip(".")
     if ext not in MESH_EXT:
-        raise ValueError(f"a model is made from model.json or a mesh file ({', '.join(MESH_EXT)})")
+        raise ValueError(not_a_mesh(ext))
     data = src.read_bytes()
     name = mesh_name(src.stem)
     entry = vdir / "model.json"

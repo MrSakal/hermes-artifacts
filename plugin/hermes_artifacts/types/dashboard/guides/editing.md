@@ -1,8 +1,7 @@
 # Editing by hand: a page with one writer for each part
 
-Selecting text on the dashboard offers **Edit**: the person changes words in place, moves cards earlier
-or later, deletes them, with Undo/Redo; every change saves as a new version. This needs one writer for
-each part:
+In **Edit** mode the person changes words in place and moves, copies or deletes cards; an editing session
+saves as one version. In an `index.html` this needs one writer for each part (a `layout` needs nothing):
 
 - **Text known as you write is in the HTML**: headings, sentences, notes, labels of tiles, tabs,
   buttons, columns and series. No script writes or builds it. Outside a drawing a script only listens
@@ -29,7 +28,3 @@ each part:
 
 Open such a page's `index.html` with `<meta name="dash-one-writer">`. Before changing a page that has it,
 re-read the file (`ha_read`): the person may have edited it by hand, and their edits stay.
-
-A dashboard drawn from `dashboard.json` `layout` can't be edited by hand. Asked by the page to make it
-editable: rewrite it as an `index.html` by these rules, keeping what it shows and how it looks; never
-add the `<meta>` line alone.

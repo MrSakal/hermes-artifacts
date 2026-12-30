@@ -42,7 +42,7 @@ class RoundV6uPages(unittest.TestCase):
         # with Comment off). It is the design's own control: it and its menu act, with no ring and no draft, picking on;
         # a press outside the menu only closes it, Esc closes it before it ends the picking.
         o = self.design(1250, 716, self.ARM + """
-          const play = () => mid('[...document.querySelectorAll(".dc-pill-r button")].find(b => b.getAttribute("aria-label") === "Play")')
+          const play = () => mid('[...document.querySelectorAll("#dc-bar button")].find(b => b.getAttribute("aria-label") === "Choose an artboard to play")')
           const p = await play(), o = {}
           await api.pointer('mouseMoved', p[0], p[1], false); await api.sleep(200)
           await api.mouse(p[0], p[1]); await api.sleep(400); o.open = await st()

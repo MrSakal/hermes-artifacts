@@ -26,6 +26,7 @@ import hashlib
 import itertools
 import math
 import json
+import os
 import re
 import sys
 import threading
@@ -802,9 +803,23 @@ def _plugin_ctx():
     return None
 
 
+def home_tag() -> str:
+    """Which profile this is, without its path: live_rpc.py runs a query only for the profile that asked."""
+    home = os.path.normcase(os.path.realpath(store.hermes_home()))
+    return hashlib.sha256(home.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
 def _no_ctx() -> "LiveError":
-    return LiveError("error", "live data needs Hermes to load the hermes-artifacts plugin in this server "
-                              "(restart Hermes; it needs ctx.call_mcp)")
+    """``no_ctx`` tells Hermes Desktop to send the query to live_rpc.py instead (desktop/plugin.js postOp)."""
+    from . import running
+    if running._role() == "plugin-host":
+        why = ("live data can't run here: Hermes serves this profile's artifacts from a plugin host that has not "
+               "loaded the plugin. Set plugins.isolation to host in this profile's config.yaml and restart Hermes "
+               "(every third-party plugin of the profile then runs in that separate process)")
+    else:
+        why = ("live data needs Hermes to load the hermes-artifacts plugin in this server "
+               "(restart Hermes; it needs ctx.call_mcp)")
+    return LiveError("error", why, no_ctx=home_tag())
 
 
 def _known_servers() -> list[str]:
@@ -860,7 +875,34 @@ def split_tool(tool: str) -> tuple[Optional[str], Optional[str]]:
 
 _AUTH_TEXT = re.compile(r"re-?authenticat|needs?[_ ]re-?auth|401|unauthori[sz]ed|token (has )?expired|invalid[_ ]token|"
                         r"sign in again|log ?in again|hermes mcp login", re.I)
-_ABSENT_TEXT = re.compile(r"is not connected|unreachable|transport is down|not configured|unknown (mcp )?server", re.I)
+# call_mcp hands a tool's own error and Hermes' in the same field. Hermes' sentences start with "MCP server '<name>' ":
+# only those say what the connection is like, never a tool's words ("database unreachable", "401").
+# shortcut: told apart by that wording, use a status field once call_mcp returns one.
+_HERMES_SIGN_IN = re.compile(r"requires re-authentication|call with 401|credentials were rejected")
+_HERMES_AWAY = re.compile(r"is not connected|transport is down|is unreachable after|is disconnected after|is temporarily disconnected|"
+                          r"stdio subprocess had exited|respawned its stdio|is parked")
+_HERMES_PAUSED = re.compile(r"rejected the last (\d+) calls.*?Paused for ~(\d+)s", re.S)
+MAX_ERROR_CHARS = 600
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= MAX_ERROR_CHARS else text[:MAX_ERROR_CHARS].rstrip() + "…"
+
+
+def _hermes_error(text: str, server: str) -> Optional["LiveError"]:
+    """The error for one of Hermes' own sentences about ``server``, without its orders to the agent; None for a tool's."""
+    if text.startswith("The user did not approve running MCP tool '") and f"untrusted server '{server}'" in text:
+        return LiveError("failed", f"Hermes asked whether {server} may run this tool, and nobody allowed it.")
+    if not text.startswith(f"MCP server '{server}' "):
+        return None
+    if _HERMES_SIGN_IN.search(text):
+        return LiveError("reauth", f"Sign in to {server} again.", server=server)
+    if _HERMES_AWAY.search(text):
+        return LiveError("absent", f"{server} is not connected.", server=server)
+    paused = _HERMES_PAUSED.search(text)
+    if paused:
+        return LiveError("failed", f"{server} refused the last {paused[1]} calls, so Hermes pauses it for about {paused[2]} seconds.")
+    return LiveError("failed", _cut(re.split(r"\s*(?:Do NOT|Auto-retry)", text)[0]))
 
 
 # The grant is the user's: Hermes reads ALLOWLIST_KEY on every call and offers no prompt for it, and the
@@ -868,7 +910,6 @@ _ABSENT_TEXT = re.compile(r"is not connected|unreachable|transport is down|not c
 # replaces the whole list and parses the value as YAML, so the command carries every grant the user has
 # plus the missing ones, each a plain name YAML reads back as the same string. A name outside that (a
 # server named in a model-written dashboard.json) gets no command: the user pastes it into a shell.
-ALLOW_COMMAND_PREFIX = f"hermes config set {ALLOWLIST_KEY} '["
 _PLAIN_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,100}\Z")
 _YAML_WORDS = {"y", "yes", "n", "no", "true", "false", "on", "off", "null"}
 
@@ -895,6 +936,16 @@ def _managed() -> bool:
         return False
 
 
+def _profile_flag() -> str:
+    """``-p <name> `` for a named profile: without it the command would replace the default profile's list."""
+    try:
+        from hermes_cli.profiles import get_active_profile_name
+        name = get_active_profile_name()
+    except Exception:
+        return ""
+    return f"-p {name} " if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name) and name not in ("default", "custom") else ""
+
+
 def allow_command(missing: Any) -> Optional[str]:
     """The one ``hermes config set`` that lets this plugin call ``missing`` (server names) as well as
     every server it may call now, de-duplicated in that order; None when there is nothing to add, the
@@ -906,7 +957,7 @@ def allow_command(missing: Any) -> Optional[str]:
     names = list(dict.fromkeys(granted + want))
     if not all(_plain_name(n) for n in names):
         return None
-    return f"{ALLOW_COMMAND_PREFIX}{', '.join(names)}]'"
+    return f"hermes {_profile_flag()}config set {ALLOWLIST_KEY} '[{', '.join(names)}]'"
 
 
 def denied_message(server: str) -> str:
@@ -946,23 +997,15 @@ def _answer(env: Any, server: str) -> Any:
     if not env.get("ok"):
         err = env.get("error")
         text = (err.get("message") or json.dumps(err, ensure_ascii=False)) if isinstance(err, dict) else str(err or "")
-        text = text[:2000] or "the tool reported an error"
-        if (isinstance(err, dict) and err.get("needs_reauth")) or _AUTH_TEXT.search(text):
-            raise LiveError("reauth", f"Sign in to {server} again: {text}", server=server)
-        if _ABSENT_TEXT.search(text):
-            raise LiveError("absent", f"{server} is not connected ({text}).", server=server)
-        raise LiveError("failed", text)
+        if isinstance(err, dict) and err.get("needs_reauth"):
+            raise LiveError("reauth", f"Sign in to {server} again.", server=server)
+        raise _hermes_error(text, server) or LiveError("failed", _cut(text) or "the tool reported an error")
     if env.get("truncated"):
         raise LiveError("failed", "the answer is over 64 KB, the most Hermes hands a plugin: ask for less in the query "
                                   "(aggregate, filter, LIMIT)")
     if env.get("structuredContent") is not None:
         return env["structuredContent"]
-    try:
-        return decode(env.get("result"))
-    except LiveError as e:
-        if e.status == "failed" and _AUTH_TEXT.search(e.message):
-            raise LiveError("reauth", f"Sign in to {server} again: {e.message}", server=server)
-        raise
+    return decode(env.get("result"))
 
 
 # ----------------------------------------------------------------------------- calls the agent ran
@@ -1171,9 +1214,9 @@ def decode(out: Any) -> Any:
             raise LiveError("reauth", str(out.get("error") or "the connector needs a new sign-in")[:2000],
                             server=out.get("server"))
         if out.get("error") and len(out) <= 3:
-            raise LiveError("failed", str(out["error"])[:2000])
+            raise LiveError("failed", _cut(str(out["error"])))
         if out.get("isError"):
-            raise LiveError("failed", _text_of(out)[:2000] or "the tool reported an error")
+            raise LiveError("failed", _cut(_text_of(out)) or "the tool reported an error")
         if "structuredContent" in out and out["structuredContent"] is not None:
             return out["structuredContent"]
         if isinstance(out.get("result"), (dict, list, str)) and set(out) <= {"result", "ok", "success"}:
@@ -1258,7 +1301,7 @@ def _cache_dir(aid: str):
 def cache_get(aid: str, key: str) -> Optional[dict]:
     with _cache_lock:
         hit = _cache.get(key)
-    if hit is None:
+    if hit is None or _plugin_ctx() is None:  # no ctx: another process runs the queries, its newest answer is on disk
         p = _cache_dir(aid) / f"{key}.json"
         try:
             hit = json.loads(store.read_text(p))
@@ -1269,6 +1312,19 @@ def cache_get(aid: str, key: str) -> Optional[dict]:
     with _cache_lock:
         _cache[key] = hit
     return hit
+
+
+def _forget_answers(aid: str, call: str) -> None:
+    """The kept answers of a call the user no longer allows go."""
+    with _cache_lock:
+        for key in [k for k, hit in _cache.items() if (hit.get("payload") or {}).get("call") == call]:
+            del _cache[key]
+    for path in _cache_dir(aid).glob("*.json"):
+        try:
+            if json.loads(store.read_text(path))["payload"]["call"] == call:
+                path.unlink()
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # unreadable: never served, gone after KEEP_S
 
 
 def _forget(aid: str, d) -> None:
@@ -1345,6 +1401,8 @@ def run_dataset(aid: str, dsid: str, params: dict, *, version: Optional[int] = N
         # The answer as the tool gave it too: a page's loader reads that (fn({answer, ...})).
         if table is None or len(json.dumps(answer, ensure_ascii=False, default=str)) <= MAX_ANSWER_BYTES // 2:
             payload["answer"] = answer
+        if not store.approved(aid, cid):  # taken back while the call ran
+            return {"status": "approval", **info, "args": d["args"], "rules": d["rules"]}
         at = cache_put(aid, key, payload)
         return {**payload, "cached": False, "at": at}
     except LiveError as e:
@@ -1412,24 +1470,31 @@ def edit_args(aid: str, dsid: str, args: Any, base_version: Optional[int] = None
     page, and nothing a page does counts as consent)."""
     if not isinstance(args, dict):
         raise LiveError("error", "args must be an object")
-    meta = store.get_meta(aid)
-    if not meta or meta.get("type") != "dashboard":
-        raise LiveError("missing", "not a dashboard")
-    latest = meta["versions"][-1]["n"]
-    if base_version and int(base_version) != latest:
-        return {"ok": False, "conflict": True, "version": latest}
-    spec = json.loads(store.read_file(aid, "dashboard.json").decode("utf-8"))
-    d = (spec.get("datasets") or {}).get(dsid)
-    if not isinstance(d, dict) or (d.get("source") or {}).get("kind") not in ("call", "query"):
-        raise LiveError("missing", f"no live dataset {dsid!r}")
-    if len(json.dumps(args, ensure_ascii=False)) > MAX_ARGS_CHARS:
-        raise LiveError("refused", "the query's arguments are too long")
-    store.history_add(aid, dsid, d["source"].get("args") or {}, "before edit")
-    d["source"]["args"] = args
-    d["edit"] = {"via": "user", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    nm = store.publish(aid=aid, base=True, files={"dashboard.json": spec}, by="user")
-    store.history_add(aid, dsid, args, "user")
-    return {"ok": True, "version": nm["versions"][-1]["n"]}
+    with store._meta_lock():  # a version published between the read and the publish would be written over
+        meta = store.get_meta(aid)
+        if not meta or meta.get("type") != "dashboard":
+            raise LiveError("missing", "not a dashboard")
+        latest = meta["versions"][-1]["n"]
+        spec = json.loads(store.read_file(aid, "dashboard.json").decode("utf-8"))
+        d = (spec.get("datasets") or {}).get(dsid)
+        newer = bool(base_version) and int(base_version) != latest
+        if newer:  # a newer version that left this query alone is no conflict
+            try:
+                typed_on = json.loads(store.read_file(aid, "dashboard.json", int(base_version)).decode("utf-8"))
+            except (FileNotFoundError, ValueError):
+                typed_on = {}
+            if (typed_on.get("datasets") or {}).get(dsid) != d:
+                return {"ok": False, "conflict": True, "version": latest}
+        if not isinstance(d, dict) or (d.get("source") or {}).get("kind") not in ("call", "query"):
+            raise LiveError("missing", f"no live dataset {dsid!r}")
+        if len(json.dumps(args, ensure_ascii=False)) > MAX_ARGS_CHARS:
+            raise LiveError("refused", "the query's arguments are too long")
+        store.history_add(aid, dsid, d["source"].get("args") or {}, "before edit")
+        d["source"]["args"] = args
+        d["edit"] = {"via": "user", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        nm = store.publish(aid=aid, base=True, files={"dashboard.json": spec}, by="user")
+        store.history_add(aid, dsid, args, "user")
+        return {"ok": True, "version": nm["versions"][-1]["n"], "edit": d["edit"], **({"merged": True} if newer else {})}
 
 
 def _live_sources(spec: dict):
@@ -1539,13 +1604,67 @@ def pending(aid: str, dsid: str, version: Optional[int] = None, args: Any = None
             "free": free_holes(d), "call": cid, "approved": store.approved(aid, cid)}
 
 
+NOT_TOLD = {"problem": "not allowed for Hermes"}  # as the page's own check says it (check.js)
+
+
+def for_agent(aid: str, report: Any, runs: Any) -> Optional[dict]:
+    """A dashboard's stored ``check`` or ``runs`` without what it shows of a source whose approval the user has taken
+    back since (the page may have been closed then). ``runs``: how each source stood when the page reported. A
+    calculation is known to the page alone, so it counts as made of such a source; so does a tile that names none."""
+    if not isinstance(report, dict):
+        return None
+    try:
+        spec = json.loads(store.read_file(aid, "dashboard.json", report.get("version")))
+        known = spec.get("datasets") or {}
+        live_sources = dict(_live_sources(spec))
+    except (FileNotFoundError, ValueError, TypeError, AttributeError):
+        return None  # nothing says any more what it was made of
+    stood = runs.get("datasets") if isinstance(runs, dict) and runs.get("version") == report.get("version") else None
+    stood = stood if isinstance(stood, dict) else {}
+
+    def gave_figures(dsid: str) -> bool:
+        state = stood.get(dsid)
+        return not isinstance(state, dict) or state.get("status") not in ("approval", "declined", "loading", "unused")
+    withdrawn = {dsid for dsid, d in live_sources.items() if gave_figures(dsid) and not store.approved(aid, _cid(d))}
+
+    def open_to_agent(sources: Any) -> bool:
+        return not withdrawn or isinstance(sources, list) and bool(sources) and all(
+            isinstance(dsid, str) and dsid in known and dsid not in withdrawn for dsid in sources)
+    told = dict(report)
+    if "tiles" in told:
+        told["tiles"] = [{k: v for k, v in tile.items() if k != "sources"} if open_to_agent(tile.get("sources")) else dict(NOT_TOLD)
+                         for tile in _dicts(report, "tiles")]
+    if not withdrawn:
+        return told
+    if "marks" in told:
+        told["marks"] = [mark for mark in _dicts(report, "marks") if open_to_agent([mark.get("source")])]
+    if "page" in told:  # where a fault stands and its words may quote a figure
+        told["page"] = [{k: v for k, v in fault.items() if k not in ("at", "text")} for fault in _dicts(report, "page")]
+    if "sources" in told:
+        told["sources"] = [source for source in _dicts(report, "sources") if source.get("dataset") not in withdrawn]
+    if isinstance(told.get("datasets"), dict):
+        told["datasets"] = {dsid: dict(NOT_TOLD) if dsid in withdrawn else state for dsid, state in told["datasets"].items()}
+    return told
+
+
+def _dicts(report: dict, key: str) -> list:
+    entries = report.get(key)
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def set_approval(aid: str, call: str, tool: str, allowed: bool) -> None:
+    store.set_approval(aid, call, tool, allowed)
+    if not allowed:
+        _forget_answers(aid, call)
+
+
 def decide(aid: str, dsid: str, call: Any, allowed: bool, version: Optional[int] = None, args: Any = None) -> dict:
     """The user's answer in the host's dialog. ``call`` is the id the dialog showed: a query changed since
     is refused, so what gets approved is exactly what the user saw."""
     p = pending(aid, dsid, version, args)
     if str(call or "") != p["call"]:
         raise LiveError("refused", "the query changed since it was shown: look at it again")
-    store.set_approval(aid, p["call"], p["tool"], bool(allowed))
+    set_approval(aid, p["call"], p["tool"], bool(allowed))
     return {"ok": True, "call": p["call"], "allowed": bool(allowed)}
 
 
@@ -1624,6 +1743,15 @@ def _answer_value(answer: Any, path: str) -> Any:
     return cur
 
 
+def _answer_text(answer: Any, path: str) -> str:
+    """A value of the answer inside a longer text (a path, a query): one plain token that steps nowhere else."""
+    value = _answer_value(answer, path)
+    text = "" if value is None else str(value)
+    if not _TOKEN.match(text) or ".." in text:
+        raise LiveError("refused", "the poll call takes only a plain id from the answer")
+    return text
+
+
 def _fill_from_answer(args: Any, answer: Any) -> Any:
     if isinstance(args, dict):
         return {k: _fill_from_answer(v, answer) for k, v in args.items()}
@@ -1633,7 +1761,7 @@ def _fill_from_answer(args: Any, answer: Any) -> Any:
         m = _ANSWER_REF.fullmatch(args.strip())
         if m:
             return _answer_value(answer, m.group(1))
-        return _ANSWER_REF.sub(lambda mm: str(_answer_value(answer, mm.group(1)) or ""), args)
+        return _ANSWER_REF.sub(lambda m: _answer_text(answer, m.group(1)), args)
     return args
 
 

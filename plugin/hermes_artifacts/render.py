@@ -47,6 +47,11 @@ def _stamp(paths) -> tuple:
     return tuple(out)
 
 
+# A type's page shows its frames from srcdoc only. Their own policy says what they load, not where they go: without
+# this one a board's embed could navigate itself to an outside address with what was typed into it.
+FRAME_POLICY = '<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'">'
+
+
 def runtime(kind: str) -> str:
     """types/<kind>/runtime.html with its local scripts and styles inlined.
 
@@ -64,6 +69,7 @@ def runtime(kind: str) -> str:
     seen: set = set()
     # Rooted at types/ so every runtime can share types/_kit/.
     html = bundle.bundle(TYPES_DIR, f"{kind}/runtime.html", seen=seen)
+    html = html.replace("<head>", "<head>" + FRAME_POLICY, 1)
     try:
         _runtimes[kind] = (_stamp(sorted(seen)), html)
     except OSError:
@@ -225,12 +231,12 @@ def content_tag(meta: dict, vdir: Path, thumb: bool = False, lang: str = "") -> 
             from . import boards
             if data["version"] == meta["versions"][-1]["n"]:
                 st = boards.load(meta["id"])
-                data["board"] = {"title": st["title"], "items": st["items"], "rev": st["rev"],
+                data["board"] = {"title": st["title"], "pages": st["pages"], "items": st["items"], "rev": st["rev"],
                                  "hermes_active": not thumb and boards._active(st), "hermes_left": 0 if thumb else boards.left(st),
                                  "hermes_ago": 0 if thumb else boards.ago(st)}
             else:
                 old = boards.from_spec(json.loads(data["files"].get("board.json") or "{}"), meta["title"])
-                data["board"] = {"title": old["title"], "items": old["items"], "rev": 0, "hermes_active": False, "hermes_left": 0,
+                data["board"] = {"title": old["title"], "pages": old["pages"], "items": old["items"], "rev": 0, "hermes_active": False, "hermes_left": 0,
                                  "hermes_ago": 0}
         except Exception:
             pass

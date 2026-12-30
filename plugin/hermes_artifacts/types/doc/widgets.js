@@ -1,10 +1,18 @@
 /* Code blocks the doc shows as pictures: ```latex (a formula), ```csv (a grid), ```chart (a chart drawn
- * from rows), ```svg (a drawing). Each keeps its source: "Source" opens it, and the block's Markdown is
+ * from rows), ```svg (a drawing), ```toc (the doc's headings, kept in step by the page). Each keeps its source: "Source" opens it, and the block's Markdown is
  * that source, so Hermes and the exports read it as text. window.docWidgets. */
 (function () {
   "use strict";
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
-  var KINDS = { latex: 1, math: 1, tex: 1, csv: 1, chart: 1, svg: 1 };
+  var KINDS = { latex: 1, math: 1, tex: 1, csv: 1, chart: 1, svg: 1, toc: 1 };
+
+  // ---------------------------------------------------------------- toc (the doc's headings, drawn from opt.headings: md.headings)
+  function tocHtml(list, emptyLabel) {
+    if (!list || !list.length) return '<p class="w-toc-none">' + esc(emptyLabel || "") + "</p>";
+    return '<nav class="w-toc"><ul>' + list.map(function (x) {
+      return '<li class="l' + x.level + '"><a href="#' + esc(x.id) + '">' + esc(x.text) + "</a></li>";
+    }).join("") + "</ul></nav>";
+  }
 
   // ---------------------------------------------------------------- csv
   function csvRows(text) {
@@ -100,20 +108,8 @@
 
   // ---------------------------------------------------------------- svg (a drawing; no scripts, no links out)
   function svgHtml(text) {
-    var doc = new DOMParser().parseFromString(text, "image/svg+xml"), root = doc.documentElement;
-    if (!root || root.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) return '<div class="w-error">svg: not a drawing</div>';
-    (function clean(n) {
-      Array.prototype.slice.call(n.children).forEach(function (c) {
-        if (/^(script|foreignObject|iframe|object|embed|use|image)$/i.test(c.nodeName)) { c.remove(); return; }
-        Array.prototype.slice.call(c.attributes).forEach(function (a) {
-          if (/^on/i.test(a.name) || /^(href|xlink:href)$/i.test(a.name) && !/^#/.test(a.value) || /javascript:|url\((?!#)/i.test(a.value)) c.removeAttribute(a.name);
-        });
-        clean(c);
-      });
-    })(root);
-    Array.prototype.slice.call(root.attributes).forEach(function (a) { if (/^on/i.test(a.name)) root.removeAttribute(a.name); });
-    root.setAttribute("class", "w-svg");
-    return '<figure class="w-fig">' + new XMLSerializer().serializeToString(root) + "</figure>";
+    var drawing = window.docClean.svg(text);
+    return drawing ? '<figure class="w-fig w-draw">' + drawing + "</figure>" : '<div class="w-error">svg: not a drawing</div>';
   }
 
   // ---------------------------------------------------------------- latex (KaTeX, loaded on first use, MathML out)
@@ -141,12 +137,13 @@
     lang = String(lang || "").toLowerCase();
     if (!KINDS[lang]) return null;
     var body = lang === "csv" ? csvHtml(text) : lang === "chart" ? chartHtml(text) : lang === "svg" ? svgHtml(text)
+      : lang === "toc" ? tocHtml(opt && opt.headings, opt && opt.labels && opt.labels.tocEmpty)
       : latexHtml(text, opt && opt.vendor ? function () { loadKatex(opt.vendor, opt.redraw); } : null);
     if (opt && opt.bare) return body; // exports: the picture alone
-    var label = { latex: "Formula", math: "Formula", tex: "Formula", csv: "CSV", chart: "Chart", svg: "Drawing" }[lang];
+    var label = { latex: "Formula", math: "Formula", tex: "Formula", csv: "CSV", chart: "Chart", svg: "Drawing", toc: "Contents" }[lang];
     var edit = opt && opt.editLabel && (lang === "chart" || lang === "csv") ? '<button type="button" class="w-edit" data-ui>' + esc(opt.editLabel) + "</button>" : "";
-    return '<div class="w-box" data-widget="' + lang + '"><div class="w-head" data-ui>' + edit + '<button type="button" class="w-src" data-ui>' +
-      esc(opt && opt.sourceLabel || "Source") + '</button><span class="w-kind">' + esc(opt && opt.labels && opt.labels[lang] || label) + "</span></div>" + body + "</div>";
+    var source = lang === "toc" ? "" : '<button type="button" class="w-src" data-ui>' + esc(opt && opt.sourceLabel || "Source") + "</button>"; // a toc has no source to show
+    return '<div class="w-box" data-widget="' + lang + '"><div class="w-head" data-ui>' + edit + source + '<span class="w-kind">' + esc(opt && opt.labels && opt.labels[lang] || label) + "</span></div>" + body + "</div>";
   }
 
   window.docWidgets = { html: html, kinds: KINDS, csvRows: csvRows, ready: function () { return !!katex; } };

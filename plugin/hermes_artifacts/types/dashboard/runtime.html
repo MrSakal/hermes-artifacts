@@ -5,21 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dashboard</title>
 <link rel="stylesheet" href="../_kit/kit.css">
+<link rel="stylesheet" href="../_kit/card.css">
 <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
 <div id="dash-app">
   <div id="dash-bar" data-comment-off></div>
   <main id="dash-main"><div id="dash-root"></div></main>
+  <aside id="dash-props" class="dc-card is-docked kit-surface" tabindex="-1" data-comment-off aria-label="Properties" hidden></aside>
 </div>
 <script src="vendor/d3.min.js"></script>
 <script src="../_kit/kit.js"></script>
+<script src="../_kit/color.js"></script>
+<script src="../design/design-logic.js"></script>
+<script src="../_kit/card.js"></script>
+<script src="../_kit/saves.js"></script>
+<script src="../_kit/find.js"></script>
+<script src="dash-logic.js"></script>
 <script src="components.js"></script>
 <script src="check.js"></script>
 <script src="reads.js"></script>
 <script src="design.js"></script>
 <script src="edit.js"></script>
+<script src="props.js"></script>
 <script src="short.js"></script>
+<script src="export.js"></script>
 <script src="dashboard.js"></script>
 </body>
 </html>

@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -50,7 +51,7 @@ function el(tag) {
 function page(o) {
   o = o || {}
   let now = 0, timers = [], tid = 0
-  const sb = {}
+  const sb = { navigator: { language: "en" } }
   sb.window = sb
   Object.assign(sb, target())
   const doc = Object.assign(target(), {
@@ -60,7 +61,7 @@ function page(o) {
     documentElement: Object.assign(el('html'), { style: { setProperty() {} } }),
     getElementById(id) { return this.elements[id] || null },
     querySelector(s) { return s === 'meta[name="hermes-thumb"]' ? (o.thumb ? el('meta') : null) : s === '.kit-toast' ? this.toasts[this.toasts.length - 1] && !this.toasts[this.toasts.length - 1].removed ? this.toasts[this.toasts.length - 1] : null : null },
-    querySelectorAll() { return [] },
+    querySelectorAll() { return [] }, getElementsByTagName() { return [] },
     createElement(t) { const e = el(t); if (t === 'div') doc.toasts.push(e); return e }
   })
   sb.document = doc
@@ -360,6 +361,15 @@ const ready = P => P.events('ready').map(m => m.detail.threw)
   P.port.onmessage({ data: { event: 'comment-mode', detail: { on: false } } }); await P.tick(10)
   out.lateModeListener = heard
 
+  // --- the page's own Comment pressed as it opens, the host's first "off" (sent before it heard of that) after it:
+  // picking stays on; an "off" after the host's "on" ends it, as does the page's own
+  P = page(); P.connect(3); P.dcl()
+  const commenting = () => P.run('document.documentElement.hasAttribute("data-commenting")'), mode = on => P.port.onmessage({ data: { event: 'comment-mode', detail: { on } } })
+  P.run('hermes.pick()'); mode(false); const own = [commenting()]
+  mode(true); P.run('hermes.pick()'); mode(false); own.push(commenting())
+  P.run('hermes.pick()'); P.run('hermes.pick(false)'); mode(false); own.push(commenting())
+  out.ownPick = { on: own, starts: P.events('pick-start').length }
+
   // --- V6g: a click that reaches the page itself while picking is on, before its ready (no host cover over it: 7 of
   // 12 such clicks in a sheet just opened picked nothing): held, and picked once the page says its click picks
   P = page(); P.connect(3); P.dcl()
@@ -376,6 +386,52 @@ const ready = P => P.events('ready').map(m => m.detail.threw)
   const after = click(5, 5); P.sb._fire('click', after) // the page picks now: the click is its own
   out.heldClick = { early, held: [first.prevented && first.stopped, second.prevented && second.stopped], ready: P.events('pick-ready').length,
     dispatched, afterLeft: !after.prevented && !after.stopped }
+
+  // --- the shell's tools: Hide comment pins, Edit's key presses, Ctrl+/ -------------------------------------------
+  P = page(); P.connect(4); P.dcl(); P.load(); await P.tick(100)
+  P.doc.querySelectorAll = s => (s === '#x' ? [Object.assign(el('div'), { isConnected: false, closest: () => null })] : [])
+  const marks = () => P.doc.toasts.filter(b => !b.removed && b.textContent === '1').length
+  P.port.onmessage({ data: { event: 'pins', detail: [{ selector: '#x', n: 1 }] } }); await P.tick(10)
+  const pinsShown = marks()
+  P.port.onmessage({ data: { event: 'pins-hidden', detail: { on: true } } }); await P.tick(10)
+  const pinsGone = marks()
+  P.port.onmessage({ data: { event: 'pins-hidden', detail: { on: false } } }); await P.tick(10)
+  out.pinsHidden = [pinsShown, pinsGone, marks()]
+  const keys = []
+  P.sb.KeyboardEvent = function (type, init) { this.type = type; Object.assign(this, init) }
+  P.doc.activeElement = { dispatchEvent(e) { keys.push([e.key, e.shiftKey, e.ctrlKey || e.metaKey]) } }
+  P.sb.CustomEvent = function (type, init) { this.type = type; Object.assign(this, init); this.defaultPrevented = false; this.preventDefault = () => { this.defaultPrevented = true } }
+  P.sb.dispatchEvent = (e) => { P.sb._fire(e.type, e); return !e.defaultPrevented }
+  for (const command of ['undo', 'redo', 'find', 'toString', 'bogus']) P.port.onmessage({ data: { event: 'edit', detail: { command } } })
+  await P.tick(10)
+  out.editKeys = keys.splice(0)
+  // A page that takes a command itself ("hermes-edit" cancelled) gets no key press for it; the others still come.
+  const taken = []
+  P.sb.addEventListener('hermes-edit', (e) => { if (e.detail.command === 'undo') { taken.push(e.detail.command); e.preventDefault() } })
+  for (const command of ['undo', 'find']) P.port.onmessage({ data: { event: 'edit', detail: { command } } })
+  await P.tick(10)
+  out.editTaken = [taken, keys]
+  const press = (key, ctrlKey) => { const e = { key, ctrlKey, metaKey: false, altKey: false, prevented: false, preventDefault() { this.prevented = true } }; P.doc._fire('keydown', e); return e.prevented }
+  P.posted.length = 0
+  out.shortcutKey = [press('/', true), press('/', false), P.events('shortcuts').length]
+
+  // Single-key shortcuts off (the shortcuts dialog's box): the page gets no letter alone; Ctrl+letter, Space and a field's letters still come.
+  const single = (key, more) => { const e = { key, ctrlKey: false, metaKey: false, altKey: false, target: null, held: false, preventDefault() {}, stopImmediatePropagation() { this.held = true }, ...more }; P.sb._fire('keydown', e); return e.held }
+  const field = { nodeType: 1, isContentEditable: true, closest: () => null }
+  const lettersOn = single('r')
+  P.port.onmessage({ data: { event: 'single-keys', detail: { on: false } } }); await P.tick(10)
+  out.singleKeys = [lettersOn, single('r'), single('r', { ctrlKey: true }), single(' '), single('Enter'), single('r', { target: field })]
+  P.port.onmessage({ data: { event: 'single-keys', detail: { on: true } } }); await P.tick(10)
+  out.singleKeys.push(single('r'))
+  const starts = P.events('pick-start').length
+  single('c', { getModifierState: name => name === 'AltGraph' }); out.commentKeys = [P.events('pick-start').length - starts]
+  single('c'); out.commentKeys.push(P.events('pick-start').length - starts)
+  // Off: a sheet's grid gets its letters, but one it does not take (view only) starts no comment; a character made with AltGr is no shortcut either.
+  P.port.onmessage({ data: { event: 'single-keys', detail: { on: false } } }); await P.tick(10)
+  const grid = { nodeType: 1, closest: list => list.includes('[role=grid]') ? grid : null }, asked = P.events('pick-start').length
+  const altGr = { ctrlKey: true, altKey: true, getModifierState: name => name === 'AltGraph' }
+  out.typingPlaces = [single('c', { target: grid }), P.events('pick-start').length - asked, single(']', altGr), single('m', { ctrlKey: true, altKey: true })]
+  P.port.onmessage({ data: { event: 'single-keys', detail: { on: true } } }); await P.tick(10)
 
   console.log(JSON.stringify(out))
 })().catch(e => { console.error(e && e.stack || e); process.exit(1) })
@@ -404,6 +460,9 @@ class BridgePageTests(unittest.TestCase):
         # every type's own pick (a deck's blank, a design's artboards, a film's point, a model's view) arms from it
         self.assertEqual(self.out["lateModeListener"], [True, False])
 
+    def test_the_pages_own_comment_outlives_an_off_the_host_sent_before_it_heard_of_it(self):
+        self.assertEqual(self.out["ownPick"], {"on": [True, False, False], "starts": 2})
+
     def test_a_click_in_the_page_before_its_ready_is_held_and_picked_at_ready(self):
         o = self.out["heldClick"]
         self.assertEqual(o["early"], 0, o)  # not ready yet: its click does not pick
@@ -411,6 +470,23 @@ class BridgePageTests(unittest.TestCase):
         self.assertEqual(o["ready"], 1, o)
         self.assertEqual(o["dispatched"], [[40, 70, "click"]], o)  # the first one, picked at ready
         self.assertTrue(o["afterLeft"], o)
+
+    def test_hide_comment_pins_takes_the_marks_away_and_back(self):
+        self.assertEqual(self.out["pinsHidden"], [1, 0, 1])
+
+    def test_edit_commands_arrive_as_their_key_presses(self):
+        self.assertEqual(self.out["editKeys"], [["z", False, True], ["Z", True, True], ["f", False, True]])
+
+    def test_a_page_can_take_an_edit_command_itself(self):
+        self.assertEqual(self.out["editTaken"], [["undo"], [["f", False, True]]])
+
+    def test_ctrl_slash_in_the_page_asks_for_the_shortcuts(self):
+        self.assertEqual(self.out["shortcutKey"], [True, False, 1])
+
+    def test_single_key_shortcuts_can_be_turned_off(self):
+        self.assertEqual(self.out["singleKeys"], [False, True, False, False, False, False, False])
+        self.assertEqual(self.out["commentKeys"], [0, 1])  # C made with AltGr is a character
+        self.assertEqual(self.out["typingPlaces"], [False, 0, True, False])
 
     def test_ready_by_default_at_load_plus_two_frames_once(self):
         o = self.out
@@ -584,7 +660,7 @@ class RuntimeWiringTests(unittest.TestCase):
             src = (TYPES / rel).read_text("utf-8").replace("\r\n", "\n")
             head = src[:src.index('"use strict";') + 200]
             self.assertIn("window.__hermesDefer = true;", head, rel)  # first statement: before load, synchronously
-            self.assertEqual(src.count("kit.ready();"), n, rel)
+            self.assertEqual(len(re.findall(r"kit\.ready\(\w*\);", src)), n, rel)
             self.assertIn("kit.degraded(T.noHost);", src, rel)
             self.assertEqual(len(re.findall(r"\bnoHost: \"", src)), 2, rel)  # en and hu
 
@@ -631,7 +707,7 @@ class PageScrollbarTests(unittest.TestCase):
         self.assertEqual(export.replace("\r\n", "\n"), page)  # the page as it was written
         bridge = (PKG / "assets" / "bridge.js").read_text("utf-8")
         css = re.findall(r'"(:where\([^"]*)"', bridge)
-        self.assertEqual(len(css), 3, css)  # the scrollbars, the root's, the keyboard focus ring
+        self.assertEqual(len(css), 4, css)  # the scrollbars, the root's, the keyboard focus ring, the color-scheme
         self.assertTrue(all(re.fullmatch(r":where\([^)]*\)\{[^{}]*", c) for c in css), css)  # specificity 0 only
         self.assertIn('head.insertBefore(mine, head.firstChild)', bridge)  # first: any later rule of the page wins
 

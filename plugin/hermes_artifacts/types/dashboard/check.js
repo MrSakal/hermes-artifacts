@@ -2,7 +2,10 @@
  * to the agent as the "check" (did the page come out right?) and "runs" (how did each source load?)
  * reports — the feedback a dashboard gives its agent.
  *
- * window.dashCheck.run({root, datasets, rowsOf, statusOf, errors, version, params}) -> {check, runs}
+ * The check also holds the figures the tiles show (tiles), read from what is drawn, never worked out again: of a source
+ * whose answers Hermes may see (mayTell), each with what is wrong with it.
+ *
+ * window.dashCheck.run({root, datasets, rowsOf, statusOf, mayTell, errors, version, params}) -> {check, runs}
  */
 (function () {
   "use strict";
@@ -65,6 +68,48 @@
 
   function overlaps(a, b) {
     return a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2;
+  }
+
+  // ------------------------------------------------------------------ the figures the tiles show
+  var TILES_MAX = 40, TILES_CHARS = 4000;
+  function words(el, most) { return el ? el.textContent.replace(/\s+/g, " ").trim().slice(0, most || 80) : ""; }
+  /** One tile's figures: {title, sources, value, change, series, rows, totals, asOf, problem}; the last says why they are not to be
+   *  trusted. By its sources the server hides a tile whose query is no longer allowed (live.for_agent); Hermes does not see them. */
+  function figuresOf(el, o) {
+    var chart = el.querySelector(".c-chart"), table = el.querySelector("table"), value = el.querySelector(".c-kpi-value"), tile = {};
+    var mark = el.matches("[data-source]") ? el : el.querySelector("[data-source]"), ids = mark ? mark.getAttribute("data-source").split(/\s+/) : [], change = el.querySelector(".c-kpi-delta");
+    tile.title = words(el.querySelector(".c-h, .c-label, h1, h2, h3"), 60) || el.getAttribute("data-comment-label") || label(el);
+    tile.sources = ids;
+    if (!ids.every(o.mayTell)) { tile.problem = "not allowed for Hermes"; return tile; }
+    var source = o.statusOf(ids[0]), failed = el.querySelector(".dash-failed > span"), shown = chart && chart.dashShown || table && table.dashShown;
+    if (source.stale) tile.problem = "stale" + (source.status === "ok" ? "" : " (" + source.status + ")");
+    else if (source.status !== "ok") tile.problem = String(source.status);
+    else if (failed) tile.problem = "empty: " + words(failed);
+    if (source.at) tile.asOf = new Date(source.at * 1000).toISOString();
+    if (shown) Object.assign(tile, shown());
+    else if (table) tile.rows = table.querySelectorAll("tbody tr").length;
+    else if (value) {
+      tile.value = words(value);
+      var from = change && change.getAttribute("data-from"); // the source compared with, when it is another one
+      if (words(change) && o.mayTell(from)) { tile.change = words(change); if (from) tile.sources = ids.concat(from); }
+    } else if (!failed && !chart && !el.querySelector("svg")) tile.value = words(mark);
+    if (tile.value === "—" && !tile.problem) tile.problem = "empty";
+    if (/\bNaN\b|\bundefined\b|\bInfinity\b/.test(JSON.stringify(tile))) tile.problem = "not a number";
+    return tile;
+  }
+  /** Of a layout its tiles with figures; of a page's own code the elements it marked with their source. */
+  function tilesShown(o) {
+    var found = Array.prototype.filter.call(o.root.querySelectorAll("[data-source]"), function (el) { return !el.parentElement.closest("[data-source]"); }).map(function (el) {
+      return el.closest(".c-card") || el;
+    }).filter(function (el, i, all) { return all.indexOf(el) === i; });
+    var tiles = [], length = 0;
+    for (var i = 0; i < found.length && tiles.length < TILES_MAX; i++) {
+      var tile = figuresOf(found[i], o);
+      length += JSON.stringify(tile).length;
+      if (length > TILES_CHARS) break;
+      tiles.push(tile);
+    }
+    return { tiles: tiles, left: found.length - tiles.length };
   }
 
   window.dashCheck = {
@@ -144,9 +189,11 @@
         datasets[id] = { status: s.status, message: s.message || undefined, rows: s.rows, ms: s.ms, at: s.at, cached: s.cached || undefined };
       });
       var failedSources = Object.keys(datasets).filter(function (id) { return /^(error|failed|missing|reauth|absent|off|denied|refused)$/.test(datasets[id].status); });
+      var figures = tilesShown(o);
       var check = {
         version: o.version, at: new Date().toISOString(),
         status: page.length || marks.length || failedSources.length ? "failed" : "passed",
+        tiles: figures.tiles, tilesLeftOut: figures.left || undefined, filters: o.params,
         page: page.slice(0, 30), marks: marks, flagged: flagged,
         sources: failedSources.map(function (id) { return { dataset: id, status: datasets[id].status, message: datasets[id].message }; })
       };

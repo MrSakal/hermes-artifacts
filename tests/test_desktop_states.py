@@ -27,6 +27,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -92,7 +93,8 @@ window.location = {
   replace(v) { setRoute(v, true) }
 }
 globalThis.window = window
-globalThis.document = Object.assign(new EventTarget(), { fullscreenElement: null, getElementById: () => null, documentElement: {}, head: {} })
+globalThis.document = Object.assign(new EventTarget(), { fullscreenElement: null, getElementById: () => null, documentElement: {}, head: {}, body: { appendChild() {} }, createElement: () => ({ style: {}, remove() {} }) })
+globalThis.getComputedStyle = () => ({ getPropertyValue: () => '', color: '', backgroundColor: 'rgb(0, 0, 0)', borderTopLeftRadius: '', fontFamily: '' })
 
 // ---------------------------------------------------------------- fake host
 const mk = v => { let x = v; const ls = new Set(); return { get: () => x, set: n => { if (n === x) return; x = n; [...ls].forEach(f => f(n)) }, listen: f => (ls.add(f), () => ls.delete(f)) } }
@@ -390,6 +392,14 @@ await S('expand, then the chat card in the transcript: beside again', async () =
   click(card('a1'), () => true, 'card')
 }, { split: true, expanded: false, selected: 'a1', lit: 'chat:chatA', closed: false })
 await S('the card again beside: nothing changes', () => { log.length = 0; click(card('a1'), () => true, 'card') }, { split: true, expanded: false, selected: 'a1', reopens: 0 })
+const typedIn = I.makeFrames(), frame = typedIn.want('k', 1, 'a1', 'now')
+await S('ha_open (no chat named) of the artifact beside, an edit open in it: it stays there with its frame', async () => {
+  typedIn.editing(frame, true); const nonce = I.$nonce.get()
+  emit('plugin.hermes-artifacts.open', { payload: { id: 'a1' } }); await settle()
+  if (I.$nonce.get() !== nonce) throw new Error('its frame loads again')
+}, { split: true, page: false, selected: 'a1', lit: 'chat:chatA' })
+await S('the edit over, ha_open again: the full page', async () => { typedIn.dispose(); emit('plugin.hermes-artifacts.open', { payload: { id: 'a1' } }) }, { split: false, page: true, selected: 'a1' })
+await S('Chat on it: beside again', () => click(routeEl(), b => b.props.title === 'chat', 'Chat'), { split: true, page: false, selected: 'a1' })
 await S('expand, then the sidebar mark on the chat row: beside again', async () => {
   click(tileEl(), b => b.props.title === 'expand', 'expand'); await settle()
   click(contribs.get('pin-mark').data.render({ sessionId: 'chatA' }), () => true, 'mark')
@@ -624,7 +634,7 @@ class DesktopStateTests(unittest.TestCase):
         src =(PLUGIN.read_text("utf-8").replace("from '@hermes/plugin-sdk'", "from './sdk.mjs'")
                .replace("from 'react/jsx-runtime'", "from './jsx.mjs'").replace("from 'react'", "from './react.mjs'"))
         # The internals the invariants read, exported from the copy only.
-        src += ("\nexport const __test = { $chat, $selected, current, openArtifact, openOnPage, closeArtifact, refresh, toast, $toast, Toast,"
+        src += ("\nexport const __test = { $chat, $nonce, makeFrames, $selected, current, openArtifact, openOnPage, closeArtifact, refresh, toast, $toast, Toast,"
                 " saveFile, copyCommand, themePorts,"
                 " $makings, $dockMaking, $dockPos, ChatArtifactCard, $chatMode, $dockFloat, FloatingChat, chatState }\n")
         (d / "plugin.mjs").write_text(src, "utf-8")

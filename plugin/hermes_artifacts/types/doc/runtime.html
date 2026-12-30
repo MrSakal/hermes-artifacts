@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Doc</title>
 <link rel="stylesheet" href="../_kit/kit.css">
+<link rel="stylesheet" href="../_kit/card.css">
 <link rel="stylesheet" href="doc.css">
 <link rel="stylesheet" href="editor.css">
 </head>
@@ -12,12 +13,31 @@
 <div id="doc-bar" data-comment-keep></div>
 <div id="doc-app">
   <nav id="doc-toc" data-comment-off aria-label="Outline"></nav>
+  <button type="button" id="doc-dashes" data-comment-off aria-expanded="false" hidden></button>
   <main id="doc-view"><article id="doc-page" class="doc-prose" data-comment-nearest=".doc-blk"></article></main>
+  <aside id="doc-panel" data-comment-keep hidden></aside>
 </div>
+<div id="doc-foot" data-comment-keep></div>
 <script src="markdown.js"></script>
 <script src="editor.js"></script>
+<script src="clean.js"></script>
 <script src="widgets.js"></script>
 <script src="../_kit/kit.js"></script>
+<script src="../_kit/ds.js"></script>
+<script src="../_kit/color.js"></script>
+<script src="../design/design-logic.js"></script>
+<script src="../_kit/card.js"></script>
+<script src="../_kit/find.js"></script>
+<script src="look.js"></script>
+<script src="steps.js"></script>
+<script src="tables.js"></script>
+<script src="blocks.js"></script>
+<script src="links.js"></script>
+<script src="chips.js"></script>
+<script src="keys.js"></script>
+<script src="find.js"></script>
+<script src="word.js"></script>
+<script src="exports.js"></script>
 <script src="doc.js"></script>
 </body>
 </html>

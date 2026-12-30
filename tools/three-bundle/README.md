@@ -16,5 +16,5 @@ npm run build
 ```
 
 The output is byte-identical to the committed bundle
-(sha256 `fadd8d50ccfe3a6248ea528ffea2989c31c9c6fe0e77bc2ce99275fd178adb9d`); `git status` should show no change
+(sha256 `ad339fe72a182ee163e5dd2fc273badfe4db77550f3050f2171e03b8b1e23e1a`); `git status` should show no change
 under `plugin/`.

@@ -39,7 +39,7 @@ jobs:
         run: |
           cp plugin/desktop/plugin.js "$RUNNER_TEMP/plugin.mjs" && node --check "$RUNNER_TEMP/plugin.mjs"
           node --check plugin/hermes_artifacts/assets/bridge.js
-          node --check plugin/hermes_artifacts/assets/shell.js
+          for f in plugin/hermes_artifacts/assets/anchor.js plugin/hermes_artifacts/assets/paper.js plugin/hermes_artifacts/assets/shell.js; do node --check "$f"; done
           for f in plugin/hermes_artifacts/types/_kit/kit.js plugin/hermes_artifacts/types/*/*.js; do node --check "$f"; done
 
   # The catalog admission check, the way the Hermes plugin-catalog CI runs it

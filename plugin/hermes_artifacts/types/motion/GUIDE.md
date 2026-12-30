@@ -44,7 +44,7 @@ topic=questions` (ask Style, Colors and Length, or decide them when nobody can a
 
 `scenes.json`, `base.css`, `shared.js`, `score.js`, `script.js` and names starting `scene-` are the player's;
 name no other module so. Assets only from the film's own files: no external URL, `<iframe>` or fetch.
-`modules/retyped.json`, `recolored.json`, `refaced.json`, `recut.json`, `retouched.json` are **the page's own
+`modules/retyped.json`, `recolored.json`, `refaced.json`, `recut.json`, `retouched.json`, `added.json` are **the page's own
 records** of hand changes: never write or delete them. A film defined by `modules/script.js` instead of a scene list:
 `ha_guide type=motion topic=script` before changing it.
 
@@ -63,8 +63,8 @@ the draft). A good film that arrives beats a perfect one that doesn't.
    callouts): `ha_guide type=motion topic=product` first.
 4. **Last publish:** `modules/score.js` (none if silence asked; write it by `ha_guide type=motion
    topic=score`) + `modules/scenes.json` whole with `"stage":"final"`, nothing else changed.
-5. **Stop.** Whole reply: "Here's your animation. It starts muted: the speaker button turns the
-   sound on. Tell me if the music doesn't fit, or what else to change." (no score: "Here's your
+5. The one `ha_check` its result names; fix a scene that failed. **Stop.** Whole reply:
+   "Here's your animation. It starts muted: the speaker button turns the sound on. Tell me if the music doesn't fit, or what else to change." (no score: "Here's your
    animation. Tell me what to change."). Plus at most ONE short sentence: what you couldn't do (font,
    length, refusal), what you invented that something of theirs would replace (logo, screens), or that
    Export saves MP4 or GIF. No summary, no scene list.
@@ -90,14 +90,16 @@ the draft). A good film that arrives beats a perfect one that doesn't.
   it). `name`: 1–3 words for a listener ("The pour", not "Scene 2"). `dur`: seconds > 0. `desc`: one plain
   sentence. A bad id, dur or count stops the whole film.
 - `stage`: `"rough"` until the last write (page shows a Rough cut badge and Continue / Finalize buttons).
-- `width`/`height`: 1920×1080 default, vertical 1080×1920. `fps`: 24, 30 or 60 (30 exports fastest).
+- `width`/`height`: 1920×1080 default, vertical 1080×1920; scenes are laid out in these pixels (the page
+  only shows the ratio): ask before changing them. `fps`: 24, 30 or 60 (30 exports fastest).
 - `background`: ground color or `"transparent"`. `look`: picked option's name and line + whatever they
   typed + "rich" or "plain".
 - `palettes`: every palette offered, picked or not, in shown order, role order; `theirs`: how many from the
   first are the user's. The page re-offers them: keep both keys.
 - `designSystems` (optional): `["<id>"]` (`ha_guide`'s `design_system`: the default, taken without
   asking, or one the user names); publishing copies it into the film (`ds/<name>/`) and fills the record;
-  its tokens are CSS variables under `base.css`. `[{"artifact": "<id>", "update": true}]` takes its latest
+  its tokens are CSS variables under `base.css`. Several themes: the film wears the first (whatever Hermes'
+  mode), or `[{"artifact": "<id>", "theme": "<theme id>"}]`. `"update": true` in there takes its latest
   (asked, or changing the film anyway and `ha_read` reports `design_system_changed`).
 
 ### Fonts
@@ -154,10 +156,10 @@ kit.scene('ring', {
 - First scene's `render(0)` = poster and thumbnail: never blank, title legible (first entrance ~0.5 s early).
 - Class names and ids start with the scene id (`ring-bell`).
 - **A line of words is ONE whole string literal in an HTML element**, never SVG `<text>` or `fillText` (the
-  page finds lines by their words for retyping). Word by word: `kit.TextFx`. Lines that belong together:
+  page finds lines by their words for retyping; `<a>`, `<b>`, `<em>`, `<span>` inside are fine). Word by word: `kit.TextFx`. Lines that belong together:
   ONE `.words` container, placed as a group.
 - Markup in single-quoted strings, `style="…"` double-quoted, no quotes inside a style.
-- A throwing scene silently shows only its name card. One meaning
+- A throwing or unregistered scene shows only its name card; `ha_check` says why. One meaning
   per name; hold elements, not their `.style`; loop in `render` over lists `init` made. Aim ≤8 ms/frame,
   ~300 elements/scene.
 
@@ -224,23 +226,5 @@ they asked to show or say appears, in their words and figures.
 
 ## Later turns
 
-Read first: `ha_read id=<id> path=modules/scenes.json`, then modules you'll change. If the film has any
-of those hand-edit records, read `ha_guide type=motion
-topic=hand-edits` before changing it. Change only what was asked via `ha_publish id=<id> base=true
-files={…}`: scene module; `scenes.json` for order, names, seconds, `desc`; `base.css`/`shared.js` for
-film-wide things. Keep ids stable. Scene added/dropped/retimed: refit `score.js` (`topic=score`; no `T.` of a
-dropped id). Color changes go in `base.css`'s variables (and `background`). Add to `base.css`/`shared.js`;
-rename nothing scenes on show use. Never make video or audio files yourself; a still or check only when
-asked. Export questions (formats, sizes, fps): `topic=export`.
-
-**"Continue the animation. Scenes left: …"** or **"Finalize the animation."** (page buttons on a rough
-cut), or a rough scene to write: `ha_guide type=motion topic=rough` first.
-
-**Comments** arrive as `On 0:12 “at 12.40 s · The pour”: …`; `ha_comments` anchors: `selector`
-`@t=12.40` (moment), `@t=2.10-5.40` (stretch) or `@t=12.40 @xy=42.29%,40.74%` (point, % of frame: 42.29% of
-1920 = 812 px), in **film's own seconds**; `label` = time as played. Map time → scene and beat, point →
-element, before answering. Reply with `ha_comments action=reply`, then resolve.
-
-**View context:** with the film open, user messages carry `time`, `filmTime`, `scene` (`id`, `name`, `n`,
-`local` seconds), `playing`, `range` (marked stretch), `stage`, `failing`/`missing` scene ids, `selected`
-(picked in Tweaks).
+Any change, comment, page-button message ("Continue the animation", "Finalize the animation") or
+export question about a film that already exists: `ha_guide type=motion topic=changes` first.

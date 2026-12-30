@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import time
 import unittest
 from pathlib import Path
@@ -211,6 +212,16 @@ class StateCacheTests(unittest.TestCase):
         with mock.patch.object(store, "load_state", side_effect=AssertionError("parsed again")):
             docs.read(aid)
             docs.read(aid, since_rev=1)
+
+    def test_a_long_session_leaves_what_was_deleted_in_it(self):
+        aid, clock = new_doc(), [time.time()]
+        block = docs.read(aid)["blocks"][1]["id"]
+        with mock.patch.object(docs.time, "time", lambda: clock[0]):
+            for minute in range(10):  # never a pause as long as the gap
+                clock[0] += 60
+                docs.apply(aid, [{"op": "replace", "block": block, "md": f"minute {minute}" if minute < 6 else "gone"}], by="user")
+        kept = [docs.at_rev(aid, None, s["rev"])["blocks"][1]["md"] for s in docs.history(aid)["snaps"]]
+        self.assertTrue({"minute 1", "minute 3", "minute 5"} <= set(kept), kept)
 
     def test_a_failed_edit_leaves_the_doc_as_it_was(self):
         aid = new_doc()

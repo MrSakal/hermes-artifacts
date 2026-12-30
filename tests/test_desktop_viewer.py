@@ -13,9 +13,9 @@ import unittest
 
 import _browser as B
 import _dom as D
-from hermes_artifacts import api, docs, store
+from hermes_artifacts import api, boards, docs, store
 
-EXPORTS = "\nexport { Viewer, openArtifact, closeArtifact, Ago, clock, sawEdit, shownUpdated, $list, $panel, $panelHere, $picking, $pickHeld, $panelShown, $draft, STRINGS }\n"
+EXPORTS = "\nexport { $singleKeys, $nonce, Page, PAGE, host, Viewer, openArtifact, closeArtifact, Ago, clock, sawEdit, shownUpdated, $list, $panel, $panelHere, $picking, $pickHeld, $panelShown, $draft, $shown, $shortcutsOpen, giveDocument, reloadShown, STRINGS }\n"
 BOOT = """
   await api.go(URL, 400)
   for (let i = 0; i < 50 && !(await api.top('Boolean(window.__ready)')); i++) await api.sleep(100)
@@ -23,7 +23,19 @@ BOOT = """
     M.openArtifact(ctx, ${JSON.stringify(AID)}); R.mount(() => jsx(M.Viewer, { ctx }), document.getElementById('root')) })()`)
   for (let i = 0; i < 60; i++) { await api.sleep(150); try { if (await api.frame('document.querySelectorAll(".doc-blk").length > 0')) break } catch (_) {} }
   await api.sleep(800)
-  const btn = async label => { const r = await api.top(`(() => { const b = [...document.querySelectorAll("button")].find(b => b.title === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)} || b.textContent.trim().startsWith(${JSON.stringify(label)})); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`); if (!r) throw new Error('no button ' + label); await api.mouse(r[0], r[1]); await api.sleep(400) }
+  // A page with its own comment control (kit.commentControl) has no Comment in the header: the same label pressed there.
+  const COMMENT_LABELS = ['Comment', 'Comments', 'More comment options', 'All comments']
+  const commentInPage = async label => {
+    if (label === 'More comment options') return // its menu opens with the entry pressed next
+    const press = async part => {
+      const stage = await api.top('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top] })()')
+      const at = await api.frame(`(() => { const r = document.querySelector('${part}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+      await api.mouse(stage[0] + at[0], stage[1] + at[1]); await api.sleep(400)
+    }
+    if (label === 'Comment') return press('.kit-comment .kit-btn')
+    await press('.kit-comment-more'); await press('.kit-menu button')
+  }
+  const btn = async label => { const r = await api.top(`(() => { const b = [...document.querySelectorAll("button")].find(b => b.title === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)} || b.textContent.trim().startsWith(${JSON.stringify(label)})); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`); if (!r && COMMENT_LABELS.includes(label)) return commentInPage(label); if (!r) throw new Error('no button ' + label); await api.mouse(r[0], r[1]); await api.sleep(400) }
   const list = () => api.top('(() => { const a = document.querySelector("aside"); if (!a) return null; const b = a.getBoundingClientRect(); return { display: getComputedStyle(a).display, w: Math.round(b.width), shown: window.H.M.$panelShown.get(), picking: window.H.M.$picking.get() } })()')
 """
 
@@ -51,6 +63,50 @@ class ViewerComments(unittest.TestCase):
         self.assertIsNone(r.get("err"), r)
         return r["out"]
 
+    def test_an_artifact_this_profile_has_not_is_told_with_the_way_to_the_gallery(self):
+        out = self.drive("""
+          const text = () => api.top('document.getElementById("root").innerText')
+          await api.top(`(() => { const { M, R, jsx, ctx } = window.H; M.closeArtifact(); M.host.navigate = path => { location.hash = path }; location.hash = M.PAGE + '?artifact=not-here-1'
+            R.mount(() => jsx(M.Page, { ctx }), document.getElementById('root')) })()`)
+          for (let i = 0; i < 80 && !(await text()).includes('no longer there'); i++) await api.sleep(100)
+          const gone = await text(); await btn('Back to Artifacts'); await api.sleep(800); return { gone, back: await text(), hash: await api.top('location.hash') }
+        """)
+        self.assertIn("This artifact is no longer there", out["gone"])
+        self.assertNotIn("no longer there", out["back"])
+        self.assertIn("Marks", out["back"])
+        self.assertNotIn("not-here-1", out["hash"])
+
+    def test_the_gallery_never_stands_in_for_the_artifact_a_link_names_while_the_list_is_slow(self):
+        # the page asks for the list twice as it opens; the first answer drops the artifact it lacks, the second is held here
+        opening = """
+          const text = () => api.top('document.getElementById("root").innerText'), viewed = () => api.top('Boolean(document.querySelector("#root iframe")) && !document.getElementById("root").innerText.includes("Make something new")')
+          const until = async check => { for (let i = 0; i < 80 && !(await check()); i++) await api.sleep(100) }
+          await api.top(`(() => { const { M, R, jsx, ctx } = window.H; M.closeArtifact(); M.$list.set([]); window.lists = 0
+            const rest = async (path, options) => {
+              if (path.split('?')[0] !== '/artifacts') return ctx.rest(path, options)
+              const turn = ++window.lists, answer = await ctx.rest('/artifacts')
+              if (turn === 1) return { ...answer, artifacts: answer.artifacts.filter(a => !FIRST_LACKS || a.id !== '${AID}') }
+              await new Promise(done => { window.answerList = done })
+              if (SECOND_FAILS) throw new Error('500: broken')
+              return answer
+            }
+            location.hash = M.PAGE + '?artifact=' + WANTED
+            R.mount(() => jsx(M.Page, { ctx: { ...ctx, rest } }), document.getElementById('root')) })()`)
+          await until(() => api.top('Boolean(window.answerList)')); await api.sleep(400)
+          const held = await text(); await api.top('window.answerList()')
+        """
+        for fails in ("false", "true"):
+            with self.subTest(second_fails=fails):
+                out = self.drive(opening.replace("FIRST_LACKS", "false").replace("SECOND_FAILS", fails).replace("WANTED", "'not-here-1'") + """
+                  await until(async () => (await text()).includes('no longer there')); return { held, then: await text() }""")
+                self.assertNotIn("Marks", out["held"])
+                self.assertIn("This artifact is no longer there", out["then"])
+        # made while the first list was on its way: the second one has it, and it opens
+        out = self.drive(opening.replace("FIRST_LACKS", "true").replace("SECOND_FAILS", "false").replace("WANTED", "'${AID}'") + """
+          await until(viewed); return { held, viewed: await viewed() }""")
+        self.assertNotIn("no longer there", out["held"])
+        self.assertTrue(out["viewed"], out)
+
     def test_open_threads_are_marked_on_load_and_a_thread_clicked_flashes_its_element(self):
         # a card per thread beside the page where there is room for them; else (V6s) each thread's numbered mark by its
         # part alone (its folded card was a second, unnumbered mark); the numbered marks either way
@@ -74,7 +130,7 @@ class ViewerComments(unittest.TestCase):
         for w in (400, 614):
             out = self.drive("""
               const o = {}
-              await btn('Comment'); o.button = await list()               // the Comment button (its count): the list
+              await btn('Comments'); o.button = await list()              // the button with their count: the list
               await btn('Back to the artifact'); o.back = await list()
               await api.top('window.H.M.$picking.set(true)'); await api.sleep(200)   // an element being picked
               await btn('More comment options'); await btn('All comments'); o.all = await list()
@@ -91,7 +147,7 @@ class ViewerComments(unittest.TestCase):
         for w in (414, 586):
             out = self.drive("""
               const o = {}
-              await btn('Comment'); o.list = await list()
+              await btn('Comments'); o.list = await list()
               const here = await api.top('(() => { const a = document.querySelector("aside"); const b = a && [...a.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === "Comment" || b.title === "Comment" || b.textContent.trim() === "Comment"); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()')
               if (!here) return { o, none: true }
               await api.mouse(here[0], here[1]); await api.sleep(400)
@@ -112,16 +168,72 @@ class ViewerComments(unittest.TestCase):
             self.assertEqual((out["draft"]["w"], out["draft"]["over"]), (w, 1), (w, out))  # in the list only, no box over the page
             self.assertEqual((out["after"]["display"], out["left"]), ("flex", False), (w, out))
 
-    def test_wide_the_comment_button_picks_and_the_list_docks_beside(self):
+    def test_wide_the_button_with_comments_opens_and_closes_their_docked_list_and_the_menu_picks(self):
+        # R4-7: pressed with a count on it, it turned comment mode on; without comments it still does
+        self.aid = store.publish(title="Marked", type="page", html="<p>Words.</p>")["id"]  # a page: its Comment is the header's
+        api.handle("POST", f"artifacts/{self.aid}/comments", {}, {"text": "note", "anchor": {"selector": "p", "text": "Words", "label": "text"}})
         out = self.drive("""
           const o = {}
-          await btn('Comment'); o.pick = await api.top('window.H.M.$picking.get()')
-          await btn('Comment'); await btn('More comment options'); await btn('All comments'); o.all = await list()
+          await btn('Comments'); o.opened = await list()
+          await btn('Comments'); o.closed = await list()
+          await btn('More comment options'); await btn('Comment'); o.picking = await list()
+          await btn('Comments'); o.whilePicking = await list()
           return o""", 1300)
-        self.assertTrue(out["pick"])
-        self.assertEqual((out["all"]["display"], out["all"]["shown"]), ("flex", True))
-        self.assertIn(out["all"]["w"], (340, 341))  # PANEL_W beside the stage (and its border)
+        for k in ("opened", "whilePicking"):
+            self.assertEqual((out[k]["display"], out[k]["shown"], out[k]["picking"]), ("flex", True, False), (k, out))
+            self.assertIn(out[k]["w"], (340, 341), (k, out))  # PANEL_W beside the stage (and its border)
+        self.assertIsNone(out["closed"], out)
+        self.assertIsNone(out["picking"], out)
+        self.aid = store.publish(title="Plain", type="page", html="<p>Words.</p>")["id"]
+        out = self.drive("await btn('Comment'); return { list: await list(), picking: await api.top('window.H.M.$picking.get()') }", 1300)
+        self.assertEqual(out, {"list": None, "picking": True})
 
+
+    def test_a_page_opened_with_single_key_shortcuts_off_takes_no_single_key(self):
+        # its frame is on screen before its page says hello: what is sent as it is shown has no port to go by
+        board = store.publish(title="Keys", type="board", files={"board.json": {"title": "Keys", "items": []}})["id"]
+        out = self.drive("""
+          const tool = () => api.frame('(document.querySelector(".bd-tb[aria-pressed=true]") || {}).ariaLabel || ""')
+          const press = async () => { await api.key('h', 'KeyH', 72); await api.sleep(200); return tool() }
+          await api.top('window.H.M.$singleKeys.set(false)'); await api.top('window.H.M.openArtifact(window.H.ctx, "BOARD")')
+          for (let i = 0; i < 80; i++) { await api.sleep(100); try { if (await tool()) break } catch (_) {} }
+          await api.sleep(500); await api.mouse(500, 450); const first = await tool(), off = await press() // one click: two would be a double click, a new text
+          await api.top('window.H.M.$singleKeys.set(true)'); await api.sleep(200)
+          await press(); for (let i = 0; i < 50 && await tool() === first; i++) await api.sleep(100); return { first, off, on: await tool() }""".replace("BOARD", board))
+        self.assertTrue(out["first"], out)
+        self.assertEqual(out["off"], out["first"])
+        self.assertNotEqual(out["on"], out["first"])  # switched on while the page is open: at once
+
+    def test_a_page_that_comes_while_a_comment_is_written_knows_its_box_is_open(self):
+        out = self.drive("""
+          const open = () => api.frame('document.documentElement.hasAttribute("data-comment-open")')
+          await btn('Comment'); const at = await api.top('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top] })()')
+          const words = await api.frame('(() => { const r = document.querySelectorAll(".doc-blk")[1].getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2] })()')
+          await api.mouse(at[0] + words[0], at[1] + words[1]); await api.sleep(600)
+          const before = await open(); await api.frame('window.old = true')
+          await api.top('window.H.M.$nonce.set(window.H.M.$nonce.get() + 1)')
+          for (let i = 0; i < 80; i++) { await api.sleep(100); try { if (await api.frame('!window.old && document.querySelectorAll(".doc-blk").length > 0')) break } catch (_) {} }
+          await api.sleep(800); return { before, fresh: await api.frame('!window.old'), draft: await api.top('Boolean(window.H.M.$draft.get())'), after: await open() }""")
+        self.assertEqual(out, {"before": True, "fresh": True, "draft": True, "after": True})
+
+    def test_ctrl_slash_in_a_comment_shows_the_artifacts_shortcuts_and_stays(self):
+        # side by side, 2026-12-25: Hermes binds Ctrl+/ too, on the window before any plugin, and went to its settings
+        out = self.drive("""
+          await api.top(`(() => { addEventListener('keydown', e => { if (e.key === '/' && e.ctrlKey) { e.preventDefault(); history.pushState(null, '', '#/settings?tab=keybinds') } }, true)
+            window.FRAME = document.querySelector('iframe'); document.body.insertAdjacentHTML('beforeend', '<input id="chat">') })()`)
+          const press = async focus => {
+            await api.top(`(() => { window.H.M.$shortcutsOpen.set(false); location.hash = '#/here'; ${focus}.focus() })()`); await api.sleep(200)
+            await api.key('Control', 'ControlLeft', 17, 2); await api.sleep(100)
+            await api.top(`dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }))`); await api.key('/', 'Slash', 191, 2); await api.sleep(300)
+            return api.top(`[location.hash, window.H.M.$shortcutsOpen.get(), document.querySelector('iframe') === window.FRAME]`)
+          }
+          await btn('Comments')
+          const o = { ours: await press(`document.querySelector('aside button')`) }
+          await api.key('Escape', 'Escape', 27); await api.sleep(200)
+          await api.top(`dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }))`)
+          o.chat = await press(`document.querySelector('#chat')`)
+          return o""", 1300)
+        self.assertEqual(out, {"ours": ["#/here", True, True], "chat": ["#/settings?tab=keybinds", False, True]})
 
     def test_a_thread_shown_from_the_whole_stage_list_shows_its_element_and_the_list_comes_back_where_it_was(self):
         # live round V3: at 400 px a click on a thread flashed its element behind the list, out of sight
@@ -140,7 +252,7 @@ class ViewerComments(unittest.TestCase):
               o.after = await list()
               o.flash = await api.frame('document.querySelectorAll("[data-hermes-ui]").length')
               o.seen = await api.frame('(() => { const r = document.querySelector("mark.doc-cq[data-cq*=Second]").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })()')
-              if (!o.after.shown) { await api.sleep(1500); await btn('Comment') }
+              if (!o.after.shown) { await api.sleep(1500); await btn('Comments') }
               o.again = await list(); o.topAgain = await api.top(scroller + '.scrollTop')
               return o""", w)
             self.assertGreaterEqual(out["flash"], 1, (w, out))  # the element flashed
@@ -165,7 +277,7 @@ class ViewerComments(unittest.TestCase):
             const r = await api.frame('(() => { const e = ' + sel + '; const b = e.getBoundingClientRect(); return [b.left + Math.min(40, b.width / 2), b.top + b.height / 2] })()'); return [f[0] + r[0], f[1] + r[1]] }
           const marks = () => api.frame('[...document.querySelectorAll("mark.doc-cq")].map(m => m.textContent)')
           const o = { before: await marks() }
-          await btn('Comment')
+          await btn('More comment options'); await btn('Comment')
           let p = await at('document.querySelector(".doc-blk li")'); await api.mouse(p[0], p[1]); await api.sleep(500)
           o.draft = await api.top('!!document.querySelector("textarea")')
           p = await at('document.querySelector("mark.doc-cq").closest(".doc-blk")'); await api.mouse(p[0] + 10, p[1]); await api.sleep(400)
@@ -190,11 +302,7 @@ class ViewerComments(unittest.TestCase):
         for w in (1300, 406, 400):
             out = self.drive(f"""
               const o = {{}}, hint = () => api.top({json.dumps(self.HINT)})
-              await btn('Comment')
-              if (await api.top('!window.H.M.$picking.get()')) {{  // narrow: the list first, its own Comment picks
-                const p = await api.top('(() => {{ const b = document.querySelector("aside button[title=Comment]"); const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] }})()')
-                await api.mouse(p[0], p[1]); await api.sleep(400)
-              }}
+              await btn('More comment options'); await btn('Comment')
               o.on = await hint(); o.cursor = await api.frame({json.dumps(self.CURSOR)})
               await api.key('Escape', 'Escape', 27); await api.sleep(300); o.esc = await hint()
               o.cursorAfter = await api.frame({json.dumps(self.CURSOR)})
@@ -282,7 +390,8 @@ class ViewerComments(unittest.TestCase):
 
 
     def test_picking_presses_the_comment_button_until_it_ends(self):
-        # V5: the header's Comment showed no pressed state while picking was armed
+        # V5: the header's Comment showed no pressed state while picking was armed (no comments yet: with some it is their list's)
+        self.aid = store.publish(title="Plain", type="page", html="<p>Words.</p>")["id"]
         out = self.drive("""
           const st = () => api.top('(() => { const b = [...document.querySelectorAll("header button, button")].find(b => b.getAttribute("aria-label") === "Comment"); return { pressed: b.hasAttribute("aria-pressed") && b.getAttribute("aria-pressed") !== "false", bg: getComputedStyle(b).backgroundColor, color: getComputedStyle(b).color, picking: window.H.M.$picking.get() } })()')
           const o = { before: await st() }
@@ -294,6 +403,17 @@ class ViewerComments(unittest.TestCase):
         self.assertNotEqual(out["armed"]["bg"], out["before"]["bg"], out)  # the pressed look, not only the attribute
         self.assertEqual((out["after"]["picking"], out["after"]["pressed"]), (False, False), out)
         self.assertEqual(out["after"]["bg"], out["before"]["bg"], out)
+
+    def test_a_pages_own_comment_button_is_pressed_while_picking_and_ends_it(self):
+        out = self.drive("""
+          const st = async () => [await api.frame('document.querySelector(".kit-comment .kit-btn").getAttribute("aria-pressed")'), await api.top('window.H.M.$picking.get()')]
+          const o = { header: await api.top('[...document.querySelectorAll("button")].some(b => b.title === "Comment" || b.title === "Comments")'), before: await st() }
+          await btn('Comment'); o.armed = await st()
+          await btn('Comment'); o.again = await st()
+          await btn('Comment'); await btn('All comments'); o.listed = [await st(), (await list()).shown, await api.top('Boolean(window.H.M.$draft.get())')]
+          return o""")
+        self.assertEqual(out, {"header": False, "before": ["false", False], "armed": ["true", True], "again": ["false", False],
+                               "listed": [["false", False], True, False]})
 
     def test_an_age_turns_within_seconds_of_its_minute_and_updated_shows_the_latest_edit(self):
         # V5: a card read "now" 67-80 s after its edit (the clock ticked twice a minute), and an edit within 30 s of
@@ -372,6 +492,7 @@ class ViewerComments(unittest.TestCase):
 
     def test_the_docs_selection_bar_closes_when_the_host_takes_the_focus(self):
         # V6a: a word double-clicked (its bar up), then the header's Comment: the bar stayed, cut at the list's edge
+        self.aid = store.publish(title="Plain", type="doc", files={"doc.md": "# Plain\n\nThis document describes the steps."})["id"]
         out = self.drive("""
           const bar = () => api.frame('(() => { const b = document.querySelector(".doc-selbar"); return !!b && !b.hidden })()')
           const pick = async () => { await api.clickIn('document.querySelectorAll(".doc-blk")[1]'); await api.frame('(() => { const p = document.querySelectorAll(".doc-blk")[1], w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT).nextNode(), r = document.createRange(); r.setStart(w, 0); r.setEnd(w, 8); getSelection().removeAllRanges(); getSelection().addRange(r) })()'); await api.sleep(500) }
@@ -387,6 +508,23 @@ class ViewerComments(unittest.TestCase):
 
 
 # Any type's page in the viewer (BOOT is the doc's): ready once SEL (frame JS) finds its part drawn.
+# Driver JS: where Comment is in the window: the header's, or in a page with its own comment control that one's.
+COMMENT_AT = """
+  const commentAt = async () => {
+    const find = '(() => { const b = [...document.querySelectorAll("button")].find(b => b.title === "Comment" || b.getAttribute("aria-label") === "Comment"); if (!b) return null; const q = b.getBoundingClientRect(); return q.width ? [q.left + q.width / 2, q.top + q.height / 2] : null })()'
+    const inHeader = await api.top(find)
+    if (inHeader) return inHeader
+    let inPage = null
+    try { inPage = await api.frame(find) } catch (_) {} // the frame is still loading
+    const stage = inPage && await api.top('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top] })()')
+    if (!inPage) return null
+    const at = [stage[0] + inPage[0], stage[1] + inPage[1]]
+    // in the page but not painted (Chromium gives a frame no press before its first paint), or still under the host's
+    // "Loading": nobody sees it yet
+    if (!(await api.frame('performance.getEntriesByType("paint").length'))) return null
+    return await api.top(`document.elementFromPoint(${at[0]}, ${at[1]})?.tagName === 'IFRAME'`) ? at : null
+  }
+"""
 BOOT_ANY = """
   await api.go(URL, 400)
   for (let i = 0; i < 50 && !(await api.top('Boolean(window.__ready)')); i++) await api.sleep(100)
@@ -527,7 +665,7 @@ class GalleryThumbs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.host = B.Host()
-        cls.host.files.update(D.viewer_files("\nexport { Gallery, refresh, $layout, STRINGS }\n"))
+        cls.host.files.update(D.viewer_files("\nexport { Gallery, refresh, $layout, STRINGS }; export function startGallery(ctx) { CTX = ctx }\n"))
         for i in range(10):
             store.publish(title=f"Card {i}", type="doc", files={"doc.md": f"# Card {i}\n\nA few words."})
 
@@ -550,6 +688,29 @@ class GalleryThumbs(unittest.TestCase):
         self.assertIsNone(r.get("err"), r)
         return r["out"]
 
+    def test_live_gallery_palette(self):
+        out = self.gallery("""
+          await api.top(`window.H.M.startGallery(window.H.ctx)
+            document.documentElement.style.cssText = '--background:#101010;--ui-blue:#4488ff;--ui-bg-card:#222'`)
+          await mount()
+          const read = () => api.top(`(() => {
+            const frame = document.querySelector('iframe')
+            const tiles = [...document.querySelectorAll('[data-artifact-template]')]
+            const tile = tiles[0].querySelector('button > div')
+            if (!frame || !frame.src || frame.style.opacity !== '1') return null
+            if (!window.firstSrc) window.firstSrc = frame.src
+            return [tiles.map(t => t.dataset.artifactTemplate), getComputedStyle(tile).backgroundColor, frame.src !== window.firstSrc]
+          })()`)
+          let before, after
+          for (let i = 0; i < 80 && !before; i++) { await api.sleep(100); before = await read() }
+          await api.top("document.documentElement.style.cssText = '--background:#ffffff;--ui-blue:#224499;--ui-bg-card:#eee'")
+          for (let i = 0; i < 80 && !after?.[2]; i++) { await api.sleep(100); after = await read() }
+          return {before, after}""")
+        self.assertEqual(out["before"][0][:4], ["doc", "slides", "sheet", "design"])
+        self.assertEqual(len(set(out["before"][0])), 10)
+        self.assertNotEqual(out["before"][1], out["after"][1])
+        self.assertTrue(out["after"][2])
+
     def test_a_cards_frame_loads_at_once_also_after_a_resize_and_a_refresh(self):
         out = self.gallery("""
           await mount(); await api.sleep(4000); const o = { first: await probe() }
@@ -563,7 +724,7 @@ class GalleryThumbs(unittest.TestCase):
 
     def test_a_card_whose_load_is_never_heard_shows_its_frame_after_the_wait(self):
         out = self.gallery("""
-          await api.top('window.__noLoad = true'); await mount(); await api.sleep(1500); const o = { soon: await probe() }
+          await api.top('window.addEventListener("message", e => { if (e.data?.__hermes_document_loaded) e.stopImmediatePropagation() }, true)'); await mount(); await api.sleep(1500); const o = { soon: await probe() }
           await api.sleep(8500); o.later = await probe(); return o""")
         self.assertGreater(out["later"]["n"], 2, out)
         self.assertEqual(out["soon"]["shown"], 0, out)  # its load not heard: hidden for now
@@ -593,7 +754,7 @@ class SlideBlankPickPinsThePoint(unittest.TestCase):
             # the tester's: the blank over the title, right of it; the blank corner at the bottom right; the top left
             for fx, fy in ((0.75, 0.25), (0.97, 0.97), (0.04, 0.06)):
                 r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(self.aid)}, SEL = {json.dumps(canvas)}, SETTLE = 2500; await api.size({w}, 900);" + BOOT_ANY + f"""
-                  const o = await pickAt('(() => {{ const r = {canvas}.getBoundingClientRect(); return [r.left + r.width * {fx}, r.top + r.height * {fy}] }})()', '[...document.querySelectorAll("#sl-strip, .sl-pill")]')
+                  const o = await pickAt('(() => {{ const r = {canvas}.getBoundingClientRect(); return [r.left + r.width * {fx}, r.top + r.height * {fy}] }})()', '[...document.querySelectorAll("#sl-top, #sl-strip, .sl-pill")]')
                   // the slide and the point as they are now (the band gone, the frame taller), and the stage
                   const s = await api.frame('(() => {{ const r = {canvas}.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] }})()')
                   o.slide = [s[0] + o.off[0], s[1] + o.off[1], s[2] + o.off[0], s[3] + o.off[1]]
@@ -845,7 +1006,7 @@ class RoundV6eComments(unittest.TestCase):
         url = f"http://127.0.0.1:{self.host.port}/dom/index.html"
         for aid, el, (fx, fy), sel in cases:
             for attempt in range(2):
-                r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}; await api.size(1300, 800);" + """
+                r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}; await api.size(1300, 800);" + COMMENT_AT + """
                   await api.go(URL, 400)
                   for (let i = 0; i < 50 && !(await api.top('Boolean(window.__ready)')); i++) await api.sleep(100)
                   await api.top(`(async () => { const { M, R, jsx, ctx } = window.H; M.$list.set((await ctx.rest('/artifacts')).artifacts)
@@ -853,7 +1014,7 @@ class RoundV6eComments(unittest.TestCase):
                   let q = null
                   for (let i = 0; i < 200 && !q; i++) { try { q = await api.frame(""" + json.dumps(f'(() => {{ const e = {el}; if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? [r.left + r.width * {fx}, r.top + r.height * {fy}] : null }})()') + """) } catch (_) {} if (!q) await api.sleep(25) }
                   const f = await api.top('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top] })()')
-                  const b = await api.top('(() => { const b = [...document.querySelectorAll("button")].find(b => b.title === "Comment" || b.getAttribute("aria-label") === "Comment"); const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()')
+                  let b = null; for (let i = 0; i < 1000 && !b; i++) { b = await commentAt(); if (!b) await api.sleep(5) } // as soon as it can be pressed
                   await api.mouse(b[0], b[1]); await api.mouse(f[0] + q[0], f[1] + q[1])
                   for (let i = 0; i < 40 && !(await api.top('Boolean(window.H.M.$draft.get())')); i++) await api.sleep(100)
                   return { draft: await api.top('window.H.M.$draft.get()'), picking: await api.top('window.H.M.$picking.get()') }""", timeout=240)
@@ -887,7 +1048,7 @@ class RoundV6eComments(unittest.TestCase):
         url = f"http://127.0.0.1:{self.host.port}/dom/index.html"
         lost = []
         for kind, aid, where in cases:
-            r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, WHERE = {json.dumps(where)}; await api.size(1300, 800);" + """
+            r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, WHERE = {json.dumps(where)}; await api.size(1300, 800);" + COMMENT_AT + """
               await api.go(URL, 400)
               for (let i = 0; i < 50 && !(await api.top('Boolean(window.__ready)')); i++) await api.sleep(100)
               const open = () => api.top(`(() => { const { M, ctx } = window.H; M.openArtifact(ctx, ${JSON.stringify(AID)}) })()`)
@@ -897,14 +1058,13 @@ class RoundV6eComments(unittest.TestCase):
               for (let i = 0; i < 200 && !q; i++) { try { q = await api.frame(WHERE) } catch (_) {} if (!q) await api.sleep(50) }
               await api.sleep(600); q = await api.frame(WHERE)
               const f = await api.top('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top] })()')
-              const button = '(() => { const b = [...document.querySelectorAll("button")].find(b => b.title === "Comment" || b.getAttribute("aria-label") === "Comment"); if (!b) return null; const q = b.getBoundingClientRect(); return q.width ? [q.left + q.width / 2, q.top + q.height / 2] : null })()'
               const out = []
               for (let n = 0; n < 20; n++) {
                 await api.top('window.H.M.closeArtifact()')
                 for (let i = 0; i < 100 && (await api.top('document.querySelectorAll("iframe").length')); i++) await api.sleep(20)
                 await open()
                 let b = null
-                for (let i = 0; i < 400 && !b; i++) { b = await api.top(button); if (!b) await api.sleep(5) }
+                for (let i = 0; i < 400 && !b; i++) { b = await commentAt(); if (!b) await api.sleep(5) }
                 const fresh = await api.top('document.querySelectorAll("iframe").length === 0 || !document.querySelector("iframe").contentDocument || document.querySelector("iframe").contentDocument.readyState !== "complete"')
                 await api.mouse(b[0], b[1])
                 if (n % 2) await api.sleep(100)
@@ -922,13 +1082,13 @@ class RoundV6eComments(unittest.TestCase):
     def test_the_comment_button_keeps_no_ring_after_esc_or_cancel_ends_picking(self):
         # V6e: Comment clicked, Esc: the button showed its focus ring (a key pressed makes Chromium's :focus-visible
         # match the button the click focused). Hermes' buttons ring only for the keyboard's focus.
-        aid = store.publish(path=str(D.ROOT / "examples" / "doc"), title="Doc", type="doc")["id"]
+        aid = store.publish(title="Plain", type="page", html="<p>Words.</p>")["id"]
         url = f"http://127.0.0.1:{self.host.port}/dom/index.html"
         ring = ('(() => { const b = [...document.querySelectorAll("button")].find(b => b.title === "Comment" || b.getAttribute("aria-label") === "Comment")'
                 '; return [document.activeElement === b, b.matches(":focus-visible"), window.H.M.$picking.get()] })()')
         at = ('(() => { const b = [...document.querySelectorAll("button")].find(b => b.title === "@" || b.getAttribute("aria-label") === "@" || b.textContent.trim() === "@")'
               '; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()')
-        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, SEL = 'document.querySelector(\".doc-blk\")', SETTLE = 1500; await api.size(1300, 800);" + BOOT_ANY + f"""
+        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, SEL = 'document.querySelector(\"p\")', SETTLE = 1500; await api.size(1300, 800);" + BOOT_ANY + f"""
           const o = {{}}, ring = () => api.top({json.dumps(ring)})
           let b = await api.top({json.dumps(at.replace("@", "Comment"))}); await api.mouse(b[0], b[1]); await api.sleep(300); o.armed = await ring()
           await api.key('Escape', 'Escape', 27); await api.sleep(300); o.esc = await ring()
@@ -956,26 +1116,35 @@ class RoundV6fViewer(unittest.TestCase):
     def tearDownClass(cls):
         cls.host.close()
 
-    def drive(self, aid, body, w=1300):
+    def drive(self, aid, body, w=1300, ready='document.querySelector(".doc-blk")'):
         url = f"http://127.0.0.1:{self.host.port}/dom/index.html"
-        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, SEL = 'document.querySelector(\".doc-blk\")', SETTLE = 1500; await api.size({w}, 800);" + BOOT_ANY + body, timeout=240)
+        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, SEL = {json.dumps(ready)}, SETTLE = 1500; await api.size({w}, 800);" + BOOT_ANY + body, timeout=240)
         self.assertIsNone(r.get("err"), r)
         return r["out"]
 
-    COMMENT = ('(() => { const b = [...document.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === "Comment"), q = b.getBoundingClientRect(), i = b.querySelector("i.codicon").getBoundingClientRect()'
+    COMMENT = ('(() => { const b = [...document.querySelectorAll("button")].find(b => /^Comments?$/.test(b.getAttribute("aria-label"))), q = b.getBoundingClientRect(), i = b.querySelector("i.codicon").getBoundingClientRect()'
                '; return { w: q.width, mid: q.left + q.width / 2, icon: i.left + i.width / 2, text: b.textContent } })()')
 
     def test_the_comment_button_with_no_comments_is_its_icon_centred(self):
         # V6f: 48 px wide with no comments, its icon at the left and empty room right of it (room kept for a count).
-        aid = store.publish(path=str(D.ROOT / "examples" / "doc"), title="Doc", type="doc")["id"]
+        aid = store.publish(title="Plain", type="page", html="<p>Words.</p>")["id"]
         o = self.drive(aid, f"return await api.top({json.dumps(self.COMMENT)})")
         self.assertEqual(o["text"], "", o)
         self.assertAlmostEqual(o["icon"], o["mid"], delta=0.75, msg=o)
         self.assertLessEqual(o["w"], 32, o)
-        b = docs.read(aid)["blocks"][1]
-        api.handle("POST", f"artifacts/{aid}/comments", {}, {"text": "note", "anchor": {"selector": f"#blk-{b['id']}", "text": "x", "label": "text"}})
+        api.handle("POST", f"artifacts/{aid}/comments", {}, {"text": "note", "anchor": {"selector": "p", "text": "Words", "label": "text"}})
         o = self.drive(aid, f"return await api.top({json.dumps(self.COMMENT)})")
         self.assertEqual(o["text"], "1", o)  # the count, in its room
+
+    def test_an_earlier_state_comes_back_only_by_a_click(self):
+        # A page's own code asked for the restore through board.edit, past the click board.restore needs.
+        aid = store.publish(title="Flow", type="board", files={"board.json": {"title": "Flow", "items": [{"id": "a", "type": "box", "text": "Survey"}]}})["id"]
+        start = boards.read(aid)["rev"]
+        boards.apply(aid, [{"op": "add", "items": [{"type": "box", "text": "Added later"}]}], by="user")
+        asked = "(async () => { try { return await hermes.board.edit([{ op: 'restore', rev: %d }]) } catch (e) { return String(e.message || e) } })()" % start
+        o = self.drive(aid, f"return await api.frame({json.dumps(asked)})", ready='document.querySelector(".bd-it")')
+        self.assertIn("needs a click", str(o))
+        self.assertEqual(len(boards.read(aid)["items"]), 2)
 
     def test_a_press_in_the_page_closes_the_title_menu(self):
         # V6f: the artifact's title menu open in the header, a press in the page left it open (the page is a document
@@ -1056,13 +1225,16 @@ class RoundV6gPicks(unittest.TestCase):
             await api.frame(`document.getElementById("dc-view").dispatchEvent(new WheelEvent("wheel", {{ deltaY: ${{dy}}, ctrlKey: true, clientX: innerWidth - 40, clientY: innerHeight - 120, bubbles: true, cancelable: true }}))`); await api.sleep(700)
             const s = await api.top({json.dumps(self.DRAFT)})
             s.el = await api.frame('(() => {{ const r = {board}.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] }})()')
+            // the element itself, as its page measures it for the host (stage px): with the reference's smaller wheel
+            // step a zoom stops where its artboard still shows and the element does not
+            s.part = await api.top('(() => {{ const r = window.H.M.$draft.get().rect; return [r.x, r.y, r.x + r.w, r.y + r.h] }})()')
             steps.push(s)
           }}
           return steps""", 1250, 764, 3000)
         out_of_sight = 0
         for s in o:
-            b, p, st, el = s["box"], s["pin"], s["stage"], s.get("el")
-            if el and (el[2] + st[0] < st[0] or el[0] + st[0] > st[2] or el[3] + st[1] < st[1] or el[1] + st[1] > st[3]):
+            b, p, st, part = s["box"], s["pin"], s["stage"], s.get("part")
+            if part and (part[2] <= 0 or part[0] >= st[2] - st[0] or part[3] <= 0 or part[1] >= st[3] - st[1]):
                 out_of_sight += 1
                 self.assertEqual((p, b), (None, None), ("a pin or box for a part out of sight", s))
                 continue
@@ -1077,7 +1249,7 @@ class RoundV6gPicks(unittest.TestCase):
         url = f"http://127.0.0.1:{self.host.port}/dom/index.html"
         # the tester's point: the slide's blank over the title (frame-local 460,158 of 1250 x 716)
         where = '(() => { const c = document.querySelector(".sl-clip .sl-canvas"); if (!c) return null; const r = c.getBoundingClientRect(); return r.width ? [r.left + r.width * 0.12, r.top + r.height * 0.1] : null })()'
-        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, WHERE = {json.dumps(where)}; await api.size(1250, 764);" + """
+        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, WHERE = {json.dumps(where)}; await api.size(1250, 764);" + COMMENT_AT + """
           await api.go(URL, 400)
           for (let i = 0; i < 50 && !(await api.top('Boolean(window.__ready)')); i++) await api.sleep(100)
           await api.top('window.__passiveMs = 100')
@@ -1088,14 +1260,12 @@ class RoundV6gPicks(unittest.TestCase):
           for (let i = 0; i < 200 && !q; i++) { try { q = await api.frame(WHERE) } catch (_) {} if (!q) await api.sleep(50) }
           await api.sleep(600); q = await api.frame(WHERE)
           const f = await api.top('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top] })()')
-          const button = '(() => { const b = [...document.querySelectorAll("button")].find(b => b.title === "Comment" || b.getAttribute("aria-label") === "Comment"); if (!b) return null; const q = b.getBoundingClientRect(); return q.width ? [q.left + q.width / 2, q.top + q.height / 2] : null })()'
           const out = []
           for (let n = 0; n < 40; n++) {
             await api.top('window.H.M.closeArtifact()')
             for (let i = 0; i < 100 && (await api.top('document.querySelectorAll("iframe").length')); i++) await api.sleep(20)
             await open()
-            let b = null
-            for (let i = 0; i < 400 && !b; i++) { b = await api.top(button); if (!b) await api.sleep(5) }
+            let b = null; for (let i = 0; i < 1000 && !b; i++) { b = await commentAt(); if (!b) await api.sleep(5) }
             await api.mouse(b[0], b[1])
             // the click at once after Comment, or the moment the stage's cover goes (the page said its click picks)
             await api.pointer('mouseMoved', f[0] + q[0], f[1] + q[1], false)
@@ -1188,7 +1358,8 @@ class CommentPlacementProperty(unittest.TestCase):
                           '[...document.querySelectorAll("[data-comment-label], .c-kpi > *, select")]'),
             "slides": (store.publish(path=str(ex / "slides"), title="Test slides", type="slides")["id"], 'document.querySelector(".sl-clip .sl-canvas h1")',
                        '[...document.querySelectorAll(".sl-clip .sl-canvas section > *:not(aside)")].concat(' + grid('document.querySelector(".sl-clip .sl-canvas")') + ')'),
-            "design": (store.publish(path=str(ex / "design"), title="Test design", type="design")["id"], '__design.boards["Main.dc.html"].el',
+            # every artboard drawn: they boot in turn, one still waiting has no iframe to measure
+            "design": (store.publish(path=str(ex / "design"), title="Test design", type="design")["id"], 'Object.values(__design.boards).every(b => b.el.hidden || b.frame.mounted)',
                        '[...Object.values(__design.boards)].filter(b => b.el.getClientRects().length).flatMap(b => { const r = b.el.querySelector("iframe").getBoundingClientRect(); return [[r.left + r.width * 0.3, r.top + r.height * 0.12], [r.left + r.width * 0.5, r.top + r.height * 0.5]] })'),
             "design-system": (store.publish(path=str(ex / "design-system"), title="Kiln", type="design-system")["id"], 'document.querySelector(".ds-cover")',
                               '[...document.querySelectorAll("[data-comment-label], #ds-main h1, #ds-main h2, #ds-main p")]'),
@@ -1355,6 +1526,197 @@ class CommentPlacementProperty(unittest.TestCase):
 
 
 @unittest.skipUnless(B.AVAILABLE, "Chrome or node is not installed")
+class OlderVersionStillLoading(unittest.TestCase):
+    """Versions > v1 while v1 loads, or when it does not: the latest stays on screen under the older version's bar. It
+    took edits there, and saved them. No press or key reaches it, the bar does not say v1 is shown, what was being
+    typed before is saved, and Back to current edits on in the same page."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.host = B.Host()
+        cls.host.files.update(D.viewer_files(EXPORTS))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.host.close()
+
+    def test_no_edit_reaches_the_latest_until_back_to_current(self):
+        film = D.ROOT / "examples" / "motion"
+        files = {p.relative_to(film).as_posix(): p.read_text("utf-8") for p in film.rglob("*") if p.is_file()}
+        ready = "const ready = window.hermes.ready; window.hermes = Object.assign({}, window.hermes, { ready: () => %s });\n"
+        slow = {**files, "modules/shared.js": ready % "setTimeout(ready, 2500)" + files["modules/shared.js"]}
+        never = {**files, "modules/shared.js": ready % "null" + files["modules/shared.js"]}
+        aid = store.publish(title="Film", type="motion", files=slow)["id"]
+        store.publish(aid=aid, title="Film", type="motion", files=never)
+        store.publish(aid=aid, title="Film", type="motion", files=files)
+        def stored():
+            versions = store.get_meta(aid)["versions"]
+            newest = versions[-1]["n"]
+            words = "modules/retyped.json"
+            return [len(versions), json.loads(store.read_file(aid, words, newest))["lines"][0]["v"] if words in store.list_files(aid, newest) else ""]
+        self.host.hooks["stored"] = stored
+        self.host.hooks["slow"] = lambda: store.publish(aid=aid, title="Film", type="motion", files=slow)["id"]
+        url = f"http://127.0.0.1:{self.host.port}/dom/index.html"
+        title = "[...document.querySelectorAll('#stage *')].find(n => !n.children.length && /Lights/.test(n.textContent) && n.getClientRects().length)"
+        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, SEL = {json.dumps(title)}, SETTLE = 1500; await api.size(1300, 800);" + BOOT_ANY + """
+          const off = await frameAt(), at = await api.frame(`(() => { const r = (${SEL}).getBoundingClientRect(); return [r.left + 40, r.top + r.height / 2] })()`)
+          const x = off[0] + at[0], y = off[1] + at[1]
+          const retype = async words => { await api.mouse(x, y, 3); await api.sleep(250); await api.type(words) }
+          const enter = async () => { await api.press('Enter', 'Enter', 13, '\\r'); await api.sleep(1800) } // a save waits for a pause
+          const state = () => api.top(`(() => { const w = document.querySelector('[data-frame=shown]'); return { inert: w.inert, bar: [...document.querySelectorAll('[role=status]')].map(e => e.firstChild?.textContent).pop() || '' } })()`)
+          const stored = () => api.top("fetch('/hook/stored').then(r => r.json())")
+          const show = async v => { await api.top(`window.H.M.$shown.set(${v})`); await api.sleep(900) }
+          await api.frame('window.__same = true')
+          const o = {}
+          await retype('Pier Lights') // not entered yet
+          await show(2); o.loading = await state(); await api.sleep(900); o.typed = await stored()
+          await retype('Lost Lights'); await enter(); o.whileLoading = await stored()
+          for (let i = 0; i < 40 && !/isn/.test((await state()).bar); i++) await api.sleep(500)
+          o.failed = await state()
+          await retype('Lost Lights'); await enter(); o.whenFailed = await stored()
+          await show(null); o.back = await state()
+          o.same = await api.frame('window.__same === true')
+          o.words = await api.frame("/Pier\\\\s*Lights/.test(document.getElementById('stage').textContent)")
+          await retype('Quay Lights'); await enter(); o.edited = await stored()
+          await show(1); o.slow = await state()
+          for (let i = 0; i < 20 && (await state()).inert; i++) await api.sleep(300)
+          o.shown = await state()
+          await api.top(`fetch('/hook/slow').then(() => window.H.ctx.rest('/artifacts')).then(r => window.H.M.$list.set(r.artifacts))`)
+          await show(null); o.leaving = await state()
+          for (let i = 0; i < 20 && (await state()).inert; i++) await api.sleep(300)
+          o.current = await state()
+          return o""")
+        self.assertIsNone(r.get("err"), r)
+        o = r["out"]
+        self.assertEqual((o["leaving"]["inert"], o["current"]["inert"]), (True, False), o)  # the older one, until the current is there
+        self.assertEqual(o["loading"], {"inert": True, "bar": "Loading version 2…"}, o)
+        self.assertEqual(o["typed"], [4, "Pier Lights"], o)  # the words being typed were saved, on the latest
+        self.assertEqual(o["whileLoading"], o["typed"], o)
+        self.assertEqual(o["failed"], {"inert": True, "bar": "Version 2 isn’t shown. Go back to current to edit."}, o)
+        self.assertEqual(o["whenFailed"], o["typed"], o)
+        self.assertEqual((o["back"]["inert"], o["same"], o["words"]), (False, True, True), o)
+        self.assertEqual(o["edited"], [4, "Quay Lights"], o)  # the same editing session: still one version
+        self.assertEqual(o["slow"], {"inert": True, "bar": "Loading version 1…"}, o)
+        self.assertFalse(o["shown"]["inert"], o)
+        self.assertTrue(o["shown"]["bar"].startswith("Viewing version 1"), o)
+
+    def test_a_page_over_chromiums_url_limit_opens(self):
+        # a film with its clips: 5 MB as a data: URL, of which Chromium loads nothing over 2 MB, without a word
+        page = "<!doctype html><title>Big</title><p id=words>All here</p><!--" + "x" * 2_000_000 + "-->"
+        aid = store.publish(title="Big", type="page", html=page)["id"]
+        url = f"http://127.0.0.1:{self.host.port}/dom/index.html"
+        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}; await api.size(1300, 800);" + """
+          await api.go(URL, 400)
+          for (let i = 0; i < 50 && !(await api.top('Boolean(window.__ready)')); i++) await api.sleep(100)
+          await api.top(`(async () => { const { M, R, jsx, ctx } = window.H; M.$list.set((await ctx.rest('/artifacts')).artifacts)
+            M.openArtifact(ctx, ${JSON.stringify(AID)}); R.mount(() => jsx(M.Viewer, { ctx }), document.getElementById('root')) })()`)
+          await api.sleep(3000)
+          return { frame: await api.top("document.querySelector('[data-frame]').dataset.frame"), words: await api.frame("(document.getElementById('words') || {}).textContent || null") }""")
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["out"], {"frame": "shown", "words": "All here"})
+
+
+@unittest.skipUnless(B.AVAILABLE, "Chrome or node is not installed")
+class TypingUnderANewVersion(unittest.TestCase):
+    """Hermes publishes while the person types on a slide. The page reloaded under them: what they typed on went nowhere.
+    Now it waits, says so, and loads the newest when they finish; the edit makes one version and is told once."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.host = B.Host()
+        cls.host.files.update(D.viewer_files(EXPORTS))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.host.close()
+
+    def type_while_hermes_changes(self, name, finish='api.key("Escape", "Escape", 27)'):
+        def slide(sid, words):
+            return f'<section id="{sid}"><p style="font-size:60px">{words}</p></section>'
+        aid = store.publish(title="Deck", type="slides", files={"deck.json": {"title": "Deck", "order": ["one", "two"]},
+                                                                "slides/one.html": slide("one", "First"), "slides/two.html": slide("two", "Second")})["id"]
+        self.host.hooks["hermes"] = lambda: store.publish(aid=aid, base=True, files={f"slides/{name}.html": slide(name, "From Hermes")}) and {"ok": True}
+        r = B.drive(f"const URL = {json.dumps(f'http://127.0.0.1:{self.host.port}/dom/index.html')}, AID = {json.dumps(aid)}, SEL = {json.dumps('document.querySelector(' + chr(34) + '.sl-clip p' + chr(34) + ')')}, SETTLE = 1500; await api.size(1300, 820);" + BOOT_ANY + """
+          const off = await frameAt(), at = await api.frame('(() => { const b = document.querySelector(".sl-clip p").getBoundingClientRect(); return [b.left + 20, b.top + b.height / 2] })()')
+          await api.mouse(off[0] + at[0], off[1] + at[1], 2); await api.sleep(300); await api.key("End", "End", 35); await api.type(" typed")
+          await api.top('fetch("/hook/hermes").then(r => r.json())')
+          await api.top('window.H.ctx.rest("/artifacts").then(r => { window.H.M.$list.set(r.artifacts) })')
+          for (let i = 1; i <= 5; i++) { await api.sleep(1700); await api.type(" " + i) } // a pause a save, all after the publish
+          const waiting = await api.top('document.body.textContent.includes("New version ready")'), early = await api.top('(window.__notes || []).length')
+          await FINISH
+          await api.sleep(4500)
+          return { waiting, early, after: await api.top('document.body.textContent.includes("New version ready")'), notes: await api.top('window.__notes || []'), shown: await api.frame('document.querySelector(".sl-clip p").textContent') }""".replace("FINISH", finish), timeout=120)
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual((r["out"]["waiting"], r["out"]["early"], r["out"]["after"], len(r["out"]["notes"])), (True, 0, False, 1), r)
+        words = {n: [(store.version_dir(aid, n) / "slides" / f"{s}.html").read_text(encoding="utf-8") for s in ("one", "two")] for n in (v["n"] for v in store.get_meta(aid)["versions"])}
+        return r["out"], words
+
+    def test_another_slide_changed_and_both_are_in_the_newest(self):
+        out, words = self.type_while_hermes_changes("two")
+        newest = words[max(words)]
+        self.assertIn("First typed 1 2 3 4 5<", newest[0], words)
+        self.assertIn("From Hermes", newest[1], words)
+        self.assertEqual((len(words), out["shown"]), (3, "First typed 1 2 3 4 5"), out)
+
+    def test_the_dialogs_keep_the_keys_and_a_comment_wears_its_moment_of_now(self):
+        aid = store.publish(path=str(D.ROOT / "examples" / "motion"), title="Harbor film", type="motion")["id"]
+        store.comment_add(aid, "Slower here", anchor={"selector": "@t=5.00 @scene=lamp:0.50 @xy=50%,50%", "label": "The lamp · 0:09", "text": "at 5 s"})
+        r = B.drive(f"const URL = {json.dumps(f'http://127.0.0.1:{self.host.port}/dom/index.html')}, AID = {json.dumps(aid)}, SEL = 'document.querySelector(\".mo-seg\")', SETTLE = 2500; await api.size(1300, 820);" + BOOT_ANY + """
+          await api.top('window.H.M.$panel.set(true)'); await api.sleep(800); const listed = await api.top('document.body.textContent')
+          await api.top('window.H.M.$shortcutsOpen.set(true)'); await api.sleep(400); const at = []
+          for (const held of [0, 0, 0, 8, 8]) { await api.key('Tab', 'Tab', 9, held); await api.sleep(60); at.push(await api.top('document.activeElement.closest("[role=dialog]") ? document.activeElement.localName : null')) }
+          await api.key('Escape', 'Escape', 27); await api.sleep(200)
+          await api.sleep(7000); const place = await api.top('document.body.textContent') // the page looks for a comment's place for 6 s
+          return { now: /The lamp · 0:05/.test(listed), old: /0:09/.test(listed), gone: /Its place is gone/.test(place), at, open: await api.top('!!document.querySelector("[role=dialog]")') }""", timeout=120)
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["out"], {"now": True, "old": False, "gone": False, "at": ["button", "input", "button", "input", "button"], "open": False})
+
+    def test_reload_shows_what_was_typed_a_moment_ago(self):
+        aid = store.publish(title="Deck", type="slides", files={"deck.json": {"title": "Deck", "order": ["one"]}, "slides/one.html": '<section id="one"><p style="font-size:60px">First</p></section>'})["id"]
+        r = B.drive(f"const URL = {json.dumps(f'http://127.0.0.1:{self.host.port}/dom/index.html')}, AID = {json.dumps(aid)}, SEL = {json.dumps('document.querySelector(' + chr(34) + '.sl-clip p' + chr(34) + ')')}, SETTLE = 1500; await api.size(1300, 820);" + BOOT_ANY + """
+          const off = await frameAt(), at = await api.frame('(() => { const b = document.querySelector(".sl-clip p").getBoundingClientRect(); return [b.left + 20, b.top + b.height / 2] })()')
+          await api.mouse(off[0] + at[0], off[1] + at[1], 2); await api.sleep(300); await api.key("End", "End", 35); await api.type(" typed")
+          await api.top('(() => { window.__old = document.querySelector("[data-frame=shown]"); window.H.M.reloadShown(window.H.ctx, AID) })()'.replace("AID", JSON.stringify(AID)))
+          await api.sleep(4000)
+          return { again: await api.top('!window.__old.isConnected'), shown: await api.frame('document.querySelector(".sl-clip p").textContent') }""", timeout=120)
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["out"], {"again": True, "shown": "First typed"})
+        self.assertEqual(len(store.get_meta(aid)["versions"]), 2)
+
+    def test_a_new_version_says_its_note_once_it_is_shown(self):
+        # the film's page says it as it takes over what was picked: still out of sight then, and the note was lost
+        film = D.ROOT / "examples" / "motion"
+        scenes = json.loads((film / "modules" / "scenes.json").read_text(encoding="utf-8"))
+        item = {"id": "item-1", "kind": "text", "scene": scenes["scenes"][1]["id"], "start": 1, "dur": 2, "text": "Hello", "x": 20, "y": 40, "w": 30, "size": 60}
+        aid = store.publish(path=str(film), title="Film", type="motion")["id"]
+        store.publish(aid=aid, base=True, files={"modules/added.json": {"v": 1, "items": [item]}})
+        fewer = {**scenes, "scenes": [scene for scene in scenes["scenes"] if scene["id"] != item["scene"]]}
+        self.host.hooks["hermes"] = lambda: store.publish(aid=aid, base=True, files={"modules/scenes.json": fewer}) and {"ok": True}
+        r = B.drive(f"const URL = {json.dumps(f'http://127.0.0.1:{self.host.port}/dom/index.html')}, AID = {json.dumps(aid)}, SEL = {json.dumps('document.querySelector(' + chr(34) + '.mo-bit' + chr(34) + ')')}, SETTLE = 1500; await api.size(1300, 820);" + BOOT_ANY + """
+          const off = await frameAt(), at = await api.frame('(() => { const b = document.querySelector(".mo-bit").getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()')
+          await api.mouse(off[0] + at[0], off[1] + at[1]); await api.sleep(400)
+          await api.top('fetch("/hook/hermes").then(r => r.json())')
+          await api.top('window.H.ctx.rest("/artifacts").then(r => { window.H.M.$list.set(r.artifacts) })')
+          for (let i = 0; i < 100 && !(await api.top('(window.__notes || []).length')); i++) await api.sleep(100)
+          return api.top('window.__notes || []')""", timeout=120)
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(len(r["out"]), 1, r)
+        self.assertIn("Hermes took out the scene of", str(r["out"][0]))
+
+    def test_the_same_slide_changed_and_the_edit_is_a_version_of_its_own(self):
+        # finished by the keyboard going to the app around the page (a chat's box)
+        chat = """api.top('(() => { const box = document.createElement("textarea"); document.body.append(box); box.focus() })()')"""
+        for finish in ('api.key("Escape", "Escape", 27)', chat):
+            with self.subTest(finish=finish):
+                out, words = self.type_while_hermes_changes("one", finish)
+                self.assertIn("From Hermes", words[max(words)][0], words)
+                kept = [n for n, (one, _) in words.items() if "First typed" in one]
+                self.assertEqual((len(kept), out["shown"]), (1, "From Hermes"), words)
+                self.assertIn("First typed 1 2 3 4 5<", words[kept[0]][0])
+                self.assertIn("editKept", out["notes"][0])
+
+
+@unittest.skipUnless(B.AVAILABLE, "Chrome or node is not installed")
 class CommentPopoverCloses(unittest.TestCase):
     """The owner's rule for the box (as a design tool's comment): a press outside it and its pin closes it and does
     nothing else on the page; a draft with words keeps its pin, and a press on the pin opens the box again with them
@@ -1403,7 +1765,7 @@ class CommentPopoverCloses(unittest.TestCase):
 
 @unittest.skipUnless(B.AVAILABLE, "Chrome or node is not installed")
 class PageMenusCloseOnEsc(unittest.TestCase):
-    """Live loop V6l: on a doc just opened, Fonts mouse-pressed opened its menu but Esc left it open: the toolbar's
+    """Live loop V6l: on a doc just opened, a top row button mouse-pressed opened its menu but Esc left it open: the toolbar's
     button keeps the focus where it is (mousedown cancelled), so the frame never took the keys. A press in the page
     takes them; an Esc that lands in the host anyway (nothing of its own focused) is the page's."""
 
@@ -1413,10 +1775,10 @@ class PageMenusCloseOnEsc(unittest.TestCase):
             host.files.update(D.viewer_files(EXPORTS))
             aid = store.publish(path=str(D.ROOT / "examples" / "doc"), title="Test doc", type="doc")["id"]
             url = f"http://127.0.0.1:{host.port}/dom/index.html"
-            fonts = '[...document.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") || b.title || b.textContent.trim()) === "Fonts")'
-            r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, SEL = {json.dumps(fonts)}, SETTLE = 1500; await api.size(1250, 764);" + BOOT_ANY + f"""
+            chevron = 'document.querySelector(".kit-comment-more")'
+            r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(aid)}, SEL = {json.dumps(chevron)}, SETTLE = 1500; await api.size(1250, 764);" + BOOT_ANY + f"""
               const open = () => api.frame('!!document.querySelector(".kit-menu")')
-              const press = async () => {{ const off = await frameAt(), q = await api.frame('(() => {{ const r = ({fonts}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }})()'); await api.mouse(off[0] + q[0], off[1] + q[1]); await api.sleep(400) }}
+              const press = async () => {{ const off = await frameAt(), q = await api.frame('(() => {{ const r = ({chevron}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }})()'); await api.mouse(off[0] + q[0], off[1] + q[1]); await api.sleep(400) }}
               const out = {{}}
               await api.top('document.body.focus()'); await press(); out.opened = await open()
               await api.key('Escape', 'Escape', 27); await api.sleep(300); out.afterEsc = await open()
@@ -1754,7 +2116,7 @@ class RoundV6hHeldPress(unittest.TestCase):
         blank = '(() => { const c = document.querySelector(".sl-clip .sl-canvas"); if (!c) return null; const r = c.getBoundingClientRect(); return r.width ? [r.left + r.width * 0.12, r.top + r.height * 0.1] : null })()'
         late = ("(() => { const po = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function (m, ...r) { if (m && m.event === 'pick-ready') { setTimeout(() => po.call(this, m, ...r), Math.random() * 300); return } return po.call(this, m, ...r) }"
                 "; setTimeout(() => dispatchEvent(new Event('resize')), 50 + Math.random() * 400) })()")
-        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(self.slides)}, WHERE = [{json.dumps(title)}, {json.dumps(blank)}], LATE = {json.dumps(late)}; await api.size(1250, 764);" + """
+        r = B.drive(f"const URL = {json.dumps(url)}, AID = {json.dumps(self.slides)}, WHERE = [{json.dumps(title)}, {json.dumps(blank)}], LATE = {json.dumps(late)}; await api.size(1250, 764);" + COMMENT_AT + """
           await api.go(URL, 400)
           for (let i = 0; i < 50 && !(await api.top('Boolean(window.__ready)')); i++) await api.sleep(100)
           await api.top('window.__passiveMs = 100')
@@ -1763,7 +2125,6 @@ class RoundV6hHeldPress(unittest.TestCase):
           const qs = []
           for (const w of WHERE) { let q = null; for (let i = 0; i < 200 && !q; i++) { try { q = await api.frame(w) } catch (_) {} if (!q) await api.sleep(50) } qs.push(q) }
           const f = await api.top('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top] })()')
-          const button = '(() => { const b = [...document.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === "Comment"); if (!b) return null; const q = b.getBoundingClientRect(); return q.width ? [q.left + q.width / 2, q.top + q.height / 2] : null })()'
           const out = []
           for (let n = 0; n < 80; n++) {
             const q = qs[n % 2]
@@ -1771,8 +2132,7 @@ class RoundV6hHeldPress(unittest.TestCase):
             for (let i = 0; i < 100 && (await api.top('document.querySelectorAll("iframe").length')); i++) await api.sleep(20)
             await api.top(`window.H.M.openArtifact(window.H.ctx, ${JSON.stringify(AID)})`)
             for (let i = 0; i < 200; i++) { try { await api.frame(LATE); break } catch (_) { await api.sleep(5) } }
-            let b = null
-            for (let i = 0; i < 400 && !b; i++) { b = await api.top(button); if (!b) await api.sleep(5) }
+            let b = null; for (let i = 0; i < 1000 && !b; i++) { b = await commentAt(); if (!b) await api.sleep(5) }
             await api.mouse(b[0], b[1])
             await api.pointer('mouseMoved', f[0] + q[0], f[1] + q[1], false)
             if (n % 4 >= 2) await api.top('new Promise(r => { const h = document.querySelector("[data-pick-hold]"); if (!h || h.style.display === "none") return r(); const mo = new MutationObserver(() => { if (h.style.display === "none") { mo.disconnect(); r() } }); mo.observe(h, { attributes: true }); setTimeout(r, 4000) })')
@@ -1856,7 +2216,7 @@ class RoundV6pHeldOff(unittest.TestCase):
             "sheet corner": (sheet, 'document.querySelector("#sh-grid")', '[2, 2]'),
             "sheet header": (sheet, 'document.querySelector("#sh-grid")', '(() => { const e = [...document.querySelectorAll("[data-comment-off]")].find(e => e.getBoundingClientRect().width > 100); const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()'),
             "slides pill": (store.publish(path=str(ex / "slides"), title="Test slides", type="slides")["id"], 'document.querySelector(".sl-clip .sl-canvas h1")',
-                            '(() => { const b = document.querySelector(".sl-pill-l").getBoundingClientRect(); return [b.left + 4, b.top + b.height / 2] })()'),
+                            '(() => { const b = document.querySelector(".sl-pill").getBoundingClientRect(); return [b.left + 4, b.top + b.height / 2] })()'),
         }
 
     @classmethod

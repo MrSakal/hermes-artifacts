@@ -4,7 +4,7 @@
  * block is edited in place as formatted text (editor.js writes it back as Markdown); Hermes edits blocks
  * too (ha_live_edit) and its changes appear here at once. A selection offers formatting, "Edit with
  * Hermes" and "Comment"; "/" and "+" insert blocks and chips; Suggesting mode proposes changes instead of
- * making them. Exports: Word, PDF, Markdown, HTML.
+ * making them. Exports: exports.js.
  */
 (function () {
   "use strict";
@@ -14,83 +14,138 @@
   var kit = window.kit, h = kit.h, C = kit.content, md = window.md, hm = window.hermes, E = window.docEdit, WG = window.docWidgets;
   var L = /^hu\b/i.test(kit.content.lang || navigator.language || "") ? "hu" : "en";
   var T = pickLang({
-    en: { hist: "History", histNone: "No earlier states yet", byYou: "You", byH: "Hermes", byRestore: "restored", 
+    en: { align: "Align", altAsk: "What does the picture show? Read out to those who can't see it.", calloutKind: "Kind of callout", comments: "Comments",
+      more: "More", fontStyles: "Font styles", versionsOf: "Versions of {tab}", histNow: "Now", histCurrent: "Current", onPage: "Show outline on page", outline: "Headings of this tab",
+      setLang: "Set language", moveBlock: "Move the block up or down",
+      hist: "Version history", byYou: "You", byH: "Hermes", byRestore: "restored",
       restoreThis: "Restore this state", restored: "Restored", cancel: "Cancel",
-      exp: "Export", docx: "Word (.docx)", pdf: "PDF", mdf: "Markdown (.md)", html: "Web page (HTML)", toSlides: "Slides from this doc", toDesign: "Design from this doc",
+      pastViewing: "Viewing {when}", pastBack: "Back to editing", pastRestore: "Restore",
+      callout: "Callout",
+      undo: "Undo", redo: "Redo", lineBreak: "Line break", indentKeys: "Indent or outdent a list item, next or previous table cell",
+      tableMenu: "Table cell menu", finishSource: "Done editing a source or chart data", leaveBlock: "Leave the block",
+      codeLang: "Code language", plainText: "Plain text", copyCode: "Copy code", copied: "Copied", copyFailed: "Couldn't copy",
+      exp: "Export", docx: "Word (.docx)", pdf: "PDF", mdf: "Markdown (.md)", html: "Web page (HTML)", txt: "Plain text (.txt)", exportWhich: "Export all tabs or only this one?", allTabs: "All tabs", thisTab: "This tab",
+      lostSuggestions: "Open suggestions are not in the file.", lostPictures: "Pictures the doc could not load went in as links or words.", lostPdf: "The PDF's pages are pictures: its text can't be selected, its links don't open.",
+      lostMarks: "Colours, sizes and alignment stand as {.marks}, which few Markdown readers show.", lostInText: "Plain text has no pictures: their descriptions stand in their place.", pictureFailed: "A page could not be drawn", toSlides: "Slides from this doc", toDesign: "Design from this doc",
       building: "Building…", noLib: "The export library didn't load (open the doc in Hermes Desktop)", empty: "Type / for blocks, or @Hermes and a request.",
-      saving: "Saving…", saved: "Saved", offline: "Not saved: open the doc in Hermes Desktop", noHost: "Not connected to Hermes: changes won't be saved.", conflict: "Hermes changed this block meanwhile: it shows Hermes' text, yours is kept as a suggestion on it",
+      offline: "Not saved: open the doc in Hermes Desktop", noHost: "Not connected to Hermes: changes won't be saved.", conflict: "Hermes changed this block meanwhile: it shows Hermes' text, yours is kept as a suggestion on it",
       keptGone: "Hermes removed this block meanwhile: your text is kept as a new block",
-      retrying: "Not saved yet: your text stays here and is sent again",
-      asking: "Hermes is writing…", editWith: "Edit with Hermes", comment: "Comment",
-      editAsk: "What should Hermes change?", send: "Send", newTab: "New tab", tabName: "Tab name", delTab: "Delete tab", rename: "Rename tab", tabs: "Tabs", delTabAsk: "Delete this tab and everything in it?", ok: "OK",
+      copyWords: "Copy my text", retrying: "Not saved yet: your text stays here and is sent again",
+      asking: "Hermes is writing…", comment: "Comment",
+      newTab: "New tab", tabName: "Tab name", delTab: "Delete tab", dupTab: "Duplicate tab", copyOf: "{x} (copy)", tabUp: "Move tab up", tabDown: "Move tab down", rename: "Rename tab", tabs: "Tabs", ok: "OK",
       byHermes: "Hermes edited this", sent: "Sent to Hermes", drafted: "Put in the chat box: press Enter there", untitled: "Untitled",
       hermesHere: "Hermes", dropSection: "Leave this section out",
       editing: "Editing", editingHint: "Change the text directly", suggesting: "Suggesting", suggestingHint: "Your edits become suggestions",
-      headings: "Headings", textFont: "Text", serif: "Serif", sans: "Sans", width: "Full width", fonts: "Fonts",
-      bold: "Bold", italic: "Italic", underline: "Underline", strike: "Strikethrough", code: "Code", color: "Colour", link: "Link", linkAsk: "Link address",
+      headings: "Headings", textFont: "Text", serif: "Serif", sans: "Sans", width: "Full width",
+      bold: "Bold", italic: "Italic", underline: "Underline", strike: "Strikethrough", code: "Code", link: "Link", linkPh: "Paste a link, or search headings and tabs", linkBad: "That is not a web or e-mail address", linkGone: "This place is gone", linkOpen: "Open link", linkCopy: "Copy link", linkEdit: "Edit link", linkRemove: "Remove link",
       clear: "No colour", textColor: "Text colour", highlight: "Highlight",
       insert: "Insert", text: "Text", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", bullets: "Bulleted list", numbers: "Numbered list",
       checklist: "Checklist", checklistItem: "Checklist item", quote: "Quote", codeBlock: "Code block", divider: "Divider", table: "Table", date: "Date", dropdown: "Dropdown",
-      mention: "Mention", formula: "Formula", chart: "Chart", image: "Image", slashHint: "Type / in the document for more",
+      mention: "Mention", formula: "Formula", chart: "Chart", image: "Image", video: "Video", imageOrVideo: "Image or video", mediaBig: "Pictures and videos up to 8 MB", lostVideos: "A video stands as its name in the file.",
+      lineSpacing: "Line spacing", single: "Single", double: "Double", justify: "Justify", moreMarks: "More formatting", emoji: "Emoji", slashHint: "Type / in the document for more",
       mentionAsk: "Who? (a name)", dropdownAsk: "Dropdown name (e.g. Status)", optionsAsk: "Options, comma-separated", editOptions: "Edit options…",
       rowAbove: "Insert row above", rowBelow: "Insert row below", colLeft: "Insert column left", colRight: "Insert column right",
       delRow: "Delete row", delCol: "Delete column", alignL: "Align left", alignC: "Align centre", alignR: "Align right",
       addRow: "Add a row", addCol: "Add a column", source: "Source", done: "Done",
       editData: "Edit", chartTitle: "Title", chartType: "Type", cBar: "Bars", cLine: "Line", cArea: "Area", chartUnit: "Unit", chartHighlight: "Highlight",
       chartSource: "Source line", addSeries: "Add a series", seriesN: "Series",
-      rowMenu: "Row", colMenu: "Column", sortAsc: "Sort A → Z", sortDesc: "Sort Z → A", moveUp: "Move up", moveDown: "Move down",
-      moveRowCol: "Move row or column", moveRowUp: "Move row up", moveRowDown: "Move row down", moveColLeft: "Move column left", moveColRight: "Move column right",
-      colWidth: "Set column width", wNarrow: "Narrow", wMedium: "Medium", wWide: "Wide", wExtra: "Extra wide", wAuto: "Auto", askBlock: "Ask Hermes about this",
+      rowMenu: "Row", colMenu: "Column", sortAsc: "Sort column ascending", sortDesc: "Sort column descending",
+      move: "Move", copy: "Copy", fill: "Fill colour", distribute: "Distribute columns", delRows: "Delete {n} rows", delCols: "Delete {n} columns", moveRowUp: "Move row up", moveRowDown: "Move row down", moveColLeft: "Move column left", moveColRight: "Move column right",
+      colWidth: "Set column width", wNarrow: "Narrow", wMedium: "Medium", wWide: "Wide", wExtra: "Extra wide", wFit: "Fit to content", wFitAll: "Equal, across the page", askBlock: "Ask Hermes about this",
       askGroup: "Ask Hermes", people: "People", dates: "Dates", today: "Today's date", tomorrow: "Tomorrow's date", newMention: "Someone else…", textStyle: "Text style", listStyle: "List",
-      duplicate: "Duplicate", delTable: "Delete table", addBelow: "Add a block below", blockMenu: "Drag to move, click for options", turnInto: "Turn into", del: "Delete",
+      delTable: "Delete table", blockMenu: "Drag to move, click for options", del: "Delete",
       typeHint: "Type, or press / for commands",
-      accept: "Accept", reject: "Reject", sReplace: "Change", sInsert: "Addition", sDelete: "Deletion", replies: "replies", reply1: "reply",
-      wLabels: { latex: "Formula", math: "Formula", tex: "Formula", csv: "CSV", chart: "Chart", svg: "Drawing" },
-      colors: { gray: "Gray", red: "Red", orange: "Orange", yellow: "Yellow", green: "Green", blue: "Blue", purple: "Purple" } },
-    hu: { hist: "Előzmények", histNone: "Még nincs korábbi állapot", byYou: "Te", byH: "Hermes", byRestore: "visszaállítva", 
+      viewing: "Viewing", viewingHint: "Hide suggestions and comments", rail: "Tabs and outline", tabMenu: "Tab menu",
+      system: "Design system", systemOff: "Follow no design system", none: "None", lookChange: "Change",
+      altText: "Description", picWidth: "Width", caption: "Caption", captionAsk: "Words under the picture", captionNone: "No caption",
+      toggle: "Toggle list", toggleOpen: "Open or close", toggleTitle: "Toggle", toggleEmpty: "Empty toggle. Click to add something.", fold: "Fold the section", unfold: "Show the section", foldKeys: "Fold a heading's section, open or close a toggle",
+      monthBefore: "Previous month", monthAfter: "Next month", yesterday: "Yesterday's date", dropdowns: "Dropdowns", controls: "Controls", keepText: "Keep “{x}” as text",
+      addOption: "Add option", optionAsk: "New option", delBlocks: "Delete {n} blocks", blockKeys: "Block menu", pickKeys: "Select whole blocks",
+      noSuggest: "This can't be suggested. Switch to Editing to change it.", sugStale: "The text changed since this was suggested: it no longer fits", sMoveTop: "Move to the top", sMoveAfter: "Move below “{x}”",
+      deleted: "Block deleted", tabDeleted: "Tab deleted", undoChanged: "Changed by someone else since: not undone",
+      conflictWindow: "This text was changed in another window meanwhile: your version is kept as a suggestion", tooMuch: "Not saved yet. Too much text to keep if you leave now: stay until it is saved, or copy it",
+      callouts: { note: "Note", tip: "Tip", warning: "Warning", caution: "Caution" },
+      wordN: "words in this tab", word1: "word in this tab", charN: "characters", char1: "character",
+      zoom: "Zoom", zoomIn: "Zoom in", zoomOut: "Zoom out", zoom100: "Actual size (100%)", zoomFit: "Fit to width",
+      find: "Find", findReplace: "Find and replace", close: "Close", findHere: "This tab", findEverywhere: "All tabs", findKept: "In a chip, a chart, a suggestion or a part you can't type in: left as it is", findLeft: "{n} can't be replaced",
+      importFile: "Import Markdown or text…", importAsk: "This doc already has content. Replace it with the file, or insert the file at the cursor?",
+      importReplace: "Replace", importInsert: "Insert", importBig: "Too long to put in at once (1,000,000 characters at most)", importEmpty: "The file is empty",
+      toc: "Table of contents", footnote: "Footnote", footnoteKeys: "Footnote; at one, to its other end", sup: "Superscript", sub: "Subscript", size: "Size", sizeOwn: "As the text", clearMarks: "Clear formatting", toolbarKeys: "To the toolbar", tabKeys: "Next or previous tab",
+      accept: "Accept", reject: "Reject", sReplace: "Change", suggestion: "Suggestion", sInsert: "Addition", sDelete: "Deletion", replies: "replies", reply1: "reply",
+      wLabels: { latex: "Formula", math: "Formula", tex: "Formula", csv: "CSV", chart: "Chart", svg: "Drawing", toc: "Contents", tocEmpty: "Add headings: they are listed here" },
+      colors: { gray: "Gray", red: "Red", orange: "Orange", yellow: "Yellow", green: "Green", teal: "Teal", blue: "Blue", purple: "Purple", pink: "Pink" } },
+    hu: { align: "Igazítás", altAsk: "Mi látható a képen? Ezt hallja, aki nem látja.", calloutKind: "A doboz fajtája", comments: "Megjegyzések",
+      more: "Továbbiak", fontStyles: "Betűstílusok", versionsOf: "{tab} verziói", histNow: "Most", histCurrent: "Jelenlegi", onPage: "Vázlat az oldalon", outline: "A fül címsorai",
+      setLang: "Nyelv beállítása", moveBlock: "A blokk mozgatása fel vagy le",
+      hist: "Verzióelőzmények", byYou: "Te", byH: "Hermes", byRestore: "visszaállítva",
       restoreThis: "Visszaállítás erre", restored: "Visszaállítva", cancel: "Mégse",
-      exp: "Exportálás", docx: "Word (.docx)", pdf: "PDF", mdf: "Markdown (.md)", html: "Weboldal (HTML)", toSlides: "Slides készítése a doksiból", toDesign: "Design készítése a doksiból",
+      pastViewing: "Megtekintés: {when}", pastBack: "Vissza a szerkesztéshez", pastRestore: "Visszaállítás",
+      callout: "Kiemelt doboz",
+      undo: "Visszavonás", redo: "Újra", lineBreak: "Sortörés", indentKeys: "Listaelem behúzása vagy kiemelése, következő vagy előző táblázatcella",
+      tableMenu: "Táblázatcella menüje", finishSource: "Forrás vagy grafikonadatok szerkesztésének befejezése", leaveBlock: "Kilépés a blokkból",
+      codeLang: "Kód nyelve", plainText: "Egyszerű szöveg", copyCode: "Kód másolása", copied: "Másolva", copyFailed: "Nem sikerült másolni",
+      exp: "Exportálás", docx: "Word (.docx)", pdf: "PDF", mdf: "Markdown (.md)", html: "Weboldal (HTML)", txt: "Egyszerű szöveg (.txt)", exportWhich: "Az összes fület exportálod, vagy csak ezt?", allTabs: "Összes fül", thisTab: "Ez a fül",
+      lostSuggestions: "A nyitott javaslatok nincsenek a fájlban.", lostPictures: "A be nem töltött képek helyén hivatkozás vagy szöveg áll.", lostPdf: "A PDF oldalai képek: a szövegük nem jelölhető ki, a hivatkozások nem nyílnak meg.",
+      lostMarks: "A színek, méretek és igazítások {.jelölésként} szerepelnek, ezt kevés Markdown-olvasó mutatja.", lostInText: "Az egyszerű szövegben nincsenek képek: a leírásuk áll a helyükön.", pictureFailed: "Egy oldalt nem sikerült megrajzolni", toSlides: "Slides készítése a doksiból", toDesign: "Design készítése a doksiból",
       building: "Készül…", noLib: "Az export könyvtár nem töltődött be (nyisd meg a Hermes Desktopban)", empty: "Írj / jelet a blokkokhoz, vagy @Hermes és a kérésed.",
-      saving: "Mentés…", saved: "Elmentve", offline: "Nincs mentve: nyisd meg a Hermes Desktopban", noHost: "Nincs kapcsolat a Hermesszel: a módosítások nem mentődnek.", conflict: "Ezt a blokkot közben a Hermes módosította: az ő szövege látszik, a tiéd javaslatként megmaradt rajta",
+      offline: "Nincs mentve: nyisd meg a Hermes Desktopban", noHost: "Nincs kapcsolat a Hermesszel: a módosítások nem mentődnek.", conflict: "Ezt a blokkot közben a Hermes módosította: az ő szövege látszik, a tiéd javaslatként megmaradt rajta",
       keptGone: "Ezt a blokkot közben a Hermes törölte: a szövegedet új blokként megtartottuk",
-      retrying: "Még nincs mentve: a szöveged itt marad, és újra elküldjük",
-      asking: "A Hermes ír…", editWith: "Szerkesztés a Hermesszel", comment: "Komment",
-      editAsk: "Mit változtasson a Hermes?", send: "Küldés", newTab: "Új fül", tabName: "Fül neve", delTab: "Fül törlése", rename: "Fül átnevezése", tabs: "Fülek", delTabAsk: "Törlöd ezt a fület a teljes tartalmával együtt?", ok: "OK",
+      copyWords: "Szövegem másolása", retrying: "Még nincs mentve: a szöveged itt marad, és újra elküldjük",
+      asking: "A Hermes ír…", comment: "Megjegyzés",
+      newTab: "Új fül", tabName: "Fül neve", delTab: "Fül törlése", dupTab: "Fül kettőzése", copyOf: "{x} (másolat)", tabUp: "Fül feljebb", tabDown: "Fül lejjebb", rename: "Fül átnevezése", tabs: "Fülek", ok: "OK",
       byHermes: "A Hermes módosította", sent: "Elküldve a Hermesnek", drafted: "Beírva a chat mezőbe: nyomj ott Entert", untitled: "Névtelen",
       hermesHere: "Hermes", dropSection: "Ez a rész ne legyen benne",
       editing: "Szerkesztés", editingHint: "Közvetlenül módosítod a szöveget", suggesting: "Javaslat", suggestingHint: "A módosításaid javaslatok lesznek",
-      headings: "Címsorok", textFont: "Szöveg", serif: "Talpas", sans: "Talpatlan", width: "Teljes szélesség", fonts: "Betűtípus",
-      bold: "Félkövér", italic: "Dőlt", underline: "Aláhúzott", strike: "Áthúzott", code: "Kód", color: "Szín", link: "Hivatkozás", linkAsk: "Hivatkozás címe",
+      headings: "Címsorok", textFont: "Szöveg", serif: "Talpas", sans: "Talpatlan", width: "Teljes szélesség",
+      bold: "Félkövér", italic: "Dőlt", underline: "Aláhúzott", strike: "Áthúzott", code: "Kód", link: "Hivatkozás", linkPh: "Illessz be egy linket, vagy keress címsort, fület", linkBad: "Ez nem webcím vagy e-mail-cím", linkGone: "Ez a hely már nincs meg", linkOpen: "Hivatkozás megnyitása", linkCopy: "Hivatkozás másolása", linkEdit: "Hivatkozás szerkesztése", linkRemove: "Hivatkozás eltávolítása",
       clear: "Nincs szín", textColor: "Szövegszín", highlight: "Kiemelés",
       insert: "Beszúrás", text: "Szöveg", h1: "Címsor 1", h2: "Címsor 2", h3: "Címsor 3", bullets: "Felsorolás", numbers: "Számozott lista",
       checklist: "Teendőlista", checklistItem: "Teendő", quote: "Idézet", codeBlock: "Kódblokk", divider: "Elválasztó", table: "Táblázat", date: "Dátum", dropdown: "Legördülő",
-      mention: "Említés", formula: "Képlet", chart: "Grafikon", image: "Kép", slashHint: "Írj / jelet a doksiban a többihez",
+      mention: "Említés", formula: "Képlet", chart: "Grafikon", image: "Kép", video: "Videó", imageOrVideo: "Kép vagy videó", mediaBig: "Legfeljebb 8 MB-os kép vagy videó", lostVideos: "A videó helyén a neve áll a fájlban.",
+      lineSpacing: "Sorköz", single: "Szimpla", double: "Dupla", justify: "Sorkizárt", moreMarks: "További formázás", emoji: "Emoji", slashHint: "Írj / jelet a doksiban a többihez",
       mentionAsk: "Kit? (név)", dropdownAsk: "A legördülő neve (pl. Státusz)", optionsAsk: "Opciók vesszővel elválasztva", editOptions: "Opciók szerkesztése…",
       rowAbove: "Sor beszúrása fölé", rowBelow: "Sor beszúrása alá", colLeft: "Oszlop beszúrása balra", colRight: "Oszlop beszúrása jobbra",
       delRow: "Sor törlése", delCol: "Oszlop törlése", alignL: "Balra igazítás", alignC: "Középre igazítás", alignR: "Jobbra igazítás",
       addRow: "Új sor", addCol: "Új oszlop", source: "Forrás", done: "Kész",
       editData: "Szerkesztés", chartTitle: "Cím", chartType: "Típus", cBar: "Oszlop", cLine: "Vonal", cArea: "Terület", chartUnit: "Mértékegység", chartHighlight: "Kiemelés",
       chartSource: "Forrás sor", addSeries: "Új sorozat", seriesN: "Sorozat",
-      rowMenu: "Sor", colMenu: "Oszlop", sortAsc: "Rendezés A → Z", sortDesc: "Rendezés Z → A", moveUp: "Feljebb", moveDown: "Lejjebb",
-      moveRowCol: "Sor vagy oszlop mozgatása", moveRowUp: "Sor feljebb", moveRowDown: "Sor lejjebb", moveColLeft: "Oszlop balra", moveColRight: "Oszlop jobbra",
-      colWidth: "Oszlopszélesség", wNarrow: "Keskeny", wMedium: "Közepes", wWide: "Széles", wExtra: "Extra széles", wAuto: "Automatikus", askBlock: "Kérdezd a Hermest erről",
+      rowMenu: "Sor", colMenu: "Oszlop", sortAsc: "Oszlop rendezése növekvőbe", sortDesc: "Oszlop rendezése csökkenőbe",
+      move: "Mozgatás", copy: "Másolás", fill: "Kitöltőszín", distribute: "Oszlopok elosztása", delRows: "{n} sor törlése", delCols: "{n} oszlop törlése", moveRowUp: "Sor feljebb", moveRowDown: "Sor lejjebb", moveColLeft: "Oszlop balra", moveColRight: "Oszlop jobbra",
+      colWidth: "Oszlopszélesség", wNarrow: "Keskeny", wMedium: "Közepes", wWide: "Széles", wExtra: "Extra széles", wFit: "Tartalomhoz igazítva", wFitAll: "Egyenlő, a lap szélességén", askBlock: "Kérdezd a Hermest erről",
       askGroup: "Kérdezd a Hermest", people: "Személyek", dates: "Dátumok", today: "Mai dátum", tomorrow: "Holnapi dátum", newMention: "Valaki más…", textStyle: "Szövegstílus", listStyle: "Lista",
-      duplicate: "Duplikálás", delTable: "Táblázat törlése", addBelow: "Új blokk alá", blockMenu: "Húzd a mozgatáshoz, kattints a lehetőségekért", turnInto: "Átalakítás", del: "Törlés",
+      delTable: "Táblázat törlése", blockMenu: "Húzd a mozgatáshoz, kattints a lehetőségekért", del: "Törlés",
       typeHint: "Írj, vagy nyomd meg a / jelet a parancsokhoz",
-      accept: "Elfogadás", reject: "Elutasítás", sReplace: "Módosítás", sInsert: "Hozzáadás", sDelete: "Törlés", replies: "válasz", reply1: "válasz",
-      wLabels: { latex: "Képlet", math: "Képlet", tex: "Képlet", csv: "CSV", chart: "Grafikon", svg: "Rajz" },
-      colors: { gray: "Szürke", red: "Piros", orange: "Narancs", yellow: "Sárga", green: "Zöld", blue: "Kék", purple: "Lila" } }
+      viewing: "Megtekintés", viewingHint: "A javaslatok és a megjegyzések rejtve", rail: "Fülek és vázlat", tabMenu: "Fül menüje",
+      system: "Dizájnrendszer", systemOff: "Ne kövessen dizájnrendszert", none: "Nincs", lookChange: "Módosítás",
+      altText: "Leírás", picWidth: "Szélesség", caption: "Képaláírás", captionAsk: "A kép alatti szöveg", captionNone: "Nincs képaláírás",
+      toggle: "Lenyitható lista", toggleOpen: "Kinyitás vagy becsukás", toggleTitle: "Lenyitható", toggleEmpty: "Üres. Kattints, és írj bele.", fold: "Szakasz összecsukása", unfold: "Szakasz megjelenítése", foldKeys: "Címsor szakaszának összecsukása, lenyitható lista nyitása",
+      monthBefore: "Előző hónap", monthAfter: "Következő hónap", yesterday: "Tegnapi dátum", dropdowns: "Legördülők", controls: "Vezérlők", keepText: "„{x}” maradjon szöveg",
+      addOption: "Új opció", optionAsk: "Új opció", delBlocks: "{n} blokk törlése", blockKeys: "Blokk menüje", pickKeys: "Egész blokkok kijelölése",
+      noSuggest: "Ez nem javasolható. Válts Szerkesztésre a módosításához.", sugStale: "A szöveg azóta megváltozott: a javaslat már nem illik rá", sMoveTop: "Mozgatás a tetejére", sMoveAfter: "Mozgatás ez alá: „{x}”",
+      deleted: "Blokk törölve", tabDeleted: "Fül törölve", undoChanged: "Azóta más módosította: nem vontam vissza",
+      conflictWindow: "Ezt a szöveget közben egy másik ablakban módosították: a te változatod javaslatként megmaradt", tooMuch: "Még nincs mentve. Túl sok a szöveg ahhoz, hogy kilépés után megmaradjon: várd meg a mentést, vagy másold ki",
+      callouts: { note: "Megjegyzés", tip: "Tipp", warning: "Figyelmeztetés", caution: "Vigyázat" },
+      wordN: "szó ezen a fülön", word1: "szó ezen a fülön", charN: "karakter", char1: "karakter",
+      zoom: "Nagyítás", zoomIn: "Nagyobb", zoomOut: "Kisebb", zoom100: "Eredeti méret (100%)", zoomFit: "Szélességhez igazítás",
+      find: "Keresés", findReplace: "Keresés és csere", close: "Bezárás", findHere: "Ez a fül", findEverywhere: "Minden fül", findKept: "Címkében, grafikonban, javaslatban vagy nem szerkeszthető részben van: marad, ahogy volt", findLeft: "{n} nem cserélhető",
+      importFile: "Markdown vagy szöveg importálása…", importAsk: "A doksiban már van tartalom. Lecseréled a fájlra, vagy a kurzorhoz szúrod be?",
+      importReplace: "Csere", importInsert: "Beszúrás", importBig: "Egyszerre ennyi szöveg nem illeszthető be (legfeljebb 1 000 000 karakter)", importEmpty: "A fájl üres",
+      toc: "Tartalomjegyzék", footnote: "Lábjegyzet", footnoteKeys: "Lábjegyzet; meglévőnél ugrás a párjához", sup: "Felső index", sub: "Alsó index", size: "Méret", sizeOwn: "Mint a szöveg", clearMarks: "Formázás törlése", toolbarKeys: "Az eszköztárra", tabKeys: "Következő vagy előző fül",
+      accept: "Elfogadás", reject: "Elutasítás", sReplace: "Módosítás", suggestion: "Javaslat", sInsert: "Hozzáadás", sDelete: "Törlés", replies: "válasz", reply1: "válasz",
+      wLabels: { latex: "Képlet", math: "Képlet", tex: "Képlet", csv: "CSV", chart: "Grafikon", svg: "Rajz", toc: "Tartalom", tocEmpty: "Adj hozzá címsorokat: itt jelennek meg" },
+      colors: { gray: "Szürke", red: "Piros", orange: "Narancs", yellow: "Sárga", green: "Zöld", teal: "Türkiz", blue: "Kék", purple: "Lila", pink: "Rózsaszín" } }
   }, L);
+  var WORDS = Object.assign({}, window.kitCard.words.en, window.kitCard.words[L]);
   kit.degraded(T.noHost); // no host: said once; the page still shows what it has
 
-  var bar = document.getElementById("doc-bar"), page = document.getElementById("doc-page"), toc = document.getElementById("doc-toc");
+  var bar = document.getElementById("doc-bar"), footEl = document.getElementById("doc-foot"), panelEl = document.getElementById("doc-panel"), page = document.getElementById("doc-page"), toc = document.getElementById("doc-toc");
   var view = document.getElementById("doc-view");
   bar.className = "kit-bar doc-bar";
   var live = !!(hm && hm.doc) && !C.thumb;
   if (live) document.documentElement.classList.add("doc-live"); // room for the block handles
 
   // ------------------------------------------------------------------ the doc
-  var tabs, cur = 0, ast = [];
+  var tabs, cur = 0;
   if (C.doc && C.doc.tabs && C.doc.tabs.length) tabs = C.doc.tabs;
   else tabs = [{ id: "local", title: C.title || "Doc", rev: 0, blocks: [{ id: "local-0", md: kit.fileText("doc.md") || "" }] }];
   var selects = (C.doc && C.doc.selects) || {}, settings = (C.doc && C.doc.settings) || {}, suggestions = (C.doc && C.doc.suggestions) || [];
@@ -112,21 +167,25 @@
   function imgSrc(p) {
     if (/^data:image\//.test(p)) return p;
     var m = /^doc:([0-9a-f]{20}\.\w+)$/.exec(p || "");
-    if (m) {
-      if (docFiles[m[1]]) return docFiles[m[1]];
-      if (live && !fetching[m[1]]) {
-        fetching[m[1]] = hm.doc.file(m[1]).then(function (r) {
-          docFiles[m[1]] = r.url;
-          page.querySelectorAll('img[data-src="' + p + '"]').forEach(function (i) { i.src = r.url; });
-        }).catch(function () {});
-      }
-      return "";
+    if (!m) return kit.fileUrl(p) || "";
+    if (!docFiles[m[1]] && live && !fetching[m[1]]) {
+      fetching[m[1]] = hm.doc.file(m[1]).then(function (r) {
+        docFiles[m[1]] = r.url;
+        page.querySelectorAll('[data-src="' + p + '"]').forEach(function (i) { i.src = r.url; });
+      }).catch(function () { delete fetching[m[1]]; });
     }
-    return kit.fileUrl(p) || "";
+    return docFiles[m[1]] || "";
   }
+  /** The picture's address once it is here; "": there is none. */
+  async function imgUrl(p) { return imgSrc(p) || (await fetching[String(p).slice(4)], imgSrc(p)); }
   function fmtDate(v) { return kit.date(v) || v; }
-  var PALETTE = ["gray", "blue", "green", "yellow", "orange", "red", "purple"]; // by option order: not started, under way, done…
+  var chips = window.docChips({ T: T, h: h, kit: kit, lang: L, locale: kit.locale() });
+  var optionsRead = null; // name -> its options, read once for all the chips drawn in one go
   function optionsOf(name) {
+    if (!optionsRead) { optionsRead = {}; queueMicrotask(function () { optionsRead = null; }); }
+    return optionsRead[name] || (optionsRead[name] = readOptions(name));
+  }
+  function readOptions(name) {
     var list = (selects[name] || []).slice();
     tabs.forEach(function (t) { t.blocks.forEach(function (b) {
       var re = /\{\{select:([^{}=\n]+)=([^{}\n]*)\}\}/g, m;
@@ -139,31 +198,44 @@
     var a = ' contenteditable="false" data-md="' + kit.esc(src) + '"';
     if (n.kind === "date") return '<span class="chip chip-date"' + a + ">" + kit.icon("calendar") + kit.esc(fmtDate(n.v)) + "</span>";
     if (n.kind === "mention") return '<span class="chip chip-mention"' + a + ">@" + kit.esc(n.v) + "</span>";
-    var i = optionsOf(n.name).indexOf(n.v), col = n.v ? PALETTE[Math.max(0, i) % PALETTE.length] : "gray";
-    return '<span class="chip chip-select c-' + col + '"' + a + ' data-select="' + kit.esc(n.name) + '">' + kit.esc(n.v || "—") + '<i aria-hidden="true">▾</i></span>';
+    var col = chips.colorOf(optionsOf(n.name), n.v);
+    return '<span class="chip chip-select c-' + col + '"' + a + ' data-select="' + kit.esc(n.name) + '">' + kit.esc(n.v || n.name) + '<i aria-hidden="true">▾</i></span>';
   }
-  function widgetHtml(lang, v) { return WG.html(lang, v, { vendor: live && hm.vendor ? hm.vendor : null, redraw: redrawWidgets, labels: T.wLabels, sourceLabel: T.source, editLabel: live ? T.editData : null }); }
+  function widgetHtml(lang, v) {
+    return WG.html(lang, v, { vendor: live && hm.vendor ? hm.vendor : null, redraw: redrawWidgets, labels: T.wLabels, sourceLabel: T.source, editLabel: live ? T.editData : null,
+      headings: /^toc$/i.test(lang) ? md.headings(md.parse(tabMd(tab()))) : null }); // a table of contents lists this tab's headings
+  }
+  function isToc(s) { return /^(`{3,}|~{3,})\s*toc\s*\n/i.test(String(s || "").trim() + "\n"); }
+  /** A table of contents' link: to the heading in the same place in the page (ids repeat across blocks drawn one by one). */
+  function goToHeading(link) {
+    var i = Array.prototype.indexOf.call(link.closest(".w-toc").querySelectorAll("a"), link);
+    var heading = page.querySelectorAll(".doc-blk[data-block] > h1, .doc-blk[data-block] > h2, .doc-blk[data-block] > h3")[i];
+    if (heading) showHeading(heading);
+  }
   function redrawWidgets() {
     tab().blocks.forEach(function (b) { if (isWidget(b.md)) { var el = blockEl(b.id); if (el) drawBlock(b, el); } });
   }
   var R = { chip: chipHtml, widget: widgetHtml, live: live, date: fmtDate };
   function renderMd(x) { return md.html(md.parse(x), imgSrc, R); }
   function fixDom(el) {
-    el.querySelectorAll("table").forEach(function (t) { // a new, still blank table spans the page
-      t.classList.toggle("t-blank", !Array.prototype.some.call(t.querySelectorAll("td,th"), function (c) { return c.textContent.trim() || c.querySelector("[data-md],img"); }));
+    el.querySelectorAll(".toggle").forEach(function (t) {
+      var chevron = t.querySelector(":scope > .toggle-chev"), words = t.querySelector(":scope > .toggle-title");
+      chevron.innerHTML = kit.icon("caretRight"); chevron.title = T.toggleOpen; chevron.setAttribute("aria-label", T.toggleOpen);
+      words.setAttribute("data-ph", T.toggleTitle); t.setAttribute("data-ph", T.toggleEmpty);
     });
-    el.querySelectorAll("td, th").forEach(function (c) {
+    fillCells(el);
+  }
+  /** A fill around all of a cell's words is the cell's own. */
+  function fillCells(root) {
+    root.querySelectorAll("td, th").forEach(function (c) {
       var only = c.children.length === 1 && c.firstElementChild.tagName === "SPAN" && c.textContent === c.firstElementChild.textContent ? c.firstElementChild : null;
       var m = only && /\bmd-(bg-[a-z]+)\b/.exec(only.className);
       if (m) { c.classList.add("md-" + m[1]); only.classList.remove("md-" + m[1]); if (!only.className.trim()) { while (only.firstChild) c.insertBefore(only.firstChild, only); only.remove(); } }
     });
   }
   function title() {
-    var h1 = ast.find(function (b) { return b.t === "h" && b.level === 1; });
+    var h1 = md.parse(fullText()).find(function (b) { return b.t === "h" && b.level === 1; });
     return (h1 && md.plain(h1.c)) || C.title || "Doc";
-  }
-  function cleanHtml() {
-    return md.html(md.parse(fullText()), imgSrc, { date: fmtDate, widget: function (lang, v) { return WG.html(lang, v, { bare: true }); } });
   }
   function blockEl(id) { return page.querySelector('.doc-blk[data-block="' + id + '"]'); }
   function indexOf(id) { for (var i = 0; i < tab().blocks.length; i++) if (tab().blocks[i].id === id) return i; return -1; }
@@ -172,7 +244,9 @@
   function isCode(s) { return /^(`{3,}|~{3,})/.test(String(s || "").trim()); }
 
   // ------------------------------------------------------------------ suggestions (Suggesting mode)
+  // Viewing mode shows the doc as it is: no suggestion is drawn on it or after it.
   function sugFor(id) {
+    if (mode === "view" || id === drawnAs) return [];
     var list = suggestions.filter(function (s) { return s.block === id && s.kind !== "insert"; });
     var p = pendingSug(id); // the person's proposal still on its way shows as theirs already (a failure keeps it in sight)
     return p ? [p].concat(list.filter(function (s) { return s.by !== "user"; })) : list;
@@ -186,18 +260,29 @@
     }
     return null;
   }
-  function sugAfter(id) { return suggestions.filter(function (s) { return s.kind === "insert" && (s.block || null) === id; }); }
+  function sugAfter(id) { return mode === "view" ? [] : suggestions.filter(function (s) { return s.kind === "insert" && (s.block || null) === id && !(ghost && s.key === ghost.key); }); }
   function words(s) { return String(s).split(/(\s+)/).filter(function (x) { return x !== ""; }); }
-  function simple(s) { var a = md.parse(s); return a.length === 1 && (a[0].t === "p" || a[0].t === "h"); }
-  // Word-level difference of two one-paragraph blocks, as Markdown with the struck and the added words marked.
-  function diffMd(was, now) {
-    var a = words(was), b = words(now), n = a.length, m = b.length;
+  /** The longest common run of two lists of words, as its table: [i][j]: how many of a from i and b from j are the same. */
+  function commonWords(a, b) {
+    var n = a.length, m = b.length, dp = [];
     if (n * m > 160000) return null;
-    var dp = []; for (var i = 0; i <= n; i++) { dp.push(new Array(m + 1).fill(0)); }
+    for (var i = 0; i <= n; i++) dp.push(new Array(m + 1).fill(0));
     for (i = n - 1; i >= 0; i--) for (var j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    return dp;
+  }
+  function simple(s) { var a = md.parse(s); return a.length === 1 && (a[0].t === "p" || a[0].t === "h"); }
+  // Word-level difference of two one-paragraph blocks, as Markdown with the struck and the added words marked
+  // (onlyAdded: the struck words left out, as a past state shows what differs in it from now).
+  function diffMd(was, now, onlyAdded) {
+    var look = lineLook(md.parse(now)[0]), before = lineLook(md.parse(was)[0]);
+    if (before.align !== look.align || before.spacing !== look.spacing || window.docBlocks.readPicture(was) || window.docBlocks.readPicture(now)) return null;
+    if (look.align || look.spacing) return lineMd(diffMd(lineMd(was, PLAIN_LINE), lineMd(now, PLAIN_LINE), onlyAdded) || "", look) || null;
+    var a = words(was), b = words(now), n = a.length, m = b.length, dp = commonWords(a, b), i, j;
+    if (!dp) return null;
     var out = [], del = [], ins = [];
     function flush() {
-      if (del.join("").trim()) out.push("[" + del.join("") + "]{.sug-del}"); else out.push(del.join(""));
+      if (onlyAdded) { if (!del.join("").trim()) out.push(del.join("")); }
+      else if (del.join("").trim()) out.push("[" + del.join("") + "]{.sug-del}"); else out.push(del.join(""));
       if (ins.join("").trim()) out.push("[" + ins.join("") + "]{.sug-ins}"); else out.push(ins.join(""));
       del = []; ins = [];
     }
@@ -214,11 +299,12 @@
 
   // ------------------------------------------------------------------ drawing
   var focused = null; // {id, el, saved, timer}: the block being typed in
+  var drawnAs = null; // the block being drawn as the person has it, its suggestion not marked
   var pendingAsks = {}; // block id -> true while Hermes answers there
   function firstPending() { var b = tab().blocks.find(function (x) { return pendingOf(x.md) !== null; }); return b && b.id; }
   function editable(b) {
-    if (!live || pendingOf(b.md) !== null || pendingAsks[b.id] || sugFor(b.id).length) return false;
-    return !isWidget(b.md) && !/^@hermes\b/i.test((b.md || "").trim());
+    if (!live || mode === "view" || pendingOf(b.md) !== null || pendingAsks[b.id] || sugFor(b.id).length) return false;
+    return !isWidget(b.md);
   }
   function blockHtml(b) {
     var s = (b.md || "").trim(), intent = pendingOf(s);
@@ -226,20 +312,28 @@
       var here = hermesActive && b.id === firstPending();
       return '<p class="doc-pend' + (here ? " is-here" : "") + '" contenteditable="false">' + (here ? '<span class="doc-who">' + kit.esc(T.hermesHere) + "</span>" : "") +
         "<span>" + kit.esc(intent) + "</span>" +
-        (live ? '<button type="button" class="doc-pend-x" data-drop="' + kit.esc(b.id) + '" title="' + kit.esc(T.dropSection) + '" aria-label="' + kit.esc(T.dropSection) + '">×</button>' : "") + "</p>";
+        (live && mode !== "view" ? '<button type="button" class="doc-pend-x" data-drop="' + kit.esc(b.id) + '" title="' + kit.esc(T.dropSection) + '" aria-label="' + kit.esc(T.dropSection) + '">×</button>' : "") + "</p>";
     }
     if (!s) return "<p><br></p>";
-    if (pendingAsks[b.id] || /^@hermes\b/i.test(s)) {
-      return '<p class="doc-ask' + (pendingAsks[b.id] ? " is-pending" : "") + '"><span class="doc-ask-at">@Hermes</span> ' +
-        kit.esc(s.replace(/^@hermes\b\s*/i, "")) + (pendingAsks[b.id] ? ' <span class="doc-ask-st">' + kit.esc(T.asking) + "</span>" : "") + "</p>";
+    if (pendingAsks[b.id]) {
+      return '<p class="doc-ask is-pending"><span class="doc-ask-at">@Hermes</span> ' +
+        kit.esc(s.replace(/^@hermes\b\s*/i, "")) + ' <span class="doc-ask-st">' + kit.esc(T.asking) + "</span></p>";
     }
     var sg = sugFor(b.id)[0];
     if (sg && sg.kind === "replace") {
-      var d = simple(s) && simple(sg.md) ? diffMd(s, sg.md) : null;
-      return d ? renderMd(d) : '<div class="sug-old">' + renderMd(s) + '</div><div class="sug-new">' + renderMd(sg.md) + "</div>";
+      // Enter in it: what is left of the block, and the paragraphs that follow as new ones
+      var cut = sg.md.indexOf("\n\n"), first = cut < 0 ? sg.md : sg.md.slice(0, cut), more = cut < 0 ? "" : '<div class="sug-new">' + renderMd(sg.md.slice(cut)) + "</div>";
+      var d = simple(s) && simple(first) ? diffMd(s, first) : null;
+      return d ? renderMd(d) + more : '<div class="sug-old">' + renderMd(s) + '</div><div class="sug-new">' + renderMd(sg.md) + "</div>";
     }
     if (sg && sg.kind === "delete") return '<div class="sug-old">' + renderMd(s) + "</div>";
-    return renderMd(s);
+    return renderMd(s).replace(/^<p>(@hermes)\b/i, '<p class="doc-ask"><span class="doc-ask-at">$1</span>'); // a request not sent, or not answered
+  }
+  /** What a block is drawn from, where its Markdown says it all (not a dropdown's options, a picture, a list of headings):
+   *  the same, it is not even drawn to be compared. */
+  function drawnFrom(b) {
+    if (isWidget(b.md) || pendingOf(b.md) !== null || /\{\{select:|!\[/.test(b.md)) return null;
+    return b.md + "\u0001" + JSON.stringify(sugFor(b.id)) + editable(b) + !!pendingAsks[b.id] + (tab().blocks.length === 1);
   }
   // What a block's drawing depends on: a block whose key did not change is not drawn again.
   function drawKey(b, html) { return (html == null ? blockHtml(b) : html) + "\u0001" + editable(b) + "\u0001" + (!s(b.md) && tab().blocks.length === 1); }
@@ -251,26 +345,97 @@
     el.classList.toggle("is-pend", pendingOf(b.md) !== null);
     el.classList.toggle("is-widget", isWidget(b.md));
     el.classList.toggle("has-sug", sugFor(b.id).length > 0);
-    var html = blockHtml(b);
+    var html = blockHtml(b), putToggles = html.indexOf('class="toggle') >= 0 && blocks.keepToggles(el.firstChild ? el : blockEl(b.id) || el);
     el.innerHTML = html;
     el._drawn = drawKey(b, html);
+    el._from = drawnFrom(b);
+    el._as = null;
     fixDom(el);
+    if (putToggles) putToggles(el);
     var ed = editable(b);
     if (ed && isCode(b.md)) { el.removeAttribute("contenteditable"); var c = el.querySelector("pre code"); if (c) c.setAttribute("contenteditable", "plaintext-only"); }
     else if (ed) el.setAttribute("contenteditable", "true");
     else el.removeAttribute("contenteditable");
     if (!s(b.md) && tab().blocks.length === 1) el.setAttribute("data-empty", T.empty); else el.removeAttribute("data-empty");
+    if (isCode(b.md) && !isWidget(b.md) && !C.thumb && !sugFor(b.id).length) el.appendChild(codeUi(b, ed));
+    if (CALLOUT.test(s(b.md)) && !C.thumb && !sugFor(b.id).length) el.appendChild(calloutUi(b, ed));
     if (ed && live) markEmpty(el, false);
+    if (tables) tables.drawn(b.id);
     if (el.isConnected) markQuotes(el); // drawn again (a focus left, an edit, Hermes' change): its open threads' words stay marked
     return el;
   }
   function s(x) { return String(x || "").trim(); }
+  // A code block's controls (data-ui: never part of its Markdown): its language, kept as the fence's info string
+  // ("" is plain text), and a copy of its code, also while viewing.
+  var CODE_LANGS = ["", "bash", "css", "html", "javascript", "json", "markdown", "python", "sql", "typescript", "yaml"];
+  function codeUi(b, canEdit) {
+    var ui = h("div", { "class": "doc-code-ui", "data-ui": "", contenteditable: "false" });
+    var lang = codeLangOf(b.md), langName = lang || T.plainText;
+    if (canEdit) {
+      var langBtn = kit.labelled(kit.button(langName, "caretDown", function () {
+        kit.menu(langBtn, CODE_LANGS.map(function (x) { return { label: x || T.plainText, on: x === lang, onClick: function () { setCodeLang(b.id, x); } }; }));
+      }, T.codeLang), langName);
+      langBtn.setAttribute("aria-label", T.codeLang + ": " + langName);
+      ui.appendChild(langBtn);
+    } else if (lang) ui.appendChild(h("span", { "class": "doc-code-lang", text: lang }));
+    var copyBtn = kit.button("", "copy", function () { copyCode(blockEl(b.id) || ui.parentNode); }, T.copyCode);
+    copyBtn.setAttribute("aria-label", T.copyCode);
+    ui.appendChild(copyBtn);
+    return ui;
+  }
+  function copyCode(el) {
+    var code = el.querySelector("pre code");
+    kit.copy(code ? code.textContent : "").then(function () { kit.toast(T.copied, 0, "success"); }, function () { kit.toast(T.copyFailed, 0, "error"); });
+  }
+  // A callout's icon stands in its box (data-ui too) and opens its kinds.
+  var CALLOUT = /^>\s*\[!(?!toggle\])(\w+)\]/i, CALLOUT_ICONS = { note: "info", tip: "success", warning: "error", caution: "error" };
+  function calloutUi(b, canEdit) {
+    var kind = CALLOUT.exec(s(b.md))[1].toLowerCase(), icon = micon(CALLOUT_ICONS[kind] || "info");
+    if (!canEdit) return h("span", { "class": "doc-callout-ui", "data-ui": "", "data-callout": kind, html: icon });
+    var label = T.calloutKind + ": " + (T.callouts[kind] || kind);
+    var kindBtn = h("button", { type: "button", "class": "kit-btn doc-callout-ui", "data-ui": "", "data-callout": kind, contenteditable: "false", title: label, "aria-label": label, html: icon, onclick: function () {
+      kit.menu(kindBtn, Object.keys(CALLOUT_ICONS).map(function (name) {
+        return { icon: CALLOUT_ICONS[name], label: T.callouts[name], on: name === kind, onClick: function () { commit(); rewrite(b.id, textOf(b.id).replace(/\[!\w+\]/, "[!" + name.toUpperCase() + "]")); } };
+      }));
+    } });
+    return kindBtn;
+  }
+  function setCodeLang(id, lang) {
+    commit(); // what was typed in the code goes first
+    var b = blockOf(id), el = blockEl(id);
+    if (!b) return;
+    var next = withCodeLang(b.md, lang);
+    if (next === b.md) return;
+    var here = el && el.contains(document.activeElement);
+    rewrite(id, next);
+    var again = here && el.querySelector(".doc-code-ui .kit-btn");
+    if (again) again.focus(); // the menu's button was drawn again: the focus goes to the new one
+  }
   function sugBlock(sg) {
     var el = h("div", { "class": "doc-blk sug-add", "data-sug": sg.id });
     el.innerHTML = renderMd(sg.md); fixDom(el);
     return el;
   }
+  // An earlier state picked in History, shown read-only in place of the tab: {tab, rev, at, blocks, mode}.
+  var past = null;
+  function showingPast() { return !!past && past.tab === tab().id; }
+  /** The earlier state's blocks, what differs from the doc now marked (words when both are one paragraph, else
+   *  the whole block). Not data-block: nothing that edits, comments on or finds current blocks reaches them. */
+  function drawPast() {
+    var now = {};
+    tab().blocks.forEach(function (b) { now[b.id] = b.md; });
+    var shown = past.blocks.filter(function (b) { return pendingOf(b.md) === null; });
+    var marks = pastMarks(shown, tab().blocks);
+    page.replaceChildren.apply(page, shown.map(function (b, i) {
+      var words = marks[i] === "changed" && simple(b.md) && simple(now[b.id]) ? diffMd(now[b.id], b.md, true) : null;
+      var el = h("div", { "class": "doc-blk" + (marks[i] !== "same" && !words ? " sug-add" : ""), "data-comment-off": "" });
+      el.innerHTML = renderMd(words || b.md);
+      fixDom(el);
+      return el;
+    }));
+  }
   function render() {
+    if (showingPast()) { drawPast(); drawToc(); drawTabs(); return; } // the outline lists the state shown
     var keep = focused && blockEl(focused.id);
     var nodes = [];
     var top = sugAfter(null);
@@ -281,9 +446,9 @@
     });
     page.replaceChildren.apply(page, nodes);
     if (focused && !keep) focused = null;
-    ast = md.parse(fullText());
     applySettings();
     drawToc(); drawTabs(); drawMargin();
+    if (finder) finder.refresh(); // the matches found again in what is drawn now
   }
 
   // >>> pure: what needs no page (tests/test_doc_page.py runs this block under node)
@@ -395,13 +560,56 @@
     while (n < sizes.length && n < maxCount && (n === 0 || chars + sizes[n] <= maxChars)) chars += sizes[n++];
     return n;
   }
+  /** Words and characters of a tab: texts are its blocks' plain words (no Markdown). A word is a run of letters or
+   *  digits ("don't", "e-mail", "3.5" count once); characters count spaces, a run of white space as one. */
+  function countText(texts) {
+    var words = 0, chars = 0;
+    texts.forEach(function (t) {
+      words += (String(t).match(/[\p{L}\p{N}]+(?:['’.,\-][\p{L}\p{N}]+)*/gu) || []).length;
+      chars += Array.from(String(t).replace(/\s+/g, " ").trim()).length;
+    });
+    return { words: words, chars: chars };
+  }
+  var ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  /** The next zoom step up (dir 1) or down (dir -1) from cur, which may lie between two steps (fit to width). */
+  function zoomStep(cur, dir) {
+    var list = dir > 0 ? ZOOMS : ZOOMS.slice().reverse();
+    for (var i = 0; i < list.length; i++) if (dir > 0 ? list[i] > cur + 0.001 : list[i] < cur - 0.001) return list[i];
+    return list[list.length - 1];
+  }
+  /** A picked file's text as the doc's Markdown: a .md file as it is; any other as plain words, Markdown's marks
+   *  escaped so "# 3", "- x" or "*" stay text, and each line break kept. */
+  function importMd(name, text) {
+    text = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    if (/\.(md|markdown)$/i.test(name)) return text.trim();
+    return text.split(/\n\s*\n/).map(function (para) {
+      return para.split("\n").map(function (line) {
+        return line.replace(/[\\`*_{}\[\]#|~=!>]/g, "\\$&").replace(/^(\s*)([-+])/, "$1\\$2").replace(/^(\s*\d+)([.)])/, "$1\\$2");
+      }).join("\\\n").trim();
+    }).filter(Boolean).join("\n\n");
+  }
+  /** Each block of an earlier state against the doc now: "same", "changed" (its words differ) or "gone"
+   *  (no longer in the doc). */
+  function pastMarks(pastBlocks, nowBlocks) {
+    var now = {};
+    nowBlocks.forEach(function (b) { now[b.id] = b.md; });
+    return pastBlocks.map(function (b) {
+      if (!Object.prototype.hasOwnProperty.call(now, b.id)) return "gone";
+      return now[b.id] === b.md ? "same" : "changed";
+    });
+  }
+  /** A code block's language: its fence's info string ("" is plain text); withCodeLang puts another one there. */
+  function codeLangOf(text) { return (/^(`{3,}|~{3,})[ \t]*([^\s`]*)/.exec(String(text || "").trim()) || [])[2] || ""; }
+  function withCodeLang(text, lang) { return String(text || "").trim().replace(/^(`{3,}|~{3,})[^\n]*/, function (all, fence) { return fence + lang; }); }
   var PURE = { placeBlocks: placeBlocks, onRead: onRead, mergeBlocks: mergeBlocks, saveOutcome: saveOutcome, staleRead: staleRead,
-    replayOps: replayOps, repairOps: repairOps, batchFit: batchFit };
+    replayOps: replayOps, repairOps: repairOps, batchFit: batchFit, countText: countText, zoomStep: zoomStep, importMd: importMd,
+    pastMarks: pastMarks, codeLangOf: codeLangOf, withCodeLang: withCodeLang };
   // <<< pure
 
   // A read of the doc changes only the blocks that changed (see placeBlocks), and what is on screen stays put:
   // the block being typed in, or else the first one on screen, keeps its place in the window.
   function patch(redrawMine) {
+    if (showingPast()) return; // the earlier state stays in sight; leaving it draws the doc as it is then
     var keep = focused && blockEl(focused.id), have = {}, nodes = [];
     page.querySelectorAll(".doc-blk[data-block]").forEach(function (el) { have[el.getAttribute("data-block")] = el; });
     var anchor = keep && onScreen(keep) ? keep : firstOnScreen(), top = anchor ? anchor.getBoundingClientRect().top : 0;
@@ -409,13 +617,15 @@
     tab().blocks.forEach(function (b) {
       var el = have[b.id];
       if (el && el === keep) { if (redrawMine) redrawKept(b, el); nodes.push(el); }
+      else if (el && el._drawn && el._from && el._from === drawnFrom(b)) nodes.push(el);
       else nodes.push(el && el._drawn === drawKey(b) ? el : drawBlock(b, el));
       sugAfter(b.id).forEach(function (sg) { nodes.push(sugBlock(sg)); });
+      if (ghost && ghost.parentNode === page && (realIds[ghost.under] || ghost.under) === b.id) nodes.push(ghost);
     });
     placeBlocks(page, nodes, keep);
-    ast = md.parse(fullText());
     applySettings();
     drawToc(); drawTabs(); drawMargin();
+    if (finder) finder.refresh();
     if (anchor && anchor.isConnected) { var dy = anchor.getBoundingClientRect().top - top; if (Math.abs(dy) >= 1) window.scrollBy(0, dy); }
   }
   function onScreen(el) { var r = el.getBoundingClientRect(); return r.bottom > bar.getBoundingClientRect().bottom && r.top < innerHeight; }
@@ -424,17 +634,67 @@
     for (var i = 0; i < all.length; i++) if (onScreen(all[i])) return all[i];
     return null;
   }
+  // The places the caret can stand at in a block, over its text as one string: a line's start and a piece that is no text (a
+  // chip, a picture, an empty line's break) are a mark each, so an empty cell and the place behind a chip are told apart too.
+  var LINE = "p, h1, h2, h3, h4, h5, h6, li, td, th, pre, div, blockquote, figcaption", PIECE = "[data-md], img, input, br, button";
+  function placesIn(el) {
+    var text = "", texts = [], gaps = []; // gaps: {node, at, from}, every place between two nodes
+    (function walk(node) {
+      node.childNodes.forEach(function (n, i) {
+        gaps.push({ node: node, at: i, from: text.length });
+        if (n.nodeType === 3) { texts.push({ node: n, from: text.length, to: text.length + n.nodeValue.length }); text += n.nodeValue; return; }
+        if (n.nodeType !== 1 || n.hasAttribute("data-ui")) return;
+        if (n.matches(PIECE)) { text += "\ufffc"; return; }
+        if (n.matches(LINE)) text += "\n";
+        walk(n);
+      });
+      gaps.push({ node: node, at: node.childNodes.length, from: text.length });
+    })(el);
+    return {
+      text: text,
+      of: function (node, at) {
+        var t = texts.find(function (x) { return x.node === node; }), gap = gaps.find(function (x) { return x.node === node && x.at === at; });
+        return t ? t.from + at : gap ? gap.from : -1;
+      },
+      at: function (from) {
+        var t = texts.find(function (x) { return x.from <= from && from <= x.to; }), gap = gaps.find(function (x) { return x.from === from; }) || gaps[gaps.length - 1];
+        return t ? [t.node, from - t.from] : [gap.node, gap.at];
+      }
+    };
+  }
+  /** Where the place `at` in the text `was` is once it reads `now`: with the words around it, however many changed before or after. */
+  function movedPlace(was, now, at) {
+    var head = 0, tail = 0, most = Math.min(was.length, now.length);
+    while (head < most && was[head] === now[head]) head++;
+    if (at <= head) return at;
+    while (tail < most - head && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+    if (at >= was.length - tail) return at + now.length - was.length;
+    var a = words(was.slice(head, was.length - tail)), b = words(now.slice(head, now.length - tail)), same = commonWords(a, b);
+    var i = 0, j = 0, from = head, to = head; // from, to: how far in was, in now
+    if (!same) return Math.min(at, now.length);
+    while (i < a.length) {
+      if (j < b.length && a[i] === b[j]) {
+        if (at <= from + a[i].length) return to + at - from;
+        from += a[i++].length; to += b[j++].length;
+      } else if (j < b.length && same[i][j + 1] >= same[i + 1][j]) to += b[j++].length;
+      else { from += a[i++].length; if (at <= from) return to; }
+    }
+    return to;
+  }
   // Hermes changed the block the caret is in while nothing typed there waits to be saved: its new text, the
-  // caret where it was (by its place in the text), the focus kept.
+  // caret and what is picked still at the same words, the focus kept.
   function redrawKept(b, el) {
-    var had = el.contains(document.activeElement), off = had ? caretOffset(el) : -1;
+    var had = el.contains(document.activeElement), sel = window.getSelection(), was = had && placesIn(el);
+    var ends = had && sel.rangeCount ? [was.of(sel.anchorNode, sel.anchorOffset), was.of(sel.focusNode, sel.focusOffset)] : [-1];
     drawBlock(b, el);
-    focused.saved = b.md; focused.base = tab().rev;
+    focused.saved = focused.was = b.md; focused.base = tab().rev;
     if (!had) return;
     var tg = el.getAttribute("contenteditable") === "true" ? el : el.querySelector("[contenteditable=plaintext-only]");
     if (!tg) { focused = null; return; }
     if (document.activeElement !== tg) tg.focus({ preventScroll: true });
-    if (off >= 0) caretAtOffset(tg, off);
+    if (Math.min.apply(null, ends) < 0) return;
+    var now = placesIn(el), put = ends.map(function (at) { return now.at(movedPlace(was.text, now.text, at)); });
+    sel.setBaseAndExtent(put[0][0], put[0][1], put[1][0], put[1][1]);
   }
   function caretOffset(el) {
     var s0 = window.getSelection();
@@ -443,24 +703,51 @@
     return r.toString().length;
   }
   function drawToc() {
-    toc.replaceChildren.apply(toc, Array.prototype.map.call(page.querySelectorAll(".doc-blk > h1, .doc-blk > h2, .doc-blk > h3"), function (el) {
-      return h("a", { href: "#", "class": "l" + el.tagName[1], text: el.textContent,
-        onclick: function (e) { e.preventDefault(); el.scrollIntoView({ behavior: "smooth", block: "start" }); } });
-    }));
+    // a ```toc block follows the headings: drawn again when they changed
+    tab().blocks.forEach(function (b) { var el = isToc(b.md) && blockEl(b.id); if (el && el._drawn !== drawKey(b)) drawBlock(b, el); });
+    blocks.applyFolds();
+    drawRail();
+  }
+  function headingEls() { return Array.prototype.slice.call(page.querySelectorAll(".doc-blk > h1, .doc-blk > h2, .doc-blk > h3")); }
+  function showHeading(el) { blocks.reveal(el); el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  var railDrawn = "", outlineOn = false;
+  /** The left rail: the tabs, the one shown with its headings. Drawn again only when it says something new. */
+  function drawRail() {
+    var headings = headingEls(), says = JSON.stringify([tabs.map(function (t) { return [t.id, t.title]; }), cur, live && mode !== "view", headings.map(function (el) { return el.tagName + el.textContent; }), outlineOn, tabs.map(function (t, i) { return commentsIn(i); })]);
+    if (says === railDrawn) return;
+    railDrawn = says;
+    var rows = [];
+    tabs.forEach(function (t, i) {
+      var name = t.title || T.untitled;
+      var more = i === cur && live && mode !== "view" ? kit.button("", "more", function () { kit.menu(more, tabItems()); }, T.tabMenu) : null;
+      var fold = i === cur && headings.length ? kit.button("", outlineOn ? "caretDown" : "caretRight", function () { outlineOn = !outlineOn; drawRail(); }, T.outline) : null, count = commentsIn(i);
+      if (fold) fold.setAttribute("aria-expanded", String(outlineOn));
+      rows.push(h("div", { "class": "doc-railtab" + (i === cur ? " is-on" : "") }, [fold,
+        h("button", { type: "button", "class": "doc-railname", "aria-current": i === cur ? "true" : null, title: name, text: name, onclick: function () { goTab(i); } }), count ? h("span", { "class": "doc-railcount", title: T.comments, text: String(count) }) : null, more]));
+      if (i === cur && outlineOn) headings.forEach(function (el, k) {
+        rows.push(h("a", { href: "#", "class": "l" + el.tagName[1], title: el.textContent, text: el.textContent, onclick: function (e) { e.preventDefault(); showHeading(headingEls()[k]); } }));
+      });
+    });
+    if (live && mode !== "view") rows.push(kit.labelled(kit.button(T.newTab, "plus", newTab, T.newTab), T.newTab));
+    kit.keepFocus(toc, function () { toc.replaceChildren.apply(toc, rows); });
+    dashes.replaceChildren.apply(dashes, headings.slice(0, 24).map(function (el) { return h("i", { "class": "l" + el.tagName[1] }); }));
+    dashes.hidden = railFits() || !dashesOn || !headings.length;
+    drawTabs();
   }
   function applySettings() {
     page.classList.toggle("head-serif", settings.head === "serif"); // the theme's font unless the doc chose serif
     page.classList.toggle("body-serif", settings.body === "serif");
     document.documentElement.classList.toggle("doc-wide", !!settings.wide);
-    if (typeof widthBtn !== "undefined" && widthBtn) widthBtn.setAttribute("aria-pressed", String(!!settings.wide)); // the button shows the state it set
+    look.wear(settings.system);
   }
+  var look = window.docLook({ page: page, view: view, changed: drawMargin });
 
   // ------------------------------------------------------------------ saving (each change goes to the server)
-  var status = h("span", { "class": "doc-status", "aria-live": "polite" }), statusTimer = null;
-  function setStatus(x) {
-    status.textContent = x;
-    clearTimeout(statusTimer);
-    if (x === T.saved) statusTimer = setTimeout(function () { status.textContent = ""; }, 1500);
+  var status = h("span", { "class": "doc-status", "aria-live": "polite" });
+  /** What keeps words from being saved; "" once they are. While saving works nothing is said. */
+  function setStatus(problem) {
+    if (status.textContent !== problem) status.textContent = problem;
+    if (live && hm.editing) setTimeout(tellEditing, 0);
   }
   var edits = 0;
   // The outbox: every change the page makes goes out as one logical edit, {cid, via ("edit" or "suggest"),
@@ -479,9 +766,10 @@
     for (var k = i - 1; k >= 0 && out.length < 8; k--) out.push(tab().blocks[k].id);
     return out;
   }
-  function enqueue(via, ops, base, more) {
+  function enqueue(via, ops, base, more) { // more.t: another tab than the one in view
     if (!live) { setStatus(T.offline); return Promise.reject(new Error(T.offline)); }
-    var t = tab();
+    if (trying) { trying.push({ via: via, ops: ops, base: base }); return new Promise(function () {}); }
+    var t = more && more.t || tab();
     ops = ops.map(function (o) {
       var x = {}; for (var k in o) x[k] = o[k];
       if (x.op === "insert" && !x.tmp) x.tmp = "tmp-" + Math.random().toString(36).slice(2, 10);
@@ -502,47 +790,21 @@
     for (var k2 in more || {}) if (k2 !== "at" && k2 !== "n" && k2 !== "tag") e[k2] = more[k2];
     e.promise = new Promise(function (res) { e.done = res; });
     if (more && more.at != null) outbox.splice(more.at, 0, e); else outbox.push(e); // at: the place of the edit it stands for
-    setStatus(T.saving);
+    if (hm.editing) setTimeout(tellEditing, 0);
     pump();
     return e.promise;
   }
   /** base: the rev a block's words were typed against (its own, older than the tab's when Hermes changed
    *  that block meanwhile), so the server sees the conflict instead of the person's save overwriting it. */
-  function edit(ops, base) { ops = withUnsent(ops); return ops.length ? enqueue("edit", ops, base) : Promise.resolve({ ok: true }); }
+  function edit(ops, base) {
+    if (!trying) noteStep(ops);
+    return enqueue("edit", ops, base);
+  }
   function propose(ops) {
-    ops.forEach(function (o) { [o.block, o.after].forEach(function (id) { var c = claim(id); if (c) enqueue("edit", [c]); }); });
-    return enqueue("suggest", ops).then(function (r) { return pull(true).then(function () { return r; }); });
-  }
-  // An empty block "+" made (addBelow) stays here, unsent, until something is written in it or names it: its
-  // insert goes then, with its words (a replace of it), or first (another edit naming it); a delete of it sends
-  // nothing (V6j: "+" then Esc saved an insert and a delete, and the doc's time moved with nothing changed). A type
-  // chosen for it with nothing in it yet (a heading's "## ", a bullet's "- ") is no words: it stays unsent, and is
-  // taken back when left empty (commit; V6j: an empty heading saved, drawn 0 px high), as an empty code block is
-  // (V6l: "+" Code block, nothing written, saved).
-  var unsent = {}; // tmp id -> { after, aprevs, md }
-  function bare(m) {
-    m = String(m || "");
-    if (/^\s*(`{3,}|~{3,})[\w+#.-]*\n\s*\1\s*$/.test(m)) return true; // a code block with nothing in it
-    return !m.replace(/^[ \t]*(#{1,6}|[-*+]([ \t]+\[[ xX]\])?|\d+[.)]|>)(?=\s|$)/gm, "").trim();
-  }
-  function bareEl(el) { return bare(mdOf(el)) && !el.querySelector("img,[data-md],table,hr"); } // a block shown with nothing in it
-  function claim(id, md) { // the insert of an unsent block, now going out
-    var v = id && unsent[id];
-    if (!v) return null;
-    delete unsent[id];
-    return { op: "insert", after: v.after, md: md != null ? md : (blockOf(id) || {}).md || "", tmp: id };
-  }
-  function withUnsent(ops) {
-    var out = [];
-    ops.forEach(function (o) {
-      if (o.op === "delete" && unsent[o.block]) { delete unsent[o.block]; return; }
-      if (o.op === "replace" && unsent[o.block] && bare(o.md)) { unsent[o.block].md = o.md; return; }
-      var c = o.op === "replace" && claim(o.block, o.md);
-      if (c) { out.push(c); return; }
-      [o.block, o.after].forEach(function (id) { var c2 = claim(id); if (c2) out.push(c2); });
-      out.push(o);
-    });
-    return out;
+    var sent = enqueue("suggest", ops);
+    if (trying) return sent;
+    noteProposal(ops, sent);
+    return sent.then(function (r) { return pull(true).then(function () { return r; }); });
   }
   function wire(e) { // the ops as the server takes them: ids it gave meanwhile, an anchor still unsettled moved back, the cid
     return e.ops.map(function (o, i) {
@@ -554,8 +816,9 @@
       return x;
     });
   }
+  function baseNow(e) { return e.sent ? e.sentBase : e.base != null && e.base < e.t.rev ? e.base : e.t.rev; }
   function baseOf(e) { // fixed when it first goes out: the same base however often it is sent
-    if (!e.sent) { e.sent = true; e.sentBase = e.base != null && e.base < e.t.rev ? e.base : e.t.rev; }
+    if (!e.sent) { e.sentBase = baseNow(e); e.sent = true; }
     return e.sentBase;
   }
   function send(e) {
@@ -585,7 +848,7 @@
     retryMs = 0;
     if (how === "conflict") e.done(conflicted(e.t, e, r, i));
     else { took(e, r); e.done(r); }
-    if (!outbox.length) setStatus(T.saved);
+    if (!outbox.length) setStatus("");
     sendView();
     pump();
   }
@@ -602,15 +865,38 @@
     if (r.rev === t.rev + 1) t.rev = r.rev; else if (!r.repeat) pull(true); // someone else edited in between
     if (e.via !== "edit") return;
     edits++;
-    if (e.ops.some(function (o) { return o.op === "insert" && md.parse(o.md || "").length > 1 || o.op === "replace" && md.parse(o.md || "").length > 1 && !/^(`{3,}|~{3,})/.test((o.md || "").trim()); })) pull(true); // it split into blocks
+    if (splits(e)) pull(true).then(function () { // it split into blocks: a step that holds it whole means these
+      e.ops.forEach(function (o, i) {
+        if ((per[i] || []).length > 1) pieces[per[i][0]] = { whole: o.md, blocks: (t.known || []).filter(function (b) { return per[i].indexOf(b.id) >= 0; }) };
+      });
+    });
+  }
+  function splits(e) {
+    return e.via === "edit" && e.ops.some(function (o) { return (o.op === "insert" || o.op === "replace") && md.parse(o.md || "").length > 1 && !/^(`{3,}|~{3,})/.test((o.md || "").trim()); });
   }
   function failed() {
     if (leaving) return; // the page is going: what it had went out in its flush
     setStatus(T.retrying);
-    if (!retryMs) kit.toast(T.retrying); // once, however often it fails
+    sayRetrying();
     retryMs = Math.min(30000, (retryMs || 1500) * 2);
     clearTimeout(retryTimer);
     retryTimer = setTimeout(function () { retryTimer = null; pump(); }, retryMs);
+  }
+  /** The edits' own words, in the doc's order, to copy. */
+  function wordsOf(entries) {
+    return entries.map(function (e) {
+      var words = e.ops.map(function (o) { return o.md || ""; }).filter(Boolean);
+      return (e.ops[0]._last ? words.reverse() : words).join("\n\n");
+    }).filter(Boolean).join("\n\n");
+  }
+  var MAX_HELD_CHARS = 490000; // what the host holds for a page that is left (bridge.js UNSENT_MAX), less the calls' own names
+  var saidTooMuch = false;
+  function sayRetrying() { // each once, however often it fails
+    if (!retryMs) saidTooMuch = false;
+    if (JSON.stringify(outbox.map(function (e) { return e.ops; })).length < MAX_HELD_CHARS) { if (!retryMs) kit.toast(T.retrying); return; }
+    if (saidTooMuch) return;
+    saidTooMuch = true;
+    kit.toast(T.tooMuch, 0, "error", { label: T.copyWords, run: function () { kit.copy(wordsOf(outbox)); } });
   }
   // Refused (Hermes removed a block it names): read the doc, make the edit fit it (repairOps), send that,
   // still first in line; dropped when nothing in it could be the reason, and said.
@@ -627,7 +913,8 @@
         fix.ops.forEach(function (o) { if (o.tmp && focused && focused.id === o.tmp) focused.sug = false; }); // its words: a block of its own now
       } else {
         outbox.shift(); e.done(r);
-        kit.toast(String(r.message || r.refused), 0, "error");
+        var words = wordsOf([e]);
+        kit.toast(String(r.message || r.refused), 0, "error", words ? { label: T.copyWords, run: function () { kit.copy(words); } } : null);
       }
       pump();
     });
@@ -646,7 +933,7 @@
         var f = focused && focused.id === bid ? focused : null, el = blockEl(bid);
         var text = f && el ? mdOf(el) : o.md; // what was typed since the save left, too
         if (f) { f.sug = true; f.saved = text; }
-        enqueue("suggest", [{ op: "replace", block: bid, md: text }], null, { asBlock: true, say: T.conflict }); // said once it is there
+        enqueue("suggest", [{ op: "replace", block: bid, md: text }], null, { asBlock: true, say: r.by === "user" ? T.conflictWindow : T.conflict }); // said once it is there
       } else if (!(o.op === "delete" && hit.indexOf(bid) >= 0)) rest.push(o); // a delete of what Hermes changed: it stays
     });
     // in its place and with its n: never after (nor taken for newer than) an edit made after it
@@ -663,7 +950,7 @@
     if (focused && blockEl(focused.id)) save(false);
     clearTimeout(retryTimer); retryTimer = null;
     if (going) leaving = true;
-    if (!outbox.length || batching) return;
+    if (outbox.every(function (e) { return e.batched; })) return; // nothing, or all of it is on its way in a batch
     var all = outbox.map(function (e) { return { cid: e.cid, via: e.via, ops: wireBatch(e), base: baseOf(e), tab: e.t.id }; });
     // The oldest stretch that fits one call (docs.MAX_BATCH, MAX_BATCH_CHARS): nothing sent side by side. A
     // page that stays sends the rest one by one after the answer (pump); one that goes loses only what did not
@@ -691,7 +978,7 @@
       else { took(e, a); e.done(a); }
     });
     retryMs = 0;
-    if (!outbox.length) setStatus(T.saved);
+    if (!outbox.length) setStatus("");
     sendView();
     var head = outbox[0];
     if (head && head.refusal && !sending && !mending) { var a0 = head.refusal; head.refusal = null; return mend(head, a0); }
@@ -706,28 +993,115 @@
     });
   }
   function unsaved() { return outbox.length > 0 || !!(focused && (focused.timer || composing)); }
-  window.addEventListener("pagehide", function () { flush(true); });
+  // Text longer than one block takes (docs.MAX_OP_CHARS) is stored as several, in one edit. Each new one goes right after
+  // the same block, so the last goes first.
+  var MAX_OP_CHARS = 200000, PIECE_CHARS = 50000, MAX_TEXT_CHARS = 1000000;
+  function inserts(after, pieces) { return pieces.slice().reverse().map(function (piece) { return { op: "insert", after: after, md: piece, tmp: "tmp-" + Math.random().toString(36).slice(2, 10), _last: pieces.length > 1 }; }); }
+  function piecesOf(text) { return text.length > MAX_OP_CHARS ? md.cut(text, PIECE_CHARS) : [text]; }
+  function replaceOps(id, text) { var pieces = piecesOf(text); return inserts(id, pieces.slice(1)).concat({ op: "replace", block: id, md: pieces[0] }); }
+  // What is searched for, kept over a reload.
+  var drafts = {}, draftsChanged = false;
+  document.addEventListener("input", function (e) {
+    if (!finder || !finder.el.contains(e.target)) return;
+    drafts.find = finder.typed(); draftsChanged = true;
+  });
+  if (live && hm.storage) hm.storage.get("drafts").then(function (kept) { drafts = Object.assign({}, kept, drafts); }).catch(function () {});
+  /** The page may go any moment: every field still open is taken as if the person had pressed elsewhere. */
+  var openEditors = []; // of the sources and data being edited: each ends its own
+  function settleFields() {
+    if (!live) return;
+    links.leave();
+    while (dlg) dlg.leave(); // an answer may ask the next question
+    openEditors.splice(0).forEach(function (leave) { leave(); });
+    if (ghost) leaveGhost();
+    if (!draftsChanged || !hm.storage) return;
+    draftsChanged = false;
+    hm.storage.set("drafts", drafts).catch(function () {});
+  }
+  // Set while it is only asked what leaving the open fields would write: the edits, not sent; nothing is drawn, no step made.
+  var trying = null;
+  function triedEdits() {
+    trying = [];
+    try {
+      links.tryTyped();
+      if (dlg) dlg.tryTyped();
+      openEditors.forEach(function (leave) { if (leave.tryTyped) leave.tryTyped(); });
+      if (ghost && ghost.key && !composing && E.toMd(ghost) !== ghost.saved) propose([{ op: "insert", after: realIds[ghost.under] || ghost.under, md: E.toMd(ghost), key: ghost.key }]);
+      return trying;
+    } finally { trying = null; }
+  }
+  /** Tried: a block with `change` made at `range` of it. */
+  function tryWords(el, range, change) {
+    var copy = E.copyWith(el, range, change);
+    if (copy) writeBlock(el.getAttribute("data-block"), E.toMd(copy));
+  }
+  window.addEventListener("pagehide", function () { settleFields(); flush(true); });
   window.addEventListener("pageshow", function (ev) { if (ev.persisted && leaving) { leaving = false; pump(); } }); // back from the page cache
   document.addEventListener("visibilitychange", function () { if (document.hidden) flush(false); });
-  window.addEventListener("beforeunload", function (ev) { if (!live || !unsaved()) return; flush(false); ev.preventDefault(); ev.returnValue = ""; });
+  // By pagehide a reloading window no longer passes the page's messages on: beforeunload comes before that. It never asks
+  // to stay: in Hermes Desktop that could keep the whole window from closing without a word.
+  window.addEventListener("beforeunload", function () { settleFields(); flush(false); });
+  if (live && hm.unsent) hm.unsent(function () {
+    var entries = outbox.map(function (e) { return { cid: e.cid, via: e.via, ops: wireBatch(e), base: baseNow(e), tab: e.t.id }; }), n = cidN;
+    var tried = triedEdits(), writes = function (id) { return tried.some(function (e) { return e.ops.some(function (o) { return o.block === id; }); }); };
+    tried.forEach(function (e) { entries.push({ cid: PAGE + "." + (++n), via: e.via, ops: wireBatch(e), base: Math.min(e.base != null ? e.base : tab().rev, tab().rev), tab: tab().id }); });
+    var el = focused && !composing && blockEl(focused.id), now = el ? mdOf(el) : null, b = el && blockOf(focused.id);
+    if (b && !writes(focused.id) && now !== focused.saved && !(b.md === focused.saved && now === drawnMd(b))) {
+      entries.push({ cid: PAGE + "." + (n + 1), via: focused.sug || mode === "suggest" ? "suggest" : "edit", ops: replaceOps(realIds[focused.id] || focused.id, now),
+        base: Math.min(focused.base != null ? focused.base : tab().rev, tab().rev), tab: tab().id });
+    }
+    return entries.length ? [{ op: "doc.edit", args: { tab: tab().id, ops: [{ op: "batch", entries: entries }], base_rev: null } }] : null;
+  });
   /** One block's new Markdown: an edit, or in Suggesting mode a proposal. */
   function writeBlock(id, mdText, opts) {
     var b = blockOf(id);
     if (!b) return Promise.resolve();
+    if (trying) return enqueue(mode === "suggest" ? "suggest" : "edit", replaceOps(id, mdText), focused && focused.id === id ? focused.base : null);
+    if (mdText.length > MAX_OP_CHARS) return writeLong(b, mdText, opts || {});
     if (mode === "suggest" && !(opts && opts.direct)) {
       var was = b.md;
-      if (mdText === was) return Promise.resolve();
-      b.md = was; // the doc keeps its words until the person accepts
-      return propose([{ op: "replace", block: id, md: mdText }]);
+      if (mdText === was && !sugFor(id).length) return Promise.resolve();
+      return propose([{ op: "replace", block: id, md: mdText, was: focused && focused.id === id ? focused.was : was }]);
     }
     b.md = mdText;
     if (opts && opts.sug) return enqueue("suggest", [{ op: "replace", block: id, md: mdText }], null, { asBlock: true })
       .then(function (r) { return r && r.ok !== false ? { ok: true, sug: true, rev: r.rev } : r; });
     return edit([{ op: "replace", block: id, md: mdText }], opts && opts.base != null ? opts.base : tab().rev);
   }
+  /** The caret, if it was in the block, goes to the end of its text. shortcut: also from its middle, until someone writes on there */
+  function writeLong(b, mdText, opts) {
+    var el = blockEl(b.id), ops = replaceOps(b.id, mdText), typing = !!el && el.contains(document.activeElement);
+    if (focused && focused.id === b.id) { clearTimeout(focused.timer); focused = null; }
+    if (opts.sug) return enqueue("suggest", ops).then(function (r) { return pull(true).then(function () { return r; }); });
+    if (mode === "suggest" && !opts.direct) return propose(ops);
+    b.md = ops[ops.length - 1].md;
+    if (el) drawBlock(b, el);
+    ops.forEach(function (o) { if (o.op === "insert") o.tmp = showNew(b.id, o.md); });
+    if (typing) focusBlock(ops[0].tmp, true);
+    return edit(ops, opts.base != null ? opts.base : tab().rev);
+  }
+  /** A block's Markdown as the person has it now: what they typed in it, or suggested for it. */
+  function textOf(id) {
+    var el = blockEl(id), mine = mode === "suggest" && sugFor(id).find(function (sg) { return sg.by === "user" && sg.kind === "replace"; });
+    if (focused && focused.id === id && el && !el.hasAttribute("data-source")) return mdOf(el);
+    return mine ? mine.md : (blockOf(id) || { md: "" }).md;
+  }
+  /** Another text for a block, made by a menu, a field or a grid, not typed in it: written and drawn at once. */
+  function rewrite(id, next) {
+    var b = blockOf(id), el = blockEl(id);
+    if (!b) return;
+    if (trying) { if (next !== textOf(id)) writeBlock(id, next); return; }
+    if (next !== textOf(id)) {
+      keepTyped();
+      if (focused && focused.id === id) { clearTimeout(focused.timer); focused = null; }
+      writeBlock(id, next);
+    }
+    if (el) { drawBlock(b, el); drawToc(); }
+  }
   // A new block shows and takes the caret at once; its id comes back from the server a moment later.
   var realIds = {}, tmpWait = {};
   function settleId(tmp, real) {
+    if (tmp === real) return; // an undone delete got its own id back
     realIds[tmp] = real;
     var b = blockOf(tmp), el = blockEl(tmp);
     if (b && !blockOf(real)) b.id = real; else if (b) tab().blocks.splice(indexOf(tmp), 1); // a read showed it already
@@ -746,20 +1120,23 @@
     return tmp.id;
   }
   function insertBlock(afterId, mdText, focusIt) {
-    if (mode === "suggest") return propose([{ op: "insert", after: afterId, md: mdText }]);
-    if (realIds[afterId]) afterId = realIds[afterId];
-    var tmp = showNew(afterId, mdText, focusIt); // several paragraphs too: the server splits them, a read then shows each
-    var waiting = new Promise(function (res) { tmpWait[tmp] = res; });
-    edit([{ op: "insert", after: afterId, md: mdText, tmp: tmp }]);
+    if (mode === "suggest" && !mdText && focusIt) { ghostLine(afterId); return Promise.resolve(); }
+    if (mode !== "suggest" && realIds[afterId]) afterId = realIds[afterId];
+    var ops = inserts(afterId, piecesOf(mdText));
+    if (trying) return enqueue(mode === "suggest" ? "suggest" : "edit", ops);
+    if (mode === "suggest") return propose(ops);
+    ops.forEach(function (o) { o.tmp = showNew(afterId, o.md, focusIt); }); // several paragraphs too: the server splits them, a read then shows each
+    var waiting = new Promise(function (res) { tmpWait[ops[0].tmp] = res; });
+    edit(ops);
     return waiting;
   }
   /** One block becomes two, as ONE edit (the server takes both or neither): block `id` gets `mdText`, and a
    *  new block with `newMd` goes after `after` (id itself, or the block before it). Enter in a paragraph,
-   *  leaving a list, lifting a list's first item, "---". base: the rev id's words were typed against. */
+   *  leaving a list, lifting a list's first item, "---". base: the rev id's words were typed against. In Suggesting
+   *  mode a block is never split: the new line stands in it (newLine), all of it one suggestion. */
   function splitBlock(id, mdText, after, newMd, focusIt, base) {
     var b = blockOf(id), el = blockEl(id);
     if (!b) return Promise.resolve();
-    if (mode === "suggest") return propose([{ op: "replace", block: id, md: mdText }, { op: "insert", after: after, md: newMd }]);
     if (realIds[after]) after = realIds[after];
     b.md = mdText;
     if (el) drawBlock(b, el);
@@ -780,6 +1157,150 @@
     return p;
   }
 
+  // ------------------------------------------------------------------ undo and redo
+  // The page's own steps, newest last: a typing run (it ends at a pause), a block, table or chip action, a setting, a tab.
+  // A block step holds its tab's blocks before and after (steps.js); any other says how it is taken back and made again
+  // ({check, back, again}). Only the person's own edits are steps: what Hermes or another window changed since is left
+  // alone, and a step that would write over it is refused and said. The browser's own undo is not used: it knows nothing
+  // of blocks, and a redraw empties it.
+  var STEPS_KEPT = 200, undoSteps = [], redoSteps = [], replaying = false, typingIn = null;
+  var pieces = {}; // block id -> {whole, blocks}: what the server split a block's text into
+  function endRun() { var last = undoSteps[undoSteps.length - 1]; if (last) last.typing = null; }
+  function pushStep(step) {
+    undoSteps.push(step);
+    if (undoSteps.length > STEPS_KEPT) undoSteps.shift();
+    redoSteps = [];
+    kit.undoToastGone();
+  }
+  function noteStep(ops) {
+    var t = tab(), from = wholeBlocks(t.known || t.blocks), to = window.docSteps.share(from, replayOps(from, [{ via: "edit", ops: ops }], realIds));
+    if (!to) return;
+    t.known = to;
+    if (replaying) return;
+    var last = undoSteps[undoSteps.length - 1];
+    if (typingIn && last && last.typing === typingIn && last.tab === t.id) { last.to = to; redoSteps = []; return; }
+    pushStep({ tab: t.id, from: from, to: to, typing: typingIn });
+  }
+  /** What was typed so far becomes a step of its own, before something else happens to the block (Enter, a menu, a press). */
+  function keepTyped() {
+    var f = focused, el = f && blockEl(f.id);
+    if (el && !f.sug && mode === "edit" && !composing && !el.hasAttribute("data-source")) {
+      var now = mdOf(el), b = blockOf(f.id);
+      if (b && now !== f.saved && now !== drawnMd(b)) { typingIn = f.id; noteStep([{ op: "replace", block: f.id, md: now }]); typingIn = null; }
+    }
+    endRun();
+  }
+  if (live) document.addEventListener("pointerdown", keepTyped, true);
+  /** A proposal is taken back by rejecting it. Typing on in one changes it: still that one step. */
+  function noteProposal(ops, sent) {
+    if (replaying) return;
+    var last = undoSteps[undoSteps.length - 1], typed = ops.find(function (o) { return o.op === "replace" || o.key; }), of = typed && (typed.key || typed.block);
+    if (of && ops.length === 1 && last && last.proposes === of) {
+      var before = last.sent;
+      last.ops = last.ops.map(function (o) { return (o.key || o.op === "replace" && o.block) === of ? typed : o; });
+      last.sent = before.then(function (r0) { return sent.then(function (r) { return { suggestions: (r0 && r0.suggestions || []).concat(r && r.suggestions || []) }; }); });
+      return;
+    }
+    var step = { tab: tab().id, proposes: of, ops: ops, sent: sent };
+    step.check = function (redo) { return redo ? Promise.resolve(true) : step.sent.then(function (r) { step.ids = Array.from(new Set(r && r.suggestions || [])).filter(function (id) { return suggestions.some(function (sg) { return sg.id === id; }); }); return step.ids.length > 0; }); };
+    step.back = function () {
+      var el = blockEl(of), at = el ? caretOffset(el) : -1, under = ghost && ghost.key === of && ghost.under;
+      if (el) el._drawn = el._from = null; // it holds what was typed
+      if (under) dropGhost();
+      focused = null;
+      return Promise.all(step.ids.map(function (id) { return hm.doc.decide(id, "reject"); })).then(function () { return pull(true); })
+        .then(function () { if (at >= 0) caretBack(of, at); else if (under) focusBlock(under, true); });
+    };
+    step.again = function () {
+      var el = blockEl(of), before = el && el.contains(document.activeElement) ? el.textContent : null;
+      step.sent = propose(step.ops);
+      return step.sent.then(function (r) { if (before !== null) { typeOn(of, typed.op === "replace" && step.ops.find(function (o) { return o.block === of; }).md); caretAfterChange(el, before); } return r; });
+    };
+    pushStep(step);
+  }
+  /** A step on the doc's settings, a dropdown's options, a tab: held() says whether the doc still is as the step left it
+   *  (undone: as it was before). */
+  function noteOther(step) { if (trying) return; step.tab = step.tab || tab().id; pushStep(step); }
+  function wholeBlocks(list) { // a step's blocks as the doc has them now: the ids and the pieces the server made since
+    return [].concat.apply([], list.map(function (b) {
+      var id = realIds[b.id] || b.id, split = pieces[id];
+      return split && s(split.whole) === s(b.md) ? split.blocks : [id === b.id ? b : { id: id, md: b.md }];
+    }));
+  }
+  var stepping = Promise.resolve();
+  function takeStep(redo) {
+    if (!live) return;
+    stepping = stepping.then(function () { return stepOnce(redo); }).catch(function (e) { replaying = false; toastError(e); });
+  }
+  async function stepOnce(redo) {
+    if (mode === "view" || showingPast() || composing) return;
+    slash.close(); closePopover(); kit.undoToastGone();
+    if (focused) { save(false); endRun(); }
+    if (ghost) saveGhost();
+    var step = (redo ? redoSteps : undoSteps).pop();
+    if (!step) return;
+    if (step.tab !== tab().id) {
+      var i = tabs.findIndex(function (t) { return t.id === step.tab; });
+      if (i < 0) return kit.toast(T.undoChanged);
+      goTab(i);
+      await pull(true);
+    }
+    var done;
+    if (step.from) {
+      // shortcut: a text the server is still splitting, or a block it has not named, waits for its answer (offline: until then)
+      if (outbox.some(splits) || (redo ? step.to : step.from).some(function (b) { return /^tmp-/.test(realIds[b.id] || b.id); })) {
+        await Promise.all(outbox.map(function (e) { return e.promise; }));
+        await pull(true);
+      }
+      done = takeBlocks(wholeBlocks(redo ? step.from : step.to), wholeBlocks(redo ? step.to : step.from));
+    } else {
+      done = await step.check(redo);
+      replaying = true;
+      try { if (done) await (redo ? step.again() : step.back()); } finally { replaying = false; }
+    }
+    if (!done) return kit.toast(T.undoChanged); // that step is over; the one before it can still be undone
+    (redo ? undoSteps : redoSteps).push(step);
+  }
+  /** The tab's blocks from one state to the other, and the caret where they differ. false: someone changed them since. */
+  function takeBlocks(from, to) {
+    var ops = window.docSteps.between(from, to, tab().blocks);
+    if (!ops) return false;
+    if (!ops.length) return true;
+    var first = ops.find(function (o) { return o.op !== "delete"; }), id = first && (first.block || first.tmp), old = id && blockEl(id), before = old ? old.textContent : "";
+    replaying = true;
+    edit(ops, tab().rev); // before the page's own blocks change: it notes where they were
+    replaying = false;
+    tab().blocks = replayOps(tab().blocks, [{ via: "edit", ops: ops }], realIds);
+    if (focused && (!blockOf(focused.id) || focused.id !== id)) { clearTimeout(focused.timer); focused = null; }
+    if (focused) focused.sug = false;
+    patch(true);
+    var el = id && blockEl(id);
+    if (!el) return true;
+    if (first.op !== "move" && el.getAttribute("contenteditable") === "true") { el.focus({ preventScroll: true }); caretAfterChange(el, before); }
+    if (!onScreen(el)) el.scrollIntoView({ block: "center" });
+    return true;
+  }
+  /** The caret right behind what differs in a block now from the text it had before. */
+  function caretAfterChange(el, before) {
+    var now = el.textContent, tail = 0;
+    while (tail < now.length && tail < before.length && now[now.length - 1 - tail] === before[before.length - 1 - tail]) tail++;
+    caretAtOffset(el, now.length - tail);
+  }
+  /** "Deleted · Undo" under what a menu removed. */
+  function offerUndo(message) { kit.undoToast(message, T.undo, function () { takeStep(false); }); }
+  document.addEventListener("keydown", function (e) {
+    var key = e.key.toLowerCase();
+    if (!live || !(e.ctrlKey || e.metaKey) || e.altKey || (key !== "z" && key !== "y")) return;
+    if (e.isComposing || e.target.closest && e.target.closest("input, textarea, select")) return; // a field's own undo
+    e.preventDefault();
+    takeStep(key === "y" || e.shiftKey);
+  });
+  page.addEventListener("beforeinput", function (e) { // the browser's own undo (its menu, a mouse's side button)
+    if (!/^history(Undo|Redo)$/.test(e.inputType) || e.target.closest && e.target.closest("textarea, input")) return;
+    e.preventDefault();
+    takeStep(e.inputType === "historyRedo");
+  });
+
   // ------------------------------------------------------------------ editing a block in place
   function focusBlock(id, atEnd) {
     var el = blockEl(id);
@@ -787,8 +1308,15 @@
     var target = el.getAttribute("contenteditable") === "true" ? el : el.querySelector("[contenteditable=plaintext-only]");
     if (!target) return;
     target.focus({ preventScroll: false });
+    if (!focused) focused = track(id, el); // it had the focus all along: no event said so
     var leaf = atEnd ? lastLeaf(target) : firstLeaf(target);
     E.placeCaret(leaf || target, atEnd);
+  }
+  /** The caret back where it stood before a bar or a menu took the keys. */
+  function caretBack(id, at) {
+    focusBlock(id, true);
+    var el = blockEl(id);
+    if (el && at >= 0 && el.contains(document.activeElement)) caretAtOffset(el, at);
   }
   function firstLeaf(el) { var n = el.querySelector("h1,h2,h3,h4,h5,h6,p,li,td,th,code") || el; return n; }
   function lastLeaf(el) { var all = el.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,td,th,code"); return all.length ? all[all.length - 1] : el; }
@@ -801,15 +1329,43 @@
   function mdOf(el) {
     var src = el.querySelector("textarea.doc-src");
     if (src) return src.fenced ? src.fenced(src.value) : src.value;
+    if (el.classList.contains("is-widget")) return (blockOf(el.getAttribute("data-block")) || { md: "" }).md; // drawn, not typed in: a press on its buttons makes it the focused block
     var code = el.querySelector("[contenteditable=plaintext-only]");
-    if (code) { var b = blockOf(el.getAttribute("data-block")), m = /^(`{3,}|~{3,})\s*([\w+#.-]*)/.exec(s(b && b.md)) || [0, "```", ""]; return m[1] + m[2] + "\n" + code.textContent.replace(/\n$/, "") + "\n" + m[1]; }
+    if (code) {
+      var b = blockOf(el.getAttribute("data-block")), m = /^(`{3,}|~{3,})(.*)/.exec(s(el._as || b && b.md)) || [0, "```", ""];
+      var body = code.textContent.replace(/\n$/, ""), fence = E.fenceFor(body, m[1]);
+      return fence + m[2] + "\n" + body + "\n" + fence;
+    }
     return E.toMd(el);
+  }
+  /** Other marks for the block being typed in ("# " made it a heading): drawn at once, saved with its next save. In
+   *  Suggesting mode the doc's own text stays: what is drawn becomes the suggestion. */
+  function drawAs(id, el, text) {
+    var b = blockOf(id);
+    if (mode !== "suggest") b.md = text;
+    drawnAs = id; // plain, though it is suggested already
+    drawBlock({ id: id, md: text }, el);
+    drawnAs = null;
+    el._as = text;
+  }
+  /** Suggesting mode: `text`, just suggested for the block, is what stands in it, and it is typed on in. */
+  function typeOn(id, text) {
+    var el = blockEl(id);
+    drawAs(id, el, text);
+    focusBlock(id, true);
+    focused.saved = mdOf(el);
+  }
+  /** Suggesting mode: `line` is where the caret goes on, a line of the same block. */
+  function newLine(el, line) {
+    if (!line.textContent && !line.querySelector("img,[data-md]")) line.innerHTML = "<br>";
+    E.placeCaret(line, false);
+    scheduleSave(el);
   }
   // The block being typed in: saved (its words as last handed to the outbox), timer (a save waiting for a
   // pause), base (the rev its words were typed against: Hermes' change to it after that is a conflict, never
   // overwritten), sug (Hermes changed it: the words typed here go to the person's suggestion on it), theirs
-  // (Hermes' text then). Words handed to the outbox stay there until the server takes them.
-  function track(id, el) { return { id: id, el: el, saved: (blockOf(id) || {}).md, timer: null, base: tab().rev, sug: false, theirs: null }; }
+  // (Hermes' text then), was (the doc's text a suggestion typed here is made on). Words handed to the outbox stay there until the server takes them.
+  function track(id, el) { return { id: id, el: el, saved: (blockOf(id) || {}).md, was: (blockOf(id) || {}).md, timer: null, base: tab().rev, sug: false, theirs: null }; }
   var composing = false; // an IME composition: the block it is in is not touched until it ends
   page.addEventListener("compositionstart", function () { composing = true; });
   page.addEventListener("compositionend", function () { composing = false; });
@@ -842,8 +1398,13 @@
     if (!typingTimer) typingTimer = setInterval(typingTick, 1500);
     if (!focused || focused.id !== id) focused = track(id, el);
     if (!focused.first) focused.first = now;
+    focused.last = now;
     clearTimeout(focused.timer);
-    focused.timer = setTimeout(function () { save(false); }, Math.max(0, Math.min(SAVE_PAUSE, focused.first + SAVE_MAX - now)));
+    focused.timer = setTimeout(function () {
+      var paused = focused && Date.now() - focused.last >= SAVE_PAUSE - 50;
+      save(false);
+      if (paused) endRun(); // the next key starts another step
+    }, Math.max(0, Math.min(SAVE_PAUSE, focused.first + SAVE_MAX - now)));
   }
   function save(final) {
     if (!focused) return Promise.resolve();
@@ -857,7 +1418,9 @@
     var b0 = blockOf(f.id);
     if (b0 && b0.md === f.saved && now === drawnMd(b0)) return Promise.resolve();
     f.saved = now; // in the outbox now: kept and sent until the server takes it (a block Hermes removed comes back: repairOps)
+    typingIn = f.id;
     var p = writeBlock(f.id, now, f.sug ? { sug: true } : { base: f.base });
+    typingIn = null;
     if (final) redrawOne(f.id);
     return p.then(function (r) {
       if (r && !r.sug && saveOutcome(r) === "ok" && mode !== "suggest") f.base = r.rev; // the next save is checked from here
@@ -866,13 +1429,12 @@
   function redrawOne(id) { var b = blockOf(id), el = blockEl(id); if (b && el && !(focused && focused.id === id)) { drawBlock(b, el); drawToc(); } }
   function commit() {
     if (!focused) return;
-    var f = focused, el0 = blockEl(f.id);
+    var f = focused;
     save(false);
+    endRun();
     focused = null;
-    if (unsent[f.id] && el0 && bareEl(el0)) { removeBlock(f.id); return; } // left empty
     if (f.sug) { var b0 = blockOf(f.id); if (b0 && f.theirs != null) b0.md = f.theirs; pull(true); } // now it shows Hermes' text and the person's suggestion on it
     redrawOne(f.id);
-    ast = md.parse(fullText());
     sendView();
   }
   // Notion's hint on the empty line being typed in
@@ -895,14 +1457,12 @@
     if (el) markEmpty(el, false);
     setTimeout(function () {
       if (!el || !focused || focused.id !== el.getAttribute("data-block")) return;
-      // the page itself left (a press in Hermes) with a block "+" made still empty: gone at once (V6l: it stayed
-      // until the doc was opened again); anything else keeps its caret for when the page is back
-      var left = !document.hasFocus() && unsent[focused.id] && bareEl(el);
-      if (!left && (el.contains(document.activeElement) || floating())) return;
+      // the page itself left (a press in Hermes): the block keeps its caret for when the page is back
+      if (!document.hasFocus() || el.contains(document.activeElement) || floating()) return;
       commit();
     }, 0);
   });
-  function floating() { return [selBar, slash.el, popover, dlg && dlg.el].some(function (x) { return x && !x.hidden && x.contains(document.activeElement); }); }
+  function floating() { return [selBar, slash.el, popover, dlg && dlg.el, links.el()].some(function (x) { return x && !x.hidden && x.contains(document.activeElement); }); }
   // Questions are asked in the page itself: the viewer's frame is sandboxed, where prompt() and confirm() do nothing.
   var dlg = null;
   function closeDlg(v) {
@@ -911,35 +1471,56 @@
     d.el.remove(); document.removeEventListener("mousedown", d.out, true);
     d.done(v);
   }
-  /** ask(label, value) -> the text typed (null when left); ask(label) -> true or false. */
-  function ask(label, value, yes) {
+  /** An answer that comes later, waited for like a promise's; what waits runs at once: a page that goes has no next turn. */
+  function laterAnswer() {
+    var waiting = [], given = false, answer, uses = [];
+    return {
+      /** What waits, run with a value not given yet (while trying): it still waits. */
+      tryWith: function (value) { uses.forEach(function (use) { use(value); }); },
+      give: function (value) { given = true; answer = value; waiting.splice(0).forEach(function (run) { run(value); }); },
+      then: function (use) {
+        var next = laterAnswer();
+        uses.push(function (value) { var made = use(value); if (made && made.then) made.then(next.tryWith); else next.tryWith(made); });
+        function run(value) { var made = use(value); if (made && made.then) made.then(next.give); else next.give(made); }
+        if (given) run(answer); else waiting.push(run);
+        return next;
+      }
+    };
+  }
+  /** ask(label, value) -> the text typed (null when left); ask(label) -> true or false; ask(label, undefined, yes,
+   *  other) -> true, "other" (a second answer) or false. A press elsewhere takes the text typed; Escape and Cancel drop it. */
+  function ask(label, value, yes, other) {
+    var answer = laterAnswer();
+    if (trying) { answer.give(null); return answer; } // a question the answer tried would lead to: left as it opens
     closeDlg(null);
-    return new Promise(function (done) {
-      var text = value !== undefined, none = text ? null : false;
-      var input = text ? h("input", { type: "text", "class": "doc-dlg-in", value: value || "", "aria-label": label }) : null;
-      var ok = h("button", { type: "button", "class": "doc-src-done", text: yes || T.ok });
-      var no = h("button", { type: "button", "class": "doc-data-cancel", text: T.cancel });
-      var el = h("div", { "class": "doc-dlg", role: "dialog", "aria-label": label }, [h("div", { "class": "doc-dlg-q", text: label }), input, h("div", { "class": "doc-dlg-bar" }, [no, ok])]);
-      var finish = function () { closeDlg(text ? input.value.trim() || null : true); };
-      ok.addEventListener("click", finish);
-      no.addEventListener("click", function () { closeDlg(none); });
-      el.addEventListener("keydown", function (e) {
-        e.stopPropagation();
-        if (e.key === "Enter") { e.preventDefault(); finish(); }
-        else if (e.key === "Escape") { e.preventDefault(); closeDlg(none); }
-      });
-      var out = function (e) { if (!el.contains(e.target)) closeDlg(none); };
-      dlg = { el: el, done: done, out: out };
-      document.body.appendChild(el);
-      setTimeout(function () { if (dlg && dlg.el === el) document.addEventListener("mousedown", out, true); }, 0);
-      (input || ok).focus(); if (input) input.select();
+    var text = value !== undefined, none = text ? null : false;
+    var input = text ? h("input", { type: "text", "class": "doc-dlg-in", value: value || "", "aria-label": label }) : null;
+    var ok = h("button", { type: "button", "class": "doc-src-done", text: yes || T.ok });
+    var no = h("button", { type: "button", "class": "doc-data-cancel", text: T.cancel });
+    var alt = other ? h("button", { type: "button", "class": "doc-data-cancel", text: other, onclick: function () { closeDlg("other"); } }) : null;
+    var el = h("div", { "class": "doc-dlg", role: "dialog", "aria-label": label }, [h("div", { "class": "doc-dlg-q", text: label }), input, h("div", { "class": "doc-dlg-bar" }, [no, alt, ok])]);
+    var finish = function () { closeDlg(text ? input.value.trim() || null : true); };
+    ok.addEventListener("click", finish);
+    no.addEventListener("click", function () { closeDlg(none); });
+    el.addEventListener("keydown", function (e) {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); finish(); }
+      else if (e.key === "Escape") { e.preventDefault(); closeDlg(none); }
     });
+    var leave = function () { if (input && input.value !== input.defaultValue) finish(); else closeDlg(none); };
+    var out = function (e) { if (!el.contains(e.target)) leave(); };
+    dlg = { el: el, done: answer.give, out: out, leave: leave, tryTyped: function () { if (input && input.value !== input.defaultValue && input.value.trim()) answer.tryWith(input.value.trim()); } };
+    document.body.appendChild(el);
+    setTimeout(function () { if (dlg && dlg.el === el) document.addEventListener("mousedown", out, true); }, 0);
+    (input || ok).focus(); if (input) input.select();
+    return answer;
   }
   page.addEventListener("input", function (e) {
     var el = e.target.closest && e.target.closest(".doc-blk[data-block]");
     if (!el || el.hasAttribute("data-source")) return;
     el.removeAttribute("data-empty");
     markEmpty(el, true);
+    links.close();
     if (slash.open) slash.update();
     else if (slashTyped(el)) slash.show(el, slashTyped(el));
     else shortcuts(el);
@@ -955,9 +1536,9 @@
     var r = E.caretRange(); if (r.startContainer.textContent.slice(0, r.startOffset).replace(/\u00a0/g, " ") !== m[0]) return;
     var rest = E.inlineMd(p).replace(/^(\\?#{1,3}|\\?[-*]|1\\?\.|\\\[\s?\\\]|>)(\s|&nbsp;)+/, "");
     var k = m[1], newMd = /^#/.test(k) ? k + " " + (rest || "") : k === "-" || k === "*" ? "- " + rest : k === "1." ? "1. " + rest : k === ">" ? "> " + rest : "- [ ] " + rest;
-    var id = el.getAttribute("data-block"), b = blockOf(id);
-    b.md = newMd;
-    drawBlock(b, el);
+    var id = el.getAttribute("data-block");
+    keepTyped();
+    drawAs(id, el, newMd);
     if (!rest) { // nothing typed yet: the empty heading, item or quote still needs a line for the caret
       var q = el.querySelector("blockquote");
       if (q && !q.firstChild) q.innerHTML = "<p><br></p>";
@@ -965,19 +1546,21 @@
       if (leaf !== el && leaf.tagName !== "LI" && !leaf.textContent) leaf.innerHTML = "<br>";
     }
     focusBlock(id, true);
+    if (rest) caretAtOffset(el, 0); // before the words it was typed before
     scheduleSave(el);
   }
 
   // "/" typed at the start of a block or after a space opens the block menu
   function slashTyped(el) {
     var r = E.caretRange();
-    if (!r || !r.collapsed || r.startContainer.nodeType !== 3 || cellOf(r.startContainer)) return false;
+    if (!r || !r.collapsed || r.startContainer.nodeType !== 3) return false;
     var before = r.startContainer.nodeValue.slice(0, r.startOffset);
-    var m = /(^|\s)([\/@])$/.exec(before.replace(/\u00a0/g, " "));
-    return m ? m[2] : false;
+    before = before.replace(/\u00a0/g, " ");
+    if (/(^|\s):[a-z_]{2}$/.test(before)) return ":"; // two letters after it: before that it is a colon
+    var m = /(^|\s)([\/@])$/.exec(before);
+    return m && !(m[2] === "/" && cellOf(r.startContainer)) ? m[2] : false; // a block does not fit in a cell, a chip does
   }
   function liOf(n) { n = n && (n.nodeType === 1 ? n : n.parentNode); return n && n.closest ? n.closest("li") : null; }
-  function cellOf(n) { n = n && (n.nodeType === 1 ? n : n.parentNode); return n && n.closest ? n.closest("td,th") : null; }
   function containerOf(n, el) {
     n = n && (n.nodeType === 1 ? n : n.parentNode);
     while (n && n.parentNode !== el && n !== el) n = n.parentNode;
@@ -1000,35 +1583,70 @@
       if (e.key === "Enter") document.execCommand("insertLineBreak");
       return;
     }
-    if (code) { // a code block: lines are its own; Escape leaves it
+    var cell = r && cellOf(r.startContainer), command = e.ctrlKey || e.metaKey, box0;
+    if (!cell && blocks.key(e, el)) return;
+    if (!cell && r && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
+      e.preventDefault(); box0 = el.getBoundingClientRect(); blockMenu(id, box0.left, (r.getClientRects()[0] || box0).bottom + 4); return;
+    }
+    if (e.key === "Enter" && command && e.altKey) {
+      e.preventDefault();
+      var toggle = r && (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode).closest(".toggle");
+      if (toggle) blocks.openToggle(toggle, !toggle.classList.contains("is-open")); else if (blocks.levelOf(el)) blocks.fold(id);
+      return;
+    }
+    if (e.key === "Enter" && command && code) { e.preventDefault(); commit(); insertBlock(id, "", "start"); return; }
+    var piece = e.key === "Enter" && e.altKey && r && pieceBefore(r);
+    if (piece && piece.matches(".chip")) { e.preventDefault(); chipMenu(piece); return; }
+    if (e.key === "Enter" && e.altKey && linkAt(r)) { e.preventDefault(); openLink(linkAt(r).getAttribute("href")); return; }
+    if (e.key === "Enter" && blocks.isFolded(id)) blocks.fold(id); // the new line would be under it, out of sight
+    if (code) { // a code block: lines are its own; Escape leaves it, and so do the arrows at its ends
+      var out = !command && !e.shiftKey && (e.key === "ArrowDown" && E.caretAt(code, true) ? 1 : e.key === "ArrowUp" && E.caretAt(code, false) ? -1 : 0), beside = out && blocks.neighbour(id, out);
+      if (beside) { e.preventDefault(); commit(); blocks.enter(beside, out < 0); return; }
       if (e.key === "Escape") { e.preventDefault(); code.blur(); }
       return;
     }
-    var li = r && liOf(r.startContainer), cell = r && cellOf(r.startContainer);
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && /^[bius]$/i.test(e.key)) {
-      e.preventDefault(); format({ b: "bold", i: "italic", u: "underline", s: "strikeThrough" }[e.key.toLowerCase()]); return;
+    if (e.key === "Enter" || e.key === "Tab" || (e.ctrlKey || e.metaKey) && /^[biukx]$/i.test(e.key)) keepTyped();
+    var li = r && liOf(r.startContainer);
+    if (cell && tables.key(e, cell)) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && /^[biu]$/i.test(e.key)) {
+      e.preventDefault(); format({ b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()]); return;
     }
+    // Strikethrough is Ctrl+Shift+X, as in the sheet; Ctrl+S saves the block now (as the sheet's does), never a browser save
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "x") { e.preventDefault(); format("strikeThrough"); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); save(false); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); makeLink(); return; }
     if (e.key === "Escape") { e.preventDefault(); el.blur(); commit(); return; }
-    if (e.key === "F10" && e.shiftKey && cell) { e.preventDefault(); var cr = cell.getBoundingClientRect(); tableMenu(cell, cr.left + 12, cr.bottom + 4); return; }
-    if (e.key === "Tab" && cell) { e.preventDefault(); moveCell(cell, e.shiftKey ? -1 : 1); return; }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      var list = tab().blocks, at = indexOf(id), up = e.key === "ArrowUp";
+      if (up ? at < 1 : at >= list.length - 1) return;
+      moveBlock(id, up ? (at > 1 ? list[at - 2].id : null) : list[at + 1].id); focusBlock(id, true);
+      return;
+    }
+    if (e.key === "F10" && e.shiftKey && cell) { e.preventDefault(); var cr = cell.getBoundingClientRect(); tables.menu(cell, cr.left + 12, cr.bottom + 4); return; }
+    if (e.key === "Tab" && cell) { e.preventDefault(); tables.moveCell(cell, e.shiftKey ? -1 : 1); return; }
     if (e.key === "Tab" && li) { e.preventDefault(); e.shiftKey ? outdent(li) : indent(li); scheduleSave(el); return; }
     if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); document.execCommand("insertLineBreak"); return; }
+    if (e.key === "Enter" && command && li && li.querySelector(":scope > input")) { e.preventDefault(); li.querySelector(":scope > input").click(); return; }
     if (e.key === "Enter") {
       var ask = /^@hermes\b\s*([\s\S]+)$/i.exec(el.textContent.trim());
       if (ask && !li && !cell) { e.preventDefault(); askHere(id, ask[1].trim()); return; }
-      if (cell) { e.preventDefault(); moveCellDown(cell); return; }
+      if (cell) { e.preventDefault(); tables.moveCellDown(cell); return; }
       e.preventDefault();
       if (li) return enterInItem(el, li);
       return enterInBlock(el);
     }
     if (e.key === "Backspace" && r && r.collapsed) {
+      if (E.caretAt(li || el, false)) keepTyped();
       if (li && E.caretAt(li, false) && !li.previousElementSibling && li.parentNode.parentNode === el) { e.preventDefault(); liftItem(el, li); return; }
       if (cell || li) return;
       var c0 = containerOf(r.startContainer, el) || el;
       if (!E.caretAt(c0, false)) return;
       e.preventDefault();
-      if (/^H[1-6]$/.test(c0.tagName)) { b.md = E.inlineMd(c0); drawBlock(b, el); focusBlock(id, false); scheduleSave(el); return; }
+      if (c0 !== el && c0.previousElementSibling) { e.preventDefault(); joinLines(el, c0); return; } // a line of a suggestion: with the one above it
+      if (c0.tagName === "BLOCKQUOTE" && mode === "suggest") { drawAs(id, el, E.toMd(c0)); focusBlock(id, false); scheduleSave(el); return; }
+      if (c0.tagName === "BLOCKQUOTE") { keepTyped(); rewrite(id, E.toMd(c0)); focusBlock(id, false); return; } // a quote, a callout, a toggle: its words alone
+      if (/^H[1-6]$/.test(c0.tagName)) { keepTyped(); drawAs(id, el, E.wordsMd(c0)); focusBlock(id, false); scheduleSave(el); return; }
       if (el.textContent.trim() === "" && !el.querySelector("img,[data-md]") && tab().blocks.length > 1) {
         var prevB = editableNeighbour(id, -1); focused = null;
         removeBlock(id); if (prevB) focusBlock(prevB.id, true); return;
@@ -1037,11 +1655,11 @@
       return;
     }
     if ((e.key === "ArrowUp" || e.key === "ArrowLeft") && r && r.collapsed && !cell && (e.key === "ArrowUp" ? E.caretLine(el, false) : E.caretAt(el, false))) {
-      var p = editableNeighbour(id, -1); if (p) { e.preventDefault(); commit(); focusBlock(p.id, true); }
+      var p = blocks.neighbour(id, -1); if (p) { e.preventDefault(); commit(); blocks.enter(p, true); }
       return;
     }
     if ((e.key === "ArrowDown" || e.key === "ArrowRight") && r && r.collapsed && !cell && (e.key === "ArrowDown" ? E.caretLine(el, true) : E.caretAt(el, true))) {
-      var n = editableNeighbour(id, 1); if (n) { e.preventDefault(); commit(); focusBlock(n.id, false); }
+      var n = blocks.neighbour(id, 1); if (n) { e.preventDefault(); commit(); blocks.enter(n, false); }
     }
   });
   function enterInBlock(el) {
@@ -1050,14 +1668,22 @@
       E.placeCaret(el.firstElementChild || el, true); r = E.caretRange();
       if (!r) return;
     }
-    var c0 = containerOf(r.startContainer, el) || el, quote = c0.tagName === "BLOCKQUOTE";
-    var line = el.textContent.trim();
+    var c0 = containerOf(r.startContainer, el) || el;
+    if (c0.tagName === "BLOCKQUOTE") return enterInQuote(el, c0, r);
+    var line = el.textContent.trim(), next = h("p");
+    if (mode === "suggest" && /^-{3,}$/.test(c0.textContent.trim())) { c0.replaceWith(h("hr"), next); return newLine(el, next); }
     if (/^(```|~~~)\s*[\w+#.-]*$/.test(line) || /^-{3,}$/.test(line)) { // "```" or "---" then Enter
-      var b0 = blockOf(id), base0 = focused && focused.id === id ? focused.base : null;
+      var base0 = focused && focused.id === id ? focused.base : null;
       if (/^-{3,}$/.test(line)) { focused = null; splitBlock(id, "---", id, "", "start", base0); return; } // the rule and the line after it: one edit
-      b0.md = line + "\n\n" + line.slice(0, 3);
-      drawBlock(b0, el); writeBlock(id, b0.md); focusBlock(id, false);
+      var fence = line + "\n\n" + line.slice(0, 3);
+      drawAs(id, el, fence); writeBlock(id, fence); focusBlock(id, false);
       return;
+    }
+    if (mode === "suggest") {
+      next.appendChild(E.splitAtCaret(c0));
+      if (!c0.textContent && !c0.querySelector("img,[data-md]")) c0.innerHTML = "<br>";
+      if (c0 === el) el.appendChild(next); else c0.after(next);
+      return newLine(el, next);
     }
     if (E.caretAt(c0, false) && c0.textContent.trim()) { // at the start: a new empty block above
       var prev = indexOf(id) > 0 ? tab().blocks[indexOf(id) - 1].id : null;
@@ -1066,22 +1692,52 @@
     }
     var frag = E.splitAtCaret(c0);
     var tmp = h("p"); tmp.appendChild(frag);
-    var after = E.inlineMd(tmp).trim();
-    if (quote) after = after ? "> " + after : "";
+    var after = E.wordsMd(tmp);
     var now = mdOf(el), base = focused && focused.id === id ? focused.base : null;
     focused = null;
     splitBlock(id, now, id, after, "start", base); // its first part and the new block: one edit
+  }
+  /** Enter in a quote, a callout or a toggle: another paragraph of it; on an empty line it goes on after it. */
+  function enterInQuote(el, quote, r) {
+    var line = containerOf(r.startContainer, quote) || quote.lastElementChild, next = h("p");
+    if (line && line.tagName === "PRE") { document.execCommand("insertText", false, "\n"); return; }
+    if (line && !line.classList.contains("toggle-title") && !line.textContent.trim() && !line.querySelector("img,[data-md]")) {
+      var id = el.getAttribute("data-block"), base = focused && focused.id === id ? focused.base : null, rest = h("blockquote");
+      while (line.nextSibling) rest.appendChild(line.nextSibling);
+      line.remove();
+      if (mode === "suggest") {
+        if (E.toMd(rest)) quote.after(rest); else quote.after(line);
+        if (!quote.childElementCount) quote.remove();
+        return newLine(el, rest.parentNode ? rest.firstElementChild : line);
+      }
+      var after = E.toMd(rest) ? E.toMd(h("div", {}, [rest])) : "";
+      focused = null;
+      splitBlock(id, mdOf(el), id, after, "start", base); // what is above the line and what follows it: one edit
+      return;
+    }
+    if (line) next.appendChild(E.splitAtCaret(line));
+    if (!next.textContent && !next.querySelector("img,[data-md]")) next.innerHTML = "<br>";
+    if (line && !line.firstChild) line.innerHTML = "<br>";
+    if (line) line.after(next); else quote.appendChild(next);
+    if (quote.classList.contains("toggle")) blocks.openToggle(quote, true);
+    E.placeCaret(next, false);
+    scheduleSave(el);
   }
   function enterInItem(el, li) {
     var list = li.parentNode, task = li.classList.contains("task") || !!li.querySelector(":scope > input");
     if (!li.textContent.trim() && !li.querySelector("ul,ol,img,[data-md]")) { // an empty item: leave the list
       var nested = list.parentNode.closest && list.parentNode.closest("li");
       if (nested) { outdent(li); scheduleSave(el); return; }
+      if (list.parentNode.tagName === "BLOCKQUOTE" || mode === "suggest") { // the list alone is left, not the quote around it
+        var line = h("p", { html: "<br>" });
+        list.after(line); li.remove(); if (!list.children.length) list.remove();
+        E.placeCaret(line, false); scheduleSave(el); return;
+      }
       li.remove();
       if (!list.children.length) list.remove();
       var id = el.getAttribute("data-block"), now = mdOf(el), base = focused && focused.id === id ? focused.base : null;
       focused = null;
-      if (!s(now)) { blockOf(id).md = ""; drawBlock(blockOf(id), el); writeBlock(id, ""); focusBlock(id, false); return; }
+      if (!s(now)) { drawAs(id, el, ""); writeBlock(id, ""); focusBlock(id, false); return; }
       splitBlock(id, now, id, "", "start", base); // the list and the line after it: one edit
       return;
     }
@@ -1119,13 +1775,14 @@
   function liftItem(el, li) { // the first item, Backspace at its start: it becomes a paragraph above the list
     var id = el.getAttribute("data-block"), tmp = h("p");
     Array.prototype.slice.call(li.childNodes).forEach(function (c) { if (!(c.nodeType === 1 && (c.tagName === "INPUT" || c.tagName === "UL" || c.tagName === "OL"))) tmp.appendChild(c); });
-    var lead = E.inlineMd(tmp).trim(), list = li.parentNode;
+    var lead = E.wordsMd(tmp), list = li.parentNode;
+    if (mode === "suggest") { list.before(tmp); li.remove(); if (!list.children.length) list.remove(); return newLine(el, tmp); }
     li.remove();
     var rest = list.children.length ? mdOf(el) : "", base = focused && focused.id === id ? focused.base : null;
     focused = null;
     var prev = indexOf(id) > 0 ? tab().blocks[indexOf(id) - 1].id : null;
     if (rest) { splitBlock(id, rest, prev, lead || "", "start", base); } // the list's rest and the paragraph above it: one edit
-    else { blockOf(id).md = lead; drawBlock(blockOf(id), el); writeBlock(id, lead); focusBlock(id, false); }
+    else { drawAs(id, el, lead); writeBlock(id, lead); focusBlock(id, false); }
   }
   function mergeUp(el, b) {
     var p = editableNeighbour(b.id, -1);
@@ -1133,13 +1790,31 @@
     var pa = md.parse(p.md), ca = md.parse(mdOf(el));
     if (!pa.length || !(pa[pa.length - 1].t === "p" || pa[pa.length - 1].t === "h") || ca.length !== 1 || ca[0].t !== "p") return;
     var pel = blockEl(p.id), offset = pel.textContent.length, mine = E.inlineMd(el.firstElementChild || el).trim();
-    var merged = p.md.replace(/\s+$/, "") + mine;
+    var look = lineLook(pa[0]), merged = lineMd((look.align || look.spacing ? lineMd(p.md, PLAIN_LINE) : p.md.replace(/\s+$/, "")) + mine, look);
     focused = null;
     var id = b.id;
+    if (mode === "suggest") { // the doc itself stays as it is
+      propose([{ op: "replace", block: p.id, md: merged }, { op: "delete", block: id }]);
+      typeOn(p.id, merged); caretAtOffset(pel, offset);
+      return;
+    }
     tab().blocks.splice(indexOf(id), 1); el.remove();
     p.md = merged; drawBlock(p, pel);
-    (mode === "suggest" ? propose([{ op: "replace", block: p.id, md: merged }, { op: "delete", block: id }]) : edit([{ op: "replace", block: p.id, md: merged }, { op: "delete", block: id }]));
+    edit([{ op: "replace", block: p.id, md: merged }, { op: "delete", block: id }]);
     pel.focus(); caretAtOffset(pel, offset);
+  }
+  /** A line of a block and the one above it become one, the caret where they meet. */
+  function joinLines(el, line) {
+    var above = line.previousElementSibling, words = lastLeaf(above), at = document.createRange();
+    if (/^(HR|PRE|TABLE)$/.test(above.tagName)) { if (above.tagName === "HR") { above.remove(); scheduleSave(el); } return; }
+    if (words.lastChild && words.lastChild.nodeName === "BR") words.lastChild.remove();
+    at.selectNodeContents(words); at.collapse(false);
+    var node = at.startContainer, offset = at.startOffset;
+    while (line.firstChild) words.appendChild(line.firstChild);
+    line.remove();
+    if (!words.firstChild) words.innerHTML = "<br>";
+    getSelection().collapse(node, offset);
+    scheduleSave(el);
   }
   function caretAtOffset(el, n) {
     var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), t;
@@ -1147,33 +1822,6 @@
     E.placeCaret(el, true);
   }
 
-  // ------------------------------------------------------------------ tables
-  function cellsOf(row) { return Array.prototype.filter.call(row.children, function (c) { return c.tagName === "TD" || c.tagName === "TH"; }); }
-  function rowsOf(table) { return Array.prototype.filter.call(table.querySelectorAll("tr"), function (tr) { return tr.closest("table") === table; }); }
-  function moveCell(cell, dir) {
-    var table = cell.closest("table"), all = []; rowsOf(table).forEach(function (r) { all = all.concat(cellsOf(r)); });
-    var i = all.indexOf(cell) + dir;
-    if (i >= all.length) { addRow(table, rowsOf(table).length - 1, true); all = []; rowsOf(table).forEach(function (r) { all = all.concat(cellsOf(r)); }); }
-    if (i >= 0 && all[i]) E.placeCaret(all[i], true);
-  }
-  function moveCellDown(cell) {
-    var row = cell.parentNode, k = cellsOf(row).indexOf(cell), rows = rowsOf(cell.closest("table")), i = rows.indexOf(row);
-    if (rows[i + 1]) E.placeCaret(cellsOf(rows[i + 1])[k] || cellsOf(rows[i + 1])[0], true);
-  }
-  function addRow(table, at, below) {
-    var rows = rowsOf(table), ref = rows[Math.max(0, Math.min(at, rows.length - 1))], n = cellsOf(rows[0]).length;
-    var tr = document.createElement("tr");
-    for (var k = 0; k < n; k++) tr.appendChild(document.createElement("td"));
-    if (ref.parentNode.tagName === "THEAD") { var tb = table.querySelector("tbody") || table.appendChild(document.createElement("tbody")); tb.insertBefore(tr, tb.firstChild); }
-    else if (below) ref.after(tr); else ref.before(tr);
-    return tr;
-  }
-  function addCol(table, at, right) {
-    rowsOf(table).forEach(function (row) {
-      var cs = cellsOf(row), ref = cs[Math.max(0, Math.min(at, cs.length - 1))], c = document.createElement(ref.tagName);
-      if (right) ref.after(c); else ref.before(c);
-    });
-  }
   // ------------------------------------------------------------------ menus: icons, groups, submenus, a swatch row
   // the doc's icons in its menus: doc-<name>, the kit's where it has no own
   function micon(name) { return kit.icon("doc-" + name); }
@@ -1221,7 +1869,7 @@
     level = level || 0;
     if (!level && from && menuStack[0] && menuStack[0].from === from) { closeMenus(0); return null; } // a second click on its button closes it
     closeMenus(level);
-    var el = h("div", { "class": "doc-rmenu", role: "menu" }), rows = [];
+    var el = h("div", { "class": "doc-rmenu", role: "menu" }), rows = [], keyed = !!from && kit.openedByKeys(from);
     items.forEach(function (it) {
       if (it.sep) return el.appendChild(h("div", { "class": "doc-rm-sep" }));
       if (it.hint) return el.appendChild(h("div", { "class": "doc-rm-hint", text: it.hint }));
@@ -1234,8 +1882,17 @@
         })));
         return;
       }
+      if (it.signs) {
+        el.appendChild(h("div", { "class": "doc-rm-signs" }, it.signs.map(function (s) {
+          var b = h("button", { type: "button", title: s.label, "aria-label": s.label, text: s.sign });
+          b.addEventListener("mousedown", function (e) { e.preventDefault(); });
+          b.addEventListener("click", function () { closeMenus(0); it.onPick(s.sign); });
+          return b;
+        })));
+        return;
+      }
       var b = h("button", { type: "button", role: "menuitem", "class": "doc-rm-item" + (it.danger ? " is-danger" : "") + (it.active ? " is-on" : ""), disabled: it.disabled || null,
-        html: (it.icon ? micon(it.icon) : '<span class="doc-rm-noicon"></span>') + "<span>" + kit.esc(it.label) + "</span>" + (it.sub ? micon("caret") : it.active ? '<i class="doc-rm-check">' + kit.icon("check") + "</i>" : "") });
+        html: (it.swatch ? '<i class="doc-rm-sw sw-' + it.swatch + '"></i>' : it.icon ? micon(it.icon) : '<span class="doc-rm-noicon"></span>') + (it.pill ? '<span class="chip chip-select c-' + it.pill + '">' : "<span>") + kit.esc(it.label) + "</span>" + (it.keys ? '<span class="doc-rm-keys" data-keys="' + it.keys + '"></span>' : "") + (it.sub ? micon("caret") : it.active ? '<i class="doc-rm-check">' + kit.icon("check") + "</i>" : "") });
       b.addEventListener("mousedown", function (e) { e.preventDefault(); });
       var openSub = function () {
         var r = b.getBoundingClientRect(), list = typeof it.sub === "function" ? it.sub() : it.sub;
@@ -1249,7 +1906,7 @@
     });
     document.body.appendChild(el);
     placeMenu(el, x, y, from);
-    menuStack.push({ el: el, rows: rows, i: -1, from: from || null });
+    menuStack.push({ el: el, rows: rows, i: -1, from: from || null, keyed: keyed });
     if (menuStack.length === 1) setTimeout(function () {
       document.addEventListener("pointerdown", menuOut, true);
       window.addEventListener("scroll", closeAllMenus, true); window.addEventListener("resize", closeAllMenus); // a menu never drifts from its button
@@ -1264,7 +1921,10 @@
     if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); move(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); move(-1); }
     else if ((e.key === "Enter" || e.key === "ArrowRight") && m.i >= 0) { e.preventDefault(); e.stopPropagation(); if (e.key === "Enter" || m.rows[m.i].querySelector("svg:last-child")) m.rows[m.i].click(); }
-    else if (e.key === "Escape" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); closeMenus(menuStack.length - 1); }
+    else if (e.key === "Escape" || e.key === "ArrowLeft") {
+      e.preventDefault(); e.stopPropagation(); closeMenus(menuStack.length - 1);
+      if (m.from && inBars(m.from)) kit.focusBack(m.from, m.keyed); // the selection's own bar leaves the focus on the words
+    }
   }, true);
   function swatchRow(apply) {
     return { swatches: [{ color: "", label: T.clear, onClick: function () { apply(""); } }].concat(md.COLORS.map(function (c) { return { color: c, label: T.colors[c], onClick: function () { apply(c); } }; })) };
@@ -1275,169 +1935,41 @@
     if (!focused || focused.id !== id) focused = track(id, el);
     var p = save(false);
     if (!(document.activeElement && el.contains(document.activeElement))) focused = null;
+    el._drawn = null; // changed in place: what it was drawn from no longer says what it shows
     return p;
   }
-  function eachInCol(table, k, fn) { rowsOf(table).forEach(function (r) { var c = cellsOf(r)[k]; if (c) fn(c, r); }); }
-  function sortRows(table, k, dir) {
-    var rows = rowsOf(table).slice(1);
-    if (!rows.length) return;
-    var parent = rows[0].parentNode, num = function (s) { var n = parseFloat(String(s).replace(/\s/g, "").replace(",", ".")); return isFinite(n) ? n : null; };
-    rows.sort(function (a, b) {
-      var x = ((cellsOf(a)[k] || {}).textContent || "").trim(), y = ((cellsOf(b)[k] || {}).textContent || "").trim(), nx = num(x), ny = num(y);
-      if (!x || !y) return x ? -1 : y ? 1 : 0; // blank cells go last, whichever way it sorts
-      return (nx !== null && ny !== null ? nx - ny : x.localeCompare(y, L)) * dir;
-    });
-    rows.forEach(function (r) { parent.appendChild(r); });
-  }
-  function paint(cell, c) { cell.className = (cell.className || "").replace(/\bmd-bg-[a-z]+\b/g, "").trim(); if (c) cell.classList.add("md-bg-" + c); }
-  function setWidth(table, k, w) {
-    var th = cellsOf(rowsOf(table)[0])[k];
-    if (!th) return;
-    th.className = (th.className || "").replace(/\bcw-[a-z]+\b/g, "").trim();
-    if (w) th.classList.add("cw-" + w);
-  }
-  function chipInCell(cell, src) {
-    var el = cell.closest(".doc-blk");
-    el.focus(); E.placeCaret(cell, true);
-    var tmp = h("span"); tmp.innerHTML = md.inline(md.parseInline(src), imgSrc, R);
-    document.execCommand("insertHTML", false, tmp.innerHTML + "&nbsp;");
-    saveEl(el);
-  }
-  // The cell menu: right-click a cell, or Shift+F10 in it.
-  function tableMenu(cell, x, y, from) {
-    var table = cell.closest("table"), el = table.closest(".doc-blk"), id = el.getAttribute("data-block");
-    var row = cell.parentNode, rows = rowsOf(table), k = cellsOf(row).indexOf(cell), i = rows.indexOf(row), cols = cellsOf(rows[0]).length;
-    var done = function () { saveEl(el); hideTableUi(); };
-    var th = cellsOf(rows[0])[k], cw = th && (/\bcw-(narrow|medium|wide|extra)\b/.exec(th.className || "") || [])[1] || "";
-    richMenu(x, y, [
-      { icon: "rowAbove", label: T.rowAbove, onClick: function () { addRow(table, i, false); done(); } },
-      { icon: "rowBelow", label: T.rowBelow, onClick: function () { addRow(table, i, true); done(); } },
-      { icon: "colLeft", label: T.colLeft, onClick: function () { addCol(table, k, false); done(); } },
-      { icon: "colRight", label: T.colRight, onClick: function () { addCol(table, k, true); done(); } },
-      { icon: "move", label: T.moveRowCol, sub: [
-        { icon: "up", label: T.moveRowUp, disabled: i < 2, onClick: function () { rows[i - 1].before(row); done(); } },
-        { icon: "down", label: T.moveRowDown, disabled: i < 1 || i >= rows.length - 1, onClick: function () { rows[i + 1].after(row); done(); } },
-        { icon: "colLeft", label: T.moveColLeft, disabled: k < 1, onClick: function () { eachInCol(table, k, function (c) { c.previousElementSibling.before(c); }); done(); } },
-        { icon: "colRight", label: T.moveColRight, disabled: k >= cols - 1, onClick: function () { eachInCol(table, k, function (c) { c.nextElementSibling.after(c); }); done(); } }] },
-      { icon: "width", label: T.colWidth, sub: [["narrow", T.wNarrow], ["medium", T.wMedium], ["wide", T.wWide], ["extra", T.wExtra], ["", T.wAuto]].map(function (w) {
-        return { label: w[1], active: cw === w[0], onClick: function () { setWidth(table, k, w[0]); done(); } };
-      }) },
-      { sep: true },
-      { icon: "delRow", label: T.delRow, disabled: i < 1 || rows.length < 3, onClick: function () { row.remove(); done(); } },
-      { icon: "delCol", label: T.delCol, disabled: cols < 2, onClick: function () { eachInCol(table, k, function (c) { c.remove(); }); done(); } },
-      { icon: "trash", label: T.delTable, danger: true, onClick: function () { hideTableUi(); removeBlock(id); } },
-      { sep: true },
-      { icon: "sortAsc", label: T.sortAsc, onClick: function () { sortRows(table, k, 1); done(); } },
-      { icon: "sortDesc", label: T.sortDesc, onClick: function () { sortRows(table, k, -1); done(); } },
-      { sep: true },
-      { icon: "alignL", label: T.alignL, onClick: function () { eachInCol(table, k, function (c) { c.style.textAlign = ""; }); done(); } },
-      { icon: "alignC", label: T.alignC, onClick: function () { eachInCol(table, k, function (c) { c.style.textAlign = "center"; }); done(); } },
-      { icon: "alignR", label: T.alignR, onClick: function () { eachInCol(table, k, function (c) { c.style.textAlign = "right"; }); done(); } },
-      { sep: true },
-      swatchRow(function (c) { paint(cell, c); done(); }),
-      { sep: true },
-      { icon: "dropdown", label: T.dropdown, onClick: function () { Promise.resolve(itemByKey("dropdown").chip()).then(function (c) { if (c) chipInCell(cell, c); }); } },
-      { icon: "date", label: T.date, onClick: function () { chipInCell(cell, "{{date:" + new Date().toISOString().slice(0, 10) + "}}"); } }
-    ], 0, from);
-  }
-  page.addEventListener("contextmenu", function (e) {
-    var cell = live && cellOf(e.target);
-    if (!cell || !cell.closest(".doc-blk[contenteditable=true]")) return;
-    e.preventDefault();
-    tableMenu(cell, e.clientX, e.clientY);
-  });
-
-  // The table's handles: a pill on the hovered row's left edge and the hovered column's top edge,
-  // a + bar when the pointer nears the bottom or right edge, a … menu, and ⋮⋮ to move the table.
-  var PLUS = kit.icon("plus");
-  var GRIP_V = kit.icon("gripper");
-  function uiBtn(cls, label, html) {
-    var b = h("button", { type: "button", "class": "doc-tui " + cls, "data-comment-hide": "", title: label, "aria-label": label, html: html || "", hidden: true });
-    b.addEventListener("mousedown", function (e) { e.preventDefault(); });
-    document.body.appendChild(b);
-    return b;
-  }
-  var tui = { row: uiBtn("doc-tui-row", T.rowMenu), col: uiBtn("doc-tui-col", T.colMenu),
-    addRow: uiBtn("doc-tui-addrow", T.addRow, PLUS), addCol: uiBtn("doc-tui-addcol", T.addCol, PLUS) };
-  var tState = { table: null, row: 0, col: 0 };
-  function hideTableUi() { Object.keys(tui).forEach(function (k) { tui[k].hidden = true; }); tState.table = null; }
-  function place(b, x, y, w, hh) { b.hidden = false; b.style.left = x + "px"; b.style.top = y + "px"; if (w != null) b.style.width = w + "px"; if (hh != null) b.style.height = hh + "px"; }
-  function showTableUi(table, cell, px, py) {
-    tState.table = table;
-    var tr = table.getBoundingClientRect();
-    if (cell) {
-      var row = cell.parentNode, rr = row.getBoundingClientRect();
-      tState.row = rowsOf(table).indexOf(row); tState.col = cellsOf(row).indexOf(cell);
-      place(tui.row, tr.left - 4, rr.top + rr.height / 2 - 9);
-      var head = cellsOf(rowsOf(table)[0])[tState.col], hr = head ? head.getBoundingClientRect() : cell.getBoundingClientRect();
-      place(tui.col, hr.left + hr.width / 2 - 9, tr.top - 4);
-    }
-    // The two "add" bars follow one rule: the bar under the table shows from the last row (and below it),
-    // the bar beside it from the last column (and right of it).
-    var rows = rowsOf(table);
-    var nearRow = cell ? cell.parentNode === rows[rows.length - 1] : py != null && py > tr.bottom - 4;
-    var nearCol = cell ? !cell.nextElementSibling : px != null && px > tr.right - 4;
-    if (nearRow) place(tui.addRow, tr.left, tr.bottom + 2, tr.width); else if (!tui.addRow.matches(":hover")) tui.addRow.hidden = true;
-    if (nearCol) place(tui.addCol, tr.right + 2, tr.top, null, tr.height); else if (!tui.addCol.matches(":hover")) tui.addCol.hidden = true;
-  }
-  tui.row.addEventListener("click", function (e) {
-    var t = tState.table; if (!t) return;
-    var c = cellsOf(rowsOf(t)[tState.row])[0]; if (c) tableMenu(c, e.clientX + 8, e.clientY, tui.row);
-  });
-  tui.col.addEventListener("click", function (e) {
-    var t = tState.table; if (!t) return;
-    var c = cellsOf(rowsOf(t)[0])[tState.col]; if (c) tableMenu(c, e.clientX, e.clientY + 10, tui.col);
-  });
-  tui.addRow.addEventListener("click", function () {
-    var t = tState.table; if (!t) return;
-    var tr = addRow(t, rowsOf(t).length - 1, true), el = t.closest(".doc-blk");
-    saveEl(el); el.focus(); E.placeCaret(tr.firstChild, true);
-    var r = t.getBoundingClientRect(); place(tui.addRow, r.left, r.bottom + 2, r.width); // the bar moves with the table's new edge
-  });
-  tui.addCol.addEventListener("click", function () {
-    var t = tState.table; if (!t) return;
-    addCol(t, 999, true);
-    var el = t.closest(".doc-blk"), head = cellsOf(rowsOf(t)[0]);
-    saveEl(el); el.focus(); E.placeCaret(head[head.length - 1], true); // the caret goes to the new column, as it does to a new row
-    var r = t.getBoundingClientRect(); place(tui.addCol, r.right + 2, r.top, null, r.height); // the bar moves with the table's new edge
-  });
+  // ------------------------------------------------------------------ tables (tables.js)
+  function toComment(id, words) { hm.comment({ selector: "#blk-" + id, text: words.trim().slice(0, 200), label: "text", tab: tab().id }, blockEl(id)); } // its form opens beside the block
+  var tables = window.docTables({ T: T, h: h, kit: kit, lang: L, page: page, blockEl: blockEl, live: live, canComment: !!(hm && hm.comment), comment: toComment, richMenu: richMenu, keepTyped: keepTyped, save: saveEl,
+    zoom: function () { return zoom; },
+    rangeChanged: function () { clearTimeout(selTimer); selTimer = setTimeout(showSelBar, 200); },
+    inlineHtml: function (text) { return md.inline(md.parseInline(text), imgSrc, R); },
+    todayChip: function () { return itemByKey("date").chip(); },
+    dropdownFor: function (name) { var chip = itemByKey("dropdown").chip(name); return { then: function (use) { chip.then(function (made) { if (!trying) use(made); }); } }; },
+    removeTable: function (id) { removeBlock(id); if (mode === "edit") offerUndo(T.deleted); } });
+  var cellOf = tables.cellOf;
 
   // ⋮⋮ beside a table: drag it to another place, or click for its menu.
   var drag = null, dropLine = h("div", { "class": "doc-dropline", hidden: true });
   document.body.appendChild(dropLine);
-  // ⋮⋮ and + beside every block, as in Notion: + adds a block below and opens the / menu; ⋮⋮ drags it or opens its menu.
+  // ⋮⋮ beside an object (a table, code, a callout, a chart, a picture...), never beside plain words: it drags the block or opens its menu.
   // data-comment-hide: hover-only, not shown while a comment is picked or written (bridge.js)
   var gut = { el: h("div", { "class": "doc-gutter", "data-comment-hide": "", hidden: true }), id: null };
-  gut.plus = h("button", { type: "button", "class": "doc-g-plus", title: T.addBelow, "aria-label": T.addBelow, html: PLUS });
-  gut.grip = h("button", { type: "button", "class": "doc-g-grip", title: T.blockMenu, "aria-label": T.blockMenu, html: GRIP_V });
-  gut.el.append(gut.plus, gut.grip);
+  gut.grip = h("button", { type: "button", "class": "doc-g-grip", title: T.blockMenu, "aria-label": T.blockMenu, html: kit.icon("gripper") });
+  gut.grip.addEventListener("mousedown", function (e) { e.preventDefault(); });
+  gut.fold = h("button", { type: "button", "class": "doc-g-fold", title: T.fold, "aria-label": T.fold, html: kit.icon("caretRight"), onclick: function () { var id = gut.id; blocks.fold(id); showGutter(blockEl(id)); } });
+  gut.fold.addEventListener("mousedown", function (e) { e.preventDefault(); });
+  gut.el.append(gut.grip, gut.fold);
   document.body.appendChild(gut.el);
-  [gut.plus, gut.grip].forEach(function (b) { b.addEventListener("mousedown", function (e) { e.preventDefault(); }); });
+  function isObject(b) { var text = s(b.md); return isCode(text) || /^(\||\[?!\[|---$|>\s*\[!)/.test(text); }
   function hideGutter() { gut.el.hidden = true; gut.id = null; }
-  function showGutter(el) {
-    var r = el.getBoundingClientRect(), first = el.firstElementChild, cs = getComputedStyle(first || el);
-    var lh = parseFloat(cs.lineHeight); if (!isFinite(lh)) lh = (parseFloat(cs.fontSize) || 16) * 1.5;
-    var ft = first ? first.getBoundingClientRect().top + (parseFloat(cs.paddingTop) || 0) : r.top;
-    if (first && /^(TABLE|DIV|FIGURE|PRE)$/.test(first.tagName)) lh = 32;
-    // + and ⋮⋮ keep a clear 6 px from the block; a narrow pane has room for ⋮⋮ only (its menu then offers "add
-    // below"); with no room for that either, none shows.
-    var GAP = 6, roomy = r.left - 45 - GAP >= 0;
-    if (!roomy && r.left - 22 - GAP < 0) { hideGutter(); return; }
+  function showGutter(el) { // a heading has the chevron that folds its section, an object its handle
+    var r = el.getBoundingClientRect(), first = el.firstElementChild, heading = blocks.levelOf(el) > 0;
+    if (r.left < 28) { hideGutter(); return; } // no room beside it
     gut.id = el.getAttribute("data-block"); gut.el.hidden = false;
-    gut.plus.hidden = !roomy;
-    gut.el.style.left = (r.left - (roomy ? 45 : 22) - GAP) + "px"; gut.el.style.top = (ft + Math.min(lh, 40) / 2 - 12) + "px";
+    gut.el.style.left = r.left - 28 + "px"; gut.el.style.top = (heading ? el : first || el).getBoundingClientRect().top + (heading ? parseFloat(getComputedStyle(first).lineHeight) / 2 - 12 : 4) + "px";
+    gut.grip.hidden = heading; gut.fold.hidden = !heading; gut.fold.setAttribute("aria-expanded", String(!blocks.isFolded(gut.id)));
   }
-  function addBelow(id) {
-    if (realIds[id]) id = realIds[id];
-    var tmp = mode === "suggest" ? null : showNew(id, "", "end");
-    if (tmp) unsent[tmp] = { after: id, aprevs: [id].concat(prevsOf(id)) };
-    var made = tmp ? Promise.resolve(tmp) : insertBlock(id, "", "end");
-    var el = document.activeElement && document.activeElement.closest && document.activeElement.closest(".doc-blk");
-    // after this click has passed the page's close-on-click; Esc on that menu takes the block back while it is
-    // still empty (V6h: an empty paragraph left behind)
-    if (el) setTimeout(function () { slash.show(el, "/", true); slash.made = mode === "suggest" ? null : { made: made, after: id }; }, 0);
-  }
-  gut.plus.addEventListener("click", function () { var id = gut.id; if (!id) return; hideGutter(); addBelow(id); });
   gut.grip.addEventListener("mousedown", function (e) {
     var el = gut.id && blockEl(gut.id); if (!el) return;
     drag = { el: el, id: gut.id, x: e.clientX, y: e.clientY, moved: false, after: undefined };
@@ -1463,10 +1995,9 @@
   function hoverUi() {
     var e = hoverEv; hoverRaf = 0; hoverEv = null;
     if (!e || drag) return;
-    if (!live || menuOpen()) return;
-    if (bar.contains(e.target)) { hideGutter(); if (tState.table) hideTableUi(); return; } // nothing of the page's floats over its bar
-    if (e.target === tui.addRow || tui.addRow.contains(e.target)) { tui.addCol.hidden = true; return; } // on one bar: the other goes
-    if (e.target === tui.addCol || tui.addCol.contains(e.target)) { tui.addRow.hidden = true; return; }
+    if (menuOpen()) return;
+    var canEdit = live && mode !== "view";
+    if (inBars(e.target)) { hideGutter(); tables.hide(); return; } // nothing of the page's floats over its bars
     if (e.target.closest && e.target.closest(".doc-tui, .doc-gutter")) return;
     var pr0 = page.getBoundingClientRect(), over = null;
     if (e.clientX > pr0.left - 64 && e.clientX < pr0.right + 20) {
@@ -1474,24 +2005,21 @@
       if (over && !page.contains(over)) over = null;
       if (!over) over = Array.prototype.find.call(page.querySelectorAll(".doc-blk[data-block]"), function (x) { var r = x.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom; }) || null;
     }
-    if (over && !/^tmp-/.test(over.getAttribute("data-block"))) showGutter(over); else if (!gut.el.matches(":hover")) hideGutter();
-    var cell = cellOf(e.target), table = cell ? cell.closest("table") : null;
-    if (table && table.closest(".doc-blk[contenteditable=true]")) showTableUi(table, cell, e.clientX, e.clientY);
-    else if (tState.table) {
-      var tr = tState.table.getBoundingClientRect();
-      if (e.clientX < tr.left - 34 || e.clientX > tr.right + 44 || e.clientY < tr.top - 20 || e.clientY > tr.bottom + 26) hideTableUi();
-      else showTableUi(tState.table, null, e.clientX, e.clientY);
-    }
+    var overBlock = over && !/^tmp-/.test(over.getAttribute("data-block")) && blockOf(over.getAttribute("data-block"));
+    if (overBlock && (blocks.levelOf(over) || (canEdit && isObject(overBlock)))) showGutter(over); else if (!gut.el.matches(":hover")) hideGutter();
+    if (canEdit) { tables.hover(e); blocks.hover(e, over); }
   }
   document.addEventListener("mouseup", function (e) {
     if (!drag) return;
     var d = drag; drag = null;
     dropLine.hidden = true; d.el.classList.remove("is-dragging");
-    if (!d.moved) { var gr = gut.grip.getBoundingClientRect(); blockMenu(d.id, gr.left, gr.bottom + 4, gut.grip); return; }
-    moveBlock(d.id, d.after);
+    var together = blocks.picked().indexOf(d.id) >= 0;
+    if (!d.moved) { var gr = gut.grip.getBoundingClientRect(); if (!together) blocks.setPick(d.id); blockMenu(d.id, gr.left, gr.bottom + 4, gut.grip); return; }
+    if (together) moveBlocks(blocks.picked(), d.after); else moveBlock(d.id, d.after);
   });
   window.addEventListener("scroll", function () {
-    hideTableUi(); hideGutter(); closePopover();
+    tables.hide(); hideGutter(); blocks.hideSize(); closePopover();
+    if (!links.isField()) links.close();
     if (slash.open) { // the / menu stays with its line, and goes when the line passes under the bar
       if (slash.block && slash.block.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom) slash.close(); else slash.update();
     }
@@ -1502,65 +2030,155 @@
     if (i < 0 || after === undefined) return;
     var prev = i > 0 ? tab().blocks[i - 1].id : null;
     if (after === prev || after === id) return;
-    commit();
-    var b = tab().blocks.splice(i, 1)[0];
-    tab().blocks.splice(after ? indexOf(after) + 1 : 0, 0, b);
-    render();
-    edit([{ op: "move", block: id, after: after }]);
+    changeBlocks([{ op: "move", block: id, after: after }]);
   }
-  // Turn a block into another kind: its words stay, its marks change.
-  function turnInto(id, kind) {
-    var b = blockOf(id);
-    if (!b) return;
-    var el = blockEl(id);
-    if (focused && focused.id === id && el) b.md = mdOf(el);
-    var lines = b.md.split("\n").map(function (l) { return l.replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d{1,9}[.)]\s+)/, "").trim(); }).filter(Boolean);
+  function moveBlocks(ids, after) {
+    if (after === undefined || ids.indexOf(after) >= 0) return;
+    changeBlocks(ids.map(function (id, i) { return { op: "move", block: id, after: i ? ids[i - 1] : after }; }));
+  }
+  function removeBlocks(ids) {
+    var all = ids.length >= tab().blocks.length; // a tab always has a block
+    changeBlocks(ids.map(function (id, i) { return all && !i ? { op: "replace", block: id, md: "" } : { op: "delete", block: id }; }));
+    if (mode === "edit") offerUndo(T.deleted);
+  }
+  /** Whole blocks moved or removed: one edit and one step, or in Suggesting mode proposals. */
+  function changeBlocks(ops) {
+    commit();
+    if (mode === "suggest") return propose(ops);
+    var sent = edit(ops); // first: it notes where they were
+    tab().blocks = replayOps(tab().blocks, [{ via: "edit", ops: ops }], realIds);
+    patch();
+    return sent;
+  }
+  /** New words for blocks of several tabs ([{tab, id, md}]), as one step. */
+  function changeInTabs(changes) {
+    commit();
+    changes.forEach(function (c) { c.had = c.tab.blocks.find(function (b) { return b.id === c.id; }).md; });
+    function put(text) { // "md" or "had"
+      tabs.forEach(function (t) {
+        var ops = changes.filter(function (c) { return c.tab.id === t.id; }).map(function (c) { return { op: "replace", block: c.id, md: c[text] }; });
+        if (!ops.length) return;
+        t.known = replayOps(t.known || t.blocks, [{ via: "edit", ops: ops }], realIds);
+        t.blocks = replayOps(t.blocks, [{ via: "edit", ops: ops }], realIds);
+        enqueue("edit", ops, t.rev, { t: t });
+      });
+      patch();
+    }
+    put("md");
+    noteOther({ check: async function (redo) {
+      await freshTabs();
+      return changes.every(function (c) {
+        var t = tabs.find(function (one) { return one.id === c.tab.id; }), b = t && t.blocks.find(function (one) { return one.id === c.id; });
+        return !!b && s(b.md) === s(redo ? c.had : c.md);
+      });
+    }, back: async function () { put("had"); }, again: async function () { put("md"); } });
+  }
+  /** Suggesting mode, and a change no suggestion can hold (a tab, a setting, a dropdown's options): said, and not made. */
+  function cannotSuggest() { if (mode === "suggest") kit.toast(T.noSuggest); return mode === "suggest"; }
+  /** Can the caret stand in it? Not in a picture, a rule, a chart: those are picked whole. */
+  function takesCaret(id) { var b = blockOf(id); return !!b && editable(b) && !/^([-*_])(\s*\1){2,}$/.test(s(b.md)) && !window.docBlocks.readPicture(b.md); }
+  var blocks = window.docBlocks({ T: T, h: h, page: page, blocks: function () { return tab().blocks; }, indexOf: indexOf, blockEl: blockEl, textOf: textOf, rewrite: rewrite, commit: commit, ask: ask,
+    takesCaret: takesCaret, focusBlock: focusBlock, focusedId: function () { return focused && focused.id; }, canEdit: function () { return live && mode !== "view"; },
+    moveBlocks: moveBlocks, removeBlocks: removeBlocks, insertAfter: function (id) { insertBlock(id, "", "start"); }, blockMenu: function (id, x, y) { blockMenu(id, x, y); }, menuOpen: menuOpen,
+    html: function (text) { return md.html(md.parse(text), imgSrc, { date: fmtDate }); } });
+  /** A block's Markdown as another kind: its words stay, its marks change. nth: its place among those turned together (a numbered
+   *  list counts on). null: a table, a picture, a chart, a section still to write is no words to turn. */
+  function turned(id, kind, nth) {
+    var text = textOf(id), code = /^(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n?\1$/.exec(s(text));
+    if (!takesCaret(id) || md.parse(text).some(function (b) { return b.t === "table" || b.t === "fndef"; })) return null;
+    if (code && kind === "code") return text;
+    if (code) text = importMd("", code[2]);
+    var lines = text.split("\n").map(function (l) { return l.replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d{1,9}[.)]\s+)/, "").replace(/^\[!toggle\][-+]?\s*/i, "").trim(); })
+      .filter(function (l) { return l && !/^\[!\w+\]$/.test(l); }); // a callout's kind line is no words of its own
     if (!lines.length) lines = [""];
     var one = lines.join(" ");
-    var out = { text: lines.join("\n\n"), h1: "# " + one, h2: "## " + one, h3: "### " + one,
-      bullets: lines.map(function (l) { return "- " + l; }).join("\n"), numbers: lines.map(function (l, n) { return (n + 1) + ". " + l; }).join("\n"),
+    if (kind === "code") lines = lines.map(function (l) { return md.plain(md.parseInline(l)); });
+    return { text: lines.join("\n\n"), h1: "# " + one, h2: "## " + one, h3: "### " + one,
+      bullets: lines.map(function (l) { return "- " + l; }).join("\n"), numbers: lines.map(function (l, n) { return (nth + n + 1) + ". " + l; }).join("\n"),
       checklist: lines.map(function (l) { return "- [ ] " + l; }).join("\n"), quote: lines.map(function (l) { return "> " + l; }).join("\n"),
-      code: "```\n" + lines.join("\n") + "\n```" }[kind];
-    if (out == null || out === b.md) return;
-    if (focused && focused.id === id) { clearTimeout(focused.timer); focused = null; }
-    writeBlock(id, out);
-    if (mode !== "suggest" && el) { drawBlock(blockOf(id), el); drawToc(); }
+      code: "```\n" + lines.join("\n") + "\n```", toggle: "> [!toggle]- " + lines[0] + (lines.length > 1 ? "\n> " + lines.slice(1).join("\n>\n> ") : "") }[kind];
   }
+  /** Other Markdown for several blocks (next(id, nth): null leaves one as it is): one step, the caret kept in its words. */
+  function changeTexts(ids, next) {
+    keepTyped();
+    var ops = [], home = focused && focused.id, at = home ? caretOffset(blockEl(home)) : -1;
+    ids.forEach(function (id) {
+      var text = blockOf(id) ? next(id, ops.length) : null;
+      if (text !== null && text !== textOf(id)) ops.push({ op: "replace", block: id, md: text });
+    });
+    if (!ops.length) return;
+    changeBlocks(ops);
+    var mine = mode === "suggest" && ops.find(function (o) { return o.block === home; });
+    if (mine) typeOn(home, mine.md);
+    var el = home && blockEl(home), target = el && (el.getAttribute("contenteditable") === "true" ? el : el.querySelector("[contenteditable=plaintext-only]"));
+    if (!target || at < 0) return;
+    target.focus({ preventScroll: true });
+    if (!focused) focused = track(home, el); // it had the focus all along: no event said so
+    caretAtOffset(target, at);
+  }
+  function turnInto(ids, kind) {
+    changeTexts(ids, function (id, nth) { return turned(id, kind, nth); });
+    if (kind === "toggle") ids.forEach(openNew);
+  }
+  /** The blocks a key is about: those picked, those the selection reaches, or the one with the caret. */
+  function blocksHere() {
+    var chosen = selectedBlocks(), whole = blocks.picked();
+    return whole.length ? whole : chosen ? chosen.ids : focused ? [focused.id] : [];
+  }
+  /** side: "" (left), "center", "right" or "justify" (words only): a table's columns, a picture, paragraphs and headings. */
+  function alignHere(side) {
+    var r = E.caretRange(), cell = inEditable() && cellOf(r.startContainer);
+    if (cell) { if (side !== "justify") tables.alignItems(cell)[["", "center", "right"].indexOf(side)].onClick(); return; }
+    changeTexts(blocksHere(), function (id) {
+      var picture = window.docBlocks.readPicture(textOf(id));
+      if (picture) { if (side === "justify") return null; picture.align = side; return window.docBlocks.writePicture(picture); }
+      return lineMd(textOf(id), { align: side });
+    });
+  }
+  /** spacing: 100, 115 or 200 percent; 0: the doc's own. */
+  function spaceHere(spacing) { changeTexts(blocksHere(), function (id) { return lineMd(textOf(id), { spacing: spacing }); }); }
+  /** A paragraph's or heading's Markdown with these of its {align, spacing} changed; null: it is neither. */
+  function lineMd(text, change) {
+    var all = md.parse(text), parsed = all[0];
+    if (!parsed || !/^[hp]$/.test(parsed.t) || all.length > 1 || window.docBlocks.readPicture(text)) return null;
+    var mark = (/^\s*#{1,6}\s+/.exec(text) || [""])[0], words = text.slice(mark.length).trim(), look = Object.assign(lineLook(parsed), change);
+    if (parsed.align || parsed.spacing) words = words.replace(/^\[([\s\S]*)\]\{[^{}]*\}$/, "$1");
+    var marks = [look.align, look.spacing && "lh-" + look.spacing].filter(Boolean);
+    return mark + (marks.length && words ? "[" + words + "]{." + marks.join(" .") + "}" : words);
+  }
+  function lineLook(parsed) { return { align: parsed.align || "", spacing: parsed.spacing || 0 }; }
+  var PLAIN_LINE = { align: "", spacing: 0 };
   var TURN = [["text", "text", function () { return T.text; }], ["h1", "h1", function () { return T.h1; }], ["h2", "h2", function () { return T.h2; }], ["h3", "h3", function () { return T.h3; }],
     ["bullets", "bullets", function () { return T.bullets; }], ["numbers", "numbers", function () { return T.numbers; }], ["checklist", "checklist", function () { return T.checklist; }],
-    ["quote", "quote", function () { return T.quote; }], ["code", "code", function () { return T.codeBlock; }]];
+    ["quote", "quote", function () { return T.quote; }], ["code", "code", function () { return T.codeBlock; }], ["toggle", "caret", function () { return T.toggle; }]];
+  function openNew(id) { var toggle = blockEl(id) && blockEl(id).querySelector(".toggle"); if (toggle) blocks.openToggle(toggle, true); } // a toggle just made is open here
   function blockMenu(id, x, y, from) {
     var b = blockOf(id), el = blockEl(id);
     if (!b) return;
-    var plain = !isWidget(b.md) && !/^\s*\|/.test(b.md) && !isCode(b.md) && pendingOf(b.md) === null && editable(b);
-    var i = indexOf(id), items = [];
-    if (plain) items.push({ icon: "turn", label: T.turnInto, sub: TURN.map(function (k) { return { icon: k[1], label: k[2](), onClick: function () { turnInto(id, k[0]); } }; }) }, { sep: true });
-    if (live) items.unshift({ icon: "hermes", label: T.askBlock, onClick: function () { askBlock(id); } }, { sep: true });
-    items.push(
-      { icon: "plus", label: T.addBelow, onClick: function () { addBelow(id); } },
-      { icon: "duplicate", label: T.duplicate, onClick: function () { insertBlock(id, b.md, null); } },
-      { icon: "up", label: T.moveUp, disabled: i < 1, onClick: function () { moveBlock(id, i > 1 ? tab().blocks[i - 2].id : null); } },
-      { icon: "down", label: T.moveDown, disabled: i >= tab().blocks.length - 1, onClick: function () { moveBlock(id, tab().blocks[i + 1].id); } });
-    if (hm.comment) items.push({ icon: "comment", label: T.comment, onClick: function () { hm.comment({ selector: "#blk-" + id, text: (el ? el.textContent : "").trim().slice(0, 200), label: "text", tab: tab().id }); } });
-    items.push({ sep: true }, { icon: "trash", label: T.del, danger: true, onClick: function () { hideTableUi(); hideGutter(); removeBlock(id); } });
-    hideTableUi();
+    var text = s(b.md), items = [], picked = blocks.picked();
+    if (picked.length > 1 && picked.indexOf(id) >= 0) {
+      return richMenu(x, y, [{ icon: "hermes", label: T.askBlock, onClick: function () { askBlock(id, picked); } }, { sep: true },
+        { icon: "trash", label: T.delBlocks.replace("{n}", picked.length), danger: true, onClick: function () { blocks.clearPick(); removeBlocks(picked); } }], 0, from);
+    }
+    if (hm.comment) items.push({ icon: "comment", label: T.comment, onClick: function () { toComment(id, el ? el.textContent : ""); } });
+    items.push({ icon: "hermes", label: T.askBlock, onClick: function () { askBlock(id); } });
+    if (isCode(text) && !isWidget(text)) items.push({ icon: "duplicate", label: T.copyCode, onClick: function () { copyCode(blockEl(id)); } },
+      { icon: "code", label: T.setLang, sub: CODE_LANGS.map(function (lang) { return { label: lang || T.plainText, active: lang === codeLangOf(text), onClick: function () { setCodeLang(id, lang); } }; }) });
+    items = items.concat(blocks.pictureItems(id));
+    items.push({ sep: true }, { icon: "trash", label: T.del, danger: true, onClick: function () { tables.hide(); hideGutter(); removeBlock(id); if (mode === "edit") offerUndo(T.deleted); } });
+    tables.hide();
     richMenu(x, y, items, 0, from);
   }
 
-  function askBlock(id) { // ask Hermes about one whole block
-    var el = blockEl(id);
-    if (!el) return;
-    var r = el.getBoundingClientRect();
-    selBar.hidden = false;
-    selBar.style.top = r.bottom + 6 + "px"; selBar.style.left = Math.max(8, r.left) + "px";
-    askEdit({ ids: [id], text: el.textContent.trim().slice(0, 600), rect: r });
+  function askBlock(id, more) { // ask Hermes about one whole block, or all those picked with it
+    if (blockEl(id)) askEdit({ ids: more || [id], text: (more || [id]).map(function (one) { return blockEl(one).textContent.trim(); }).join("\n").slice(0, 600) });
   }
 
   // ------------------------------------------------------------------ checkboxes, chips, widgets, pending sections
   page.addEventListener("change", function (e) {
     if (e.target.type !== "checkbox") return;
     var li = e.target.closest("li"), el = e.target.closest(".doc-blk[data-block]");
-    if (!li || !el || !live) return;
+    if (!li || !el || !live || mode === "view") return;
     li.classList.toggle("done", e.target.checked);
     if (!focused || focused.id !== el.getAttribute("data-block")) focused = track(el.getAttribute("data-block"), el);
     save(false);
@@ -1575,18 +2193,21 @@
     return { id: el.getAttribute("data-block"), src: src, nth: same.indexOf(chip) };
   }
   function chipChanged(place, src) {
-    var b = blockOf(place.id);
-    if (!b) return;
-    var el = blockEl(place.id);
-    if (focused && focused.id === place.id && el) { var now = mdOf(el); if (now !== b.md) b.md = now; } // keep what was typed
-    var k = -1, at = -1;
-    for (var i = 0; i <= place.nth; i++) { at = b.md.indexOf(place.src, k + 1); if (at < 0) return; k = at; }
-    var next = b.md.slice(0, at) + src + b.md.slice(at + place.src.length);
-    if (focused && focused.id === place.id) focused = null;
-    writeBlock(place.id, next).then(function () { redrawOne(place.id); });
-    if (mode !== "suggest") { b.md = next; if (el) drawBlock(b, el); }
+    var text = textOf(place.id), at = -1;
+    for (var i = 0; i <= place.nth; i++) { at = text.indexOf(place.src, at + 1); if (at < 0) return; }
+    rewrite(place.id, text.slice(0, at) + src + text.slice(at + place.src.length));
   }
   page.addEventListener("click", function (e) {
+    var tocLink = e.target.closest(".w-toc a");
+    if (tocLink) { e.preventDefault(); goToHeading(tocLink); return; }
+    var link = e.target.closest(".doc-blk a[href]"), href = link && link.getAttribute("href");
+    if (link && !link.closest(".fn-ref, .chip") && (href[0] === "#" || (live && mode !== "view"))) {
+      e.preventDefault();
+      if (!live || mode === "view") openLink(href);
+      else if (window.getSelection().isCollapsed) links.card(link, { open: function () { openLink(href); }, edit: link.isContentEditable && function () { editLink(link); }, remove: link.isContentEditable && function () { unlink(link); } });
+      return;
+    }
+    if (mode === "view") return; // read-only: no widget source, chip menu or decision here
     var drop = e.target.closest("[data-drop]");
     if (drop) { removeBlock(drop.getAttribute("data-drop")); render(); return; }
     var src = e.target.closest(".w-src");
@@ -1602,37 +2223,52 @@
     var m = /^\{\{(?:date:(\d{4}-\d{2}-\d{2})|@(.*)|select:([^=]*)=(.*))\}\}$/.exec(chip.getAttribute("data-md") || "");
     if (!m) return;
     var r = chip.getBoundingClientRect(), place = chipPlace(chip);
-    hideTableUi(); hideGutter();
+    tables.hide(); hideGutter();
     if (m[1]) {
       closePopover();
-      var inp = h("input", { type: "date", value: m[1], "class": "doc-dateinp" });
-      popover = h("div", { "class": "doc-pop" }, [inp]);
+      var home = chip.closest(".doc-blk[data-block]"), calendar = chips.calendar(m[1], function (day) { chipChanged(place, "{{date:" + day + "}}"); closePopover(); focusBlock(place.id, true); }, function () { closePopover(); home.focus(); });
+      popover = h("div", { "class": "doc-pop" }, [calendar.el]);
       document.body.appendChild(popover);
-      popover.style.left = r.left + "px"; popover.style.top = r.bottom + 4 + "px";
-      inp.focus(); try { inp.showPicker(); } catch (_) {}
-      inp.addEventListener("change", function () {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(inp.value)) return;
-        chipChanged(place, "{{date:" + inp.value + "}}");
-        closePopover();
-      });
+      popover.style.left = Math.max(8, Math.min(r.left, innerWidth - popover.offsetWidth - 8)) + "px";
+      popover.style.top = (r.bottom + 4 + popover.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - popover.offsetHeight - 4) : r.bottom + 4) + "px";
+      calendar.focus();
       setTimeout(function () { document.addEventListener("mousedown", function out(ev) { if (popover && !popover.contains(ev.target)) { closePopover(); document.removeEventListener("mousedown", out, true); } }, true); }, 0);
       return;
     }
     if (m[3] != null) {
       var name = m[3].trim(), opts = optionsOf(name);
-      menuAt(r.left, r.bottom + 4, opts.map(function (o, i) {
-        return { on: o === m[4].trim(), label: o, onClick: function () {
-          chipChanged(place, "{{select:" + name + "=" + o + "}}");
-        } };
-      }).concat([{ label: T.editOptions, onClick: function () {
-        ask(T.optionsAsk, opts.join(", ")).then(function (v) {
-          if (v == null) return;
-          var list = v.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
-          selects[name] = list;
-          edit([{ op: "set_select", name: name, options: list }]).then(function () { render(); });
+      var choose = function (option) { chipChanged(place, "{{select:" + name + "=" + option + "}}"); };
+      richMenu(r.left, r.bottom + 4, opts.map(function (option) {
+        return { active: option === m[4].trim(), label: option, pill: chips.colorOf(opts, option), onClick: function () { choose(option); } };
+      }).concat([{ sep: true }, { icon: "plus", label: T.addOption, onClick: function () {
+        if (cannotSuggest()) return;
+        ask(T.optionAsk, "").then(function (option) {
+          option = option && option.replace(/[{}=,]/g, "").trim();
+          if (!option) return;
+          if (opts.indexOf(option) < 0) setOptions(name, opts.concat([option]));
+          choose(option);
         });
-      } }]));
+      } }, { icon: "pencil", label: T.editOptions, onClick: function () { editOptions(name); } }]));
     }
+  }
+  function editOptions(name) {
+    if (cannotSuggest()) return;
+    ask(T.optionsAsk, optionsOf(name).join(", ")).then(function (v) {
+      if (v == null) return;
+      var list = v.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+      setOptions(name, list);
+    });
+  }
+  function setOptions(name, list) {
+    var had = optionsOf(name);
+    function put(options) { if (trying) return edit([{ op: "set_select", name: name, options: options }]); selects[name] = options; optionsRead = null; return edit([{ op: "set_select", name: name, options: options }]).then(function () { render(); }); }
+    put(list);
+    noteOther({ check: async function (redo) { return String(optionsOf(name)) === String(redo ? had : list); }, back: function () { return put(had); }, again: function () { return put(list); } });
+  }
+  /** A ready-made dropdown: its options are kept with the doc once it is used. */
+  function readyChip(set) {
+    if (!optionsOf(set[0]).length) { if (cannotSuggest()) return null; selects[set[0]] = set[1]; optionsRead = null; edit([{ op: "set_select", name: set[0], options: set[1] }]); }
+    return "{{select:" + set[0] + "=}}";
   }
   // A chart's or a CSV's data, edited as a table: no JSON or CSV to know. The block keeps its source as text.
   function csvLine(cells) {
@@ -1641,7 +2277,7 @@
   function openData(el) {
     if (!el || !live) return;
     var id = el.getAttribute("data-block"), b = blockOf(id);
-    var m = /^(`{3,}|~{3,})\s*([\w+#.-]*)[^\n]*\n([\s\S]*?)\n?\1\s*$/.exec(s(b.md));
+    var m = /^(`{3,}|~{3,})\s*([\w+#.-]*)[^\n]*\n([\s\S]*?)\n?\1\s*$/.exec(s(textOf(id)));
     if (!m) return openSource(el);
     var fence = m[1], lang = m[2].toLowerCase(), body = m[3];
     if (focused && focused.id === id) { clearTimeout(focused.timer); focused = null; }
@@ -1662,20 +2298,18 @@
     }
     if (!rows.length) rows = [head.map(function () { return ""; })];
     var box = h("div", { "class": "doc-data" });
-    var meta = null;
+    var fields = {}, highlight = null;
     if (spec) {
-      var titleIn = h("input", { type: "text", "class": "doc-data-in", value: spec.title || "", placeholder: T.chartTitle, "aria-label": T.chartTitle });
-      var typeSel = h("select", { "class": "doc-data-in kit-select", "aria-label": T.chartType }, [["bar", T.cBar], ["line", T.cLine], ["area", T.cArea]].map(function (o) {
-        var op = h("option", { value: o[0], text: o[1] }); if ((spec.type || "bar") === o[0]) op.selected = true; return op; }));
-      var unitIn = h("input", { type: "text", "class": "doc-data-in doc-data-short", value: spec.unit || "", placeholder: T.chartUnit, "aria-label": T.chartUnit });
-      var hiSel = h("select", { "class": "doc-data-in kit-select", "aria-label": T.chartHighlight });
-      hiSel.addEventListener("change", function () { spec.highlight = hiSel.value || null; });
-      var srcIn = h("input", { type: "text", "class": "doc-data-in", value: spec.source || "", placeholder: T.chartSource, "aria-label": T.chartSource });
-      meta = h("div", { "class": "doc-data-meta" }, [
-        h("label", {}, [h("span", { text: T.chartTitle }), titleIn]), h("label", {}, [h("span", { text: T.chartType }), typeSel]),
-        h("label", {}, [h("span", { text: T.chartUnit }), unitIn]), h("label", {}, [h("span", { text: T.chartHighlight }), hiSel]),
-        h("label", { "class": "doc-data-wide" }, [h("span", { text: T.chartSource }), srcIn])]);
-      box.appendChild(meta);
+      var option = function (value, label) { return h("option", { value: value, text: label }); };
+      var textIn = function (value) { return h("input", { type: "text", "class": "doc-data-in", value: value || "" }); };
+      fields = { title: textIn(spec.title), type: h("select", { "class": "doc-data-in kit-select" }, [option("bar", T.cBar), option("line", T.cLine), option("area", T.cArea)]), unit: textIn(spec.unit),
+        highlight: h("select", { "class": "doc-data-in kit-select" }), source: textIn(spec.source) };
+      fields.type.value = spec.type || "bar";
+      highlight = spec.highlight == null ? "" : String(spec.highlight);
+      fields.highlight.addEventListener("change", function () { highlight = fields.highlight.value; });
+      box.appendChild(h("div", { "class": "doc-data-meta" }, [[T.chartTitle, "title"], [T.chartType, "type"], [T.chartUnit, "unit"], [T.chartHighlight, "highlight"], [T.chartSource, "source"]].map(function (f) {
+        return h("label", { "class": f[1] === "source" ? "doc-data-wide" : null }, [h("span", { text: f[0] }), fields[f[1]]]);
+      })));
     }
     var grid = h("table", { "class": "doc-data-grid" });
     var wrap = h("div", { "class": "doc-data-scroll" }, [grid]);
@@ -1713,10 +2347,9 @@
         tr.appendChild(h("td", { "class": "doc-data-side" }, rows.length > 1 ? [del(T.delRow, function () { readGrid(); rows.splice(i, 1); draw(); })] : []));
         grid.appendChild(tr);
       });
-      if (hiSel) {
-        var cur = spec.highlight == null ? "" : String(spec.highlight);
-        hiSel.replaceChildren.apply(hiSel, [h("option", { value: "", text: "—" })].concat(rows.map(function (r) { var o = h("option", { value: r[0], text: r[0] }); if (r[0] === cur) o.selected = true; return o; })));
-      }
+      if (!spec) return;
+      fields.highlight.replaceChildren.apply(fields.highlight, [option("", T.none)].concat(rows.map(function (r) { return option(r[0], r[0]); })));
+      fields.highlight.value = highlight;
     }
     draw();
     var addRow = h("button", { type: "button", "class": "doc-data-add", html: kit.icon("plus") + "<span>" + kit.esc(T.addRow) + "</span>" });
@@ -1729,30 +2362,28 @@
     box.appendChild(h("div", { "class": "doc-src-bar" }, [addRow, addCol, h("span", { "class": "doc-gap" }), srcB, cancelB, ok]));
     el.replaceChildren(box);
     var firstIn = box.querySelector("input"); if (firstIn) firstIn.focus();
-    var closed = false;
+    var closed = false, asOpened = written();
+    var leave = function () { if (el.isConnected && written() !== asOpened) finish(); else cancel(); };
+    leave.tryTyped = function () { if (!closed && el.isConnected && written() !== asOpened) rewrite(id, written()); };
+    openEditors.push(leave);
     function cancel() { if (closed) return; closed = true; el.removeAttribute("data-source"); drawBlock(blockOf(id) || b, el); }
-    function finish() {
-      if (closed) return; closed = true;
+    /** The block's Markdown with what the fields hold. */
+    function written() {
       readGrid();
       var keep = rows.filter(function (r) { return r.some(function (c) { return String(c).trim(); }); });
-      var out;
       if (spec) {
         var num = function (v) { var n = parseFloat(String(v).replace(/\s/g, "").replace(",", ".")); return isFinite(n) ? n : null; };
-        var next = { type: typeSel.value };
-        if (titleIn.value.trim()) next.title = titleIn.value.trim();
-        next.x = head[0] || "label";
-        next.y = head.length > 2 ? head.slice(1) : head[1] || "value";
-        if (unitIn.value.trim()) next.unit = unitIn.value.trim();
-        if (hiSel.value) next.highlight = hiSel.value;
+        var next = Object.assign({}, spec, { x: head[0] || "label", y: head.length > 2 ? head.slice(1) : head[1] || "value" });
+        for (var name in fields) if (fields[name].value.trim()) next[name] = fields[name].value.trim(); else delete next[name];
         next.data = keep.map(function (r) { var o = {}; o[next.x] = r[0]; head.slice(1).forEach(function (k, j) { o[k] = num(r[j + 1]); }); return o; });
-        if (srcIn.value.trim()) next.source = srcIn.value.trim();
-        out = fence + "chart\n" + JSON.stringify(next, null, 2) + "\n" + fence;
-      } else {
-        out = fence + "csv\n" + [head].concat(keep).map(csvLine).join("\n") + "\n" + fence;
+        return fence + "chart\n" + JSON.stringify(next, null, 2) + "\n" + fence;
       }
+      return fence + "csv\n" + [head].concat(keep).map(csvLine).join("\n") + "\n" + fence;
+    }
+    function finish() {
+      if (closed) return; closed = true;
       el.removeAttribute("data-source");
-      var cur = blockOf(id) || b;
-      if (out !== cur.md) { cur.md = out; drawBlock(cur, el); writeBlock(id, out); } else drawBlock(cur, el);
+      rewrite(id, written());
     }
     ok.addEventListener("click", finish);
     cancelB.addEventListener("click", cancel);
@@ -1764,27 +2395,30 @@
     if (!el || !live) return;
     var id = el.getAttribute("data-block"), b = blockOf(id);
     if (focused && focused.id === id) { clearTimeout(focused.timer); focused = null; }
+    var source = textOf(id);
     // The block shows its source as text: the rich editor keeps out of it until Done.
     el.setAttribute("data-source", ""); el.removeAttribute("contenteditable");
     var ta = h("textarea", { "class": "doc-src", spellcheck: "false", "aria-label": T.source });
     // A widget shows what is inside its fence (the formula, the rows): the fence itself is not the person's to keep right.
-    var fm = /^(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)\n?\1\s*$/.exec(s(b.md));
+    var fm = /^(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)\n?\1\s*$/.exec(s(source));
     ta.fenced = fm ? function (v) { return fm[1] + fm[2] + "\n" + v.replace(/\s+$/, "") + "\n" + fm[1]; } : null;
-    ta.value = fm ? fm[3] : b.md;
+    ta.value = fm ? fm[3] : source;
     var ok = h("button", { type: "button", "class": "doc-src-done", text: T.done });
     el.replaceChildren(h("div", { "class": "doc-src-box" }, [ta, h("div", { "class": "doc-src-bar" }, [h("span", { "class": "doc-src-hint", text: "Ctrl+Enter" }), ok])]));
     var size = function () { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; };
     size(); ta.focus();
     ta.addEventListener("input", size);
-    var done = false;
+    var done = false, asOpened = ta.value;
+    var written = function () { var v = ta.fenced ? ta.fenced(ta.value) : ta.value; return ta.value !== asOpened && (ta.fenced || v.trim()) ? v : textOf(id); };
     var finish = function () {
       if (done) return; done = true;
-      var v = ta.fenced ? ta.fenced(ta.value) : ta.value, cur = blockOf(id) || b;
+      var v = written();
       el.removeAttribute("data-source");
-      if ((ta.fenced || v.trim()) && v !== cur.md) { cur.md = v; drawBlock(cur, el); writeBlock(id, v); }
-      else drawBlock(cur, el);
-      drawToc();
+      rewrite(id, v);
     };
+    var leave = function () { if (el.isConnected) finish(); };
+    leave.tryTyped = function () { if (!done && el.isConnected) rewrite(id, written()); };
+    openEditors.push(leave);
     ok.addEventListener("click", finish);
     ta.addEventListener("keydown", function (e) { if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); finish(); } });
   }
@@ -1792,8 +2426,11 @@
   // ------------------------------------------------------------------ formatting (the selection bar and shortcuts)
   try { document.execCommand("styleWithCSS", false, false); } catch (_) {}
   function inEditable() { var r = E.caretRange(); return r && currentBlockEl() && currentBlockEl().getAttribute("contenteditable") === "true"; }
-  function after(fn) { var el = currentBlockEl(); fn(); if (el) scheduleSave(el); showSelBar(); }
-  function format(cmd) { if (!inEditable()) return; after(function () { document.execCommand(cmd); }); }
+  function after(fn) { var el = currentBlockEl(); keepTyped(); fn(); if (el) scheduleSave(el); keepTyped(); showSelBar(); }
+  function format(cmd) {
+    if (!inEditable()) return;
+    after(function () { if (tables.selected()) tables.eachSelected(function () { document.execCommand(cmd); }); else document.execCommand(cmd); });
+  }
   function wrapSel(tag, cls) {
     var r = E.caretRange(); if (!r || r.collapsed || !inEditable()) return;
     after(function () {
@@ -1824,6 +2461,38 @@
       var s0 = window.getSelection(), nr = document.createRange(); nr.selectNode(txt); s0.removeAllRanges(); s0.addRange(nr);
     });
   }
+  /** Superscript or subscript, taken off again when the caret or the words stand in one. */
+  function toggleScript(tag) {
+    var r = E.caretRange(); if (!r || !inEditable()) return;
+    var start = r.startContainer, home = (start.nodeType === 1 ? start : start.parentNode).closest("sup:not([data-md]), sub");
+    if (!home) return wrapSel(tag);
+    after(function () { while (home.firstChild) home.before(home.firstChild); home.remove(); });
+    if (home.localName !== tag) wrapSel(tag);
+  }
+  /** Every mark off the selected words: bold to colours, size and scripts; links stay. */
+  function clearMarks() {
+    var r = E.caretRange(); if (!r || r.collapsed || !inEditable()) return;
+    after(function () {
+      document.execCommand("removeFormat");
+      var words = E.caretRange();
+      currentBlockEl().querySelectorAll("span[class*=md-], mark, sup:not([data-md]), sub, code").forEach(function (el) {
+        if (!words.intersectsNode(el) || el.closest("[data-md], [data-ui]") || el.classList.contains("doc-cq")) return;
+        while (el.firstChild) el.before(el.firstChild);
+        el.remove();
+      });
+    });
+  }
+  function setSize(points) {
+    var r = E.caretRange(); if (!r || r.collapsed || !inEditable()) return;
+    after(function () {
+      var span = h("span"), sel = window.getSelection(), inside = document.createRange();
+      span.appendChild(r.extractContents());
+      span.querySelectorAll("[class*=md-fs-]").forEach(function (el) { el.className = el.className.replace(/\bmd-fs-\d+\b/, "").trim(); el.style.fontSize = ""; });
+      if (points) { span.className = "md-fs-" + points; span.style.fontSize = points + "pt"; }
+      r.insertNode(span);
+      inside.selectNodeContents(span); sel.removeAllRanges(); sel.addRange(inside);
+    });
+  }
   function clearColor() {
     var r = E.caretRange(); if (!r || !inEditable()) return;
     after(function () {
@@ -1837,19 +2506,50 @@
   }
   function makeLink() {
     if (!inEditable()) return;
-    var r = E.caretRange(); var saved = r && r.cloneRange();
-    var home = currentBlockEl();
-    ask(T.linkAsk, "https://").then(function (url) {
-      if (!url || !/^(https?:\/\/|mailto:)/i.test(url)) return;
-      if (home) home.focus();
-      var s0 = window.getSelection(); s0.removeAllRanges(); if (saved) s0.addRange(saved);
-      after(function () { if (saved && saved.collapsed) document.execCommand("insertHTML", false, '<a href="' + kit.esc(url) + '">' + kit.esc(url) + "</a>"); else document.execCommand("createLink", false, url); });
-    });
+    var r = E.caretRange(), saved = r.cloneRange(), home = currentBlockEl();
+    if (linkAt(r)) return editLink(linkAt(r));
+    function back() { if (!home.isConnected) return; home.focus({ preventScroll: true }); var s0 = window.getSelection(); s0.removeAllRanges(); s0.addRange(saved); }
+    selBar.hidden = true;
+    links.field(r.getClientRects()[0] || home.getBoundingClientRect(), "", function (href, label) {
+      if (trying) return tryWords(home, saved, function (at) { E.linkAll(at, href, label); });
+      after(function () { if (saved.collapsed) document.execCommand("insertHTML", false, '<a href="' + kit.esc(href) + '">' + kit.esc(label) + "</a>"); else document.execCommand("createLink", false, href); });
+    }, back);
   }
+  function linkAt(r) { var node = r && r.startContainer; node = node && (node.nodeType === 1 ? node : node.parentNode); return node && node.closest ? node.closest(".doc-blk a[href]") : null; }
+  function editLink(link) {
+    var had = link.getAttribute("href"), el = link.closest(".doc-blk[data-block]");
+    links.field(link.getBoundingClientRect(), had, function (href) {
+      if (!link.isConnected) return;
+      function change(one) { if (one.textContent === had) one.textContent = href; one.setAttribute("href", href); }
+      if (trying) { var on = document.createRange(); on.setStart(link, 0); return tryWords(el, on, function (at) { change(at.startContainer); }); }
+      keepTyped();
+      change(link);
+      saveEl(el);
+    }, function () { if (link.isConnected) { el.focus({ preventScroll: true }); E.placeCaret(link, true); } });
+  }
+  function unlink(link) {
+    var el = link.closest(".doc-blk[data-block]");
+    if (!el) return;
+    keepTyped();
+    while (link.firstChild) link.before(link.firstChild);
+    link.remove();
+    saveEl(el);
+  }
+  function openLink(href) {
+    if (href[0] !== "#") { h("a", { href: href, target: "_blank", rel: "noopener noreferrer" }).click(); return; }
+    var place = links.placeOf(href);
+    if (!place) return kit.toast(T.linkGone);
+    function show() { var heading = page.querySelectorAll(".doc-blk[data-block] > :is(h1, h2, h3)")[place.nth]; if (heading) showHeading(heading); else window.scrollTo(0, 0); }
+    if (place.tab === tab()) return show();
+    showTab(place.tab.id).then(show);
+  }
+  var links = window.docLinks({ T: T, h: h, kit: kit, icon: micon, tabs: function () { return tabs; }, tab: tab, tabText: tabMd });
   var selBar = h("div", { "class": "doc-selbar", hidden: true });
   document.body.appendChild(selBar);
   selBar.addEventListener("mousedown", function (e) { if (e.target.tagName !== "INPUT") e.preventDefault(); }); // keep the selection
   function selectedBlocks() {
+    var cells = tables.selected();
+    if (cells) return cells;
     var s0 = window.getSelection();
     if (!s0 || s0.isCollapsed || !s0.rangeCount) return null;
     var r = s0.getRangeAt(0), ids = [];
@@ -1862,31 +2562,39 @@
     b.addEventListener("click", fn);
     return b;
   }
-  var I = { hermes: kit.icon("doc-hermes"), comment: kit.icon("comment"), bold: kit.icon("bold"), italic: kit.icon("italic"),
-    underline: kit.icon("underline"), strike: kit.icon("strike"), code: kit.icon("code"), color: kit.icon("palette"), link: kit.icon("link") };
+  function sbSep() { return h("span", { "class": "doc-sb-sep" }); }
+  var I = { comment: kit.icon("comment"), bold: kit.icon("bold"), italic: kit.icon("italic"),
+    underline: kit.icon("underline"), strike: kit.icon("strike"), code: kit.icon("code"), color: kit.icon("palette"), highlight: kit.icon("sh-bucket"), link: kit.icon("link") };
   function showSelBar() {
-    var sel = live ? selectedBlocks() : null;
+    var sel = live && mode !== "view" ? selectedBlocks() : null;
     if (!sel || !sel.text) { selBar.hidden = true; return; }
     var canFormat = inEditable();
-    selBar.replaceChildren.apply(selBar, [
-      tb(T.editWith, I.hermes, function () { askEdit(sel); }, "is-hermes"),
-      tb(T.comment, I.comment, function () {
-        selBar.hidden = true;
-        hm.comment && hm.comment({ selector: "#blk-" + sel.ids[0], text: sel.text.slice(0, 200), label: "text", tab: tabs[cur] && tabs[cur].id });
-      })].concat(canFormat ? [h("span", { "class": "doc-sb-sep" }),
-      tb(T.textStyle, '<span class="doc-sb-tt">T<small>T</small></span>' + CARET_S, function (e) {
-        var r = e.currentTarget.getBoundingClientRect();
-        richMenu(r.left, r.bottom + 6, TURN.slice(0, 4).concat([TURN[7], TURN[8]]).map(function (k) { return { icon: k[1], label: k[2](), onClick: function () { sel.ids.forEach(function (id) { turnInto(id, k[0]); }); } }; }), 0, e.currentTarget);
-      }),
+    var cells = !!sel.cell, cell = sel.cell || canFormat && cellOf(E.caretRange().startContainer), first = canFormat && currentBlockEl().firstElementChild, style = TURN[(/^H([1-3])$/.exec(first && first.tagName) || [0, 0])[1]][2]();
+    var block = canFormat && md.parse(textOf(sel.ids[0]) || "")[0], look = block ? lineLook(block) : PLAIN_LINE;
+    function under(e, items) { var r = e.currentTarget.getBoundingClientRect(); richMenu(r.left, r.bottom + 6, items, 0, e.currentTarget); }
+    function turns(kinds) { return kinds.map(function (k) { return { icon: k[1], label: k[2](), active: k[2]() === style, onClick: function () { turnInto(sel.ids, k[0]); } }; }); }
+    selBar.replaceChildren.apply(selBar, (canFormat ? [
+      cell ? null : tb(T.textStyle, "<span>" + kit.esc(style) + '</span><span class="doc-sbsize">' + sizeNow() + "</span>" + CARET_S, function (e) { under(e, turns(TURN.slice(0, 4).concat(TURN.slice(7))).concat([{ sep: true }, { icon: "text", label: T.size, sub: sizeItems() }])); }), cell ? null : sbSep(),
       tb(T.bold, I.bold, function () { format("bold"); }), tb(T.italic, I.italic, function () { format("italic"); }),
-      tb(T.underline, I.underline, function () { format("underline"); }), tb(T.strike, I.strike, function () { format("strikeThrough"); }),
-      tb(T.code, I.code, toggleCode, inCodeSel() ? "is-on" : ""),
-      tb(T.color, I.color + CARET_S, function (e) { colorMenu(e.currentTarget); }),
-      tb(T.listStyle, micon("bullets") + CARET_S, function (e) {
-        var r = e.currentTarget.getBoundingClientRect();
-        richMenu(r.left, r.bottom + 6, [TURN[4], TURN[5], TURN[6]].map(function (k) { return { icon: k[1], label: k[2](), onClick: function () { sel.ids.forEach(function (id) { turnInto(id, k[0]); }); } }; }), 0, e.currentTarget);
+      tb(T.underline, I.underline, function () { format("underline"); }), tb(T.moreMarks, CARET_S, function (e) {
+        under(e, [{ icon: "strike", label: T.strike, keys: "Ctrl+Shift+X", onClick: function () { format("strikeThrough"); } }].concat(cells ? [] : [{ icon: "fontUp", label: T.sup, keys: "Ctrl+.", onClick: function () { toggleScript("sup"); } },
+          { icon: "fontDown", label: T.sub, keys: "Ctrl+,", onClick: function () { toggleScript("sub"); } }, { sep: true }, { icon: "eraser", label: T.clearMarks, keys: "Ctrl+\\", onClick: clearMarks }]));
       }),
-      tb(T.link, I.link, makeLink)] : []));
+      cells ? null : tb(T.code, I.code, toggleCode, inCodeSel() ? "is-on" : ""),
+      cells ? null : tb(T.textColor, I.color + CARET_S, function (e) { colorMenu(e.currentTarget, ""); }), cells ? null : tb(T.highlight, I.highlight + CARET_S, function (e) { colorMenu(e.currentTarget, "bg-"); }), sbSep(),
+      cell ? null : tb(T.listStyle, micon("bullets") + CARET_S, function (e) { under(e, turns(TURN.slice(4, 7))); }),
+      cell ? null : tb(T.lineSpacing, kit.icon("distributeV") + CARET_S, function (e) {
+        under(e, [[100, T.single], [115, L === "hu" ? "1,15" : "1.15"], [0, L === "hu" ? "1,5" : "1.5"], [200, T.double]].map(function (s) { return { label: s[1], active: look.spacing === s[0], onClick: function () { spaceHere(s[0]); } }; }));
+      }),
+      cell ? null : tb(T.align, kit.icon({ center: "alignC", right: "alignR", justify: "justify" }[look.align] || "alignL") + CARET_S, function (e) { under(e, sideItems(look.align)); }),
+      cell ? tb(T.align, kit.icon("doc-alignL") + CARET_S, function (e) {
+        under(e, tables.alignItems(cell));
+      }) : null,
+      cell ? tb(T.tableMenu, kit.icon("table") + CARET_S, function (e) { var r = e.currentTarget.getBoundingClientRect(); tables.menu(cell, r.left, r.bottom + 6, e.currentTarget); }) : null,
+      cells ? null : tb(T.link, I.link, makeLink), cells ? null : tb(T.emoji, kit.icon("smiley"), emojiMenu)] : []).concat([tb(T.comment, I.comment, function () {
+        selBar.hidden = true;
+        if (hm.comment) toComment(sel.ids[0], sel.text);
+      })]).filter(Boolean));
     var floor = bar.getBoundingClientRect().bottom + 4; // never over the doc's own bar
     if (sel.rect.bottom < floor || sel.rect.top > innerHeight) { selBar.hidden = true; return; } // the words scrolled out of sight
     selBar.hidden = false;
@@ -1895,25 +2603,47 @@
     selBar.style.left = Math.max(8, Math.min(innerWidth - selBar.offsetWidth - 8, sel.rect.left + sel.rect.width / 2 - selBar.offsetWidth / 2)) + "px";
   }
   var CARET_S = kit.icon("caretDown", "doc-sb-caret");
-  function colorMenu(anchor) {
+  function sideItems(now) {
+    return [["alignL", T.alignL, "", "L"], ["alignC", T.alignC, "center", "E"], ["alignR", T.alignR, "right", "R"], ["justify", T.justify, "justify", "J"]].map(function (side) {
+      return { icon: side[0], label: side[1], keys: "Ctrl+Shift+" + side[3], active: now === side[2], onClick: function () { alignHere(side[2]); } };
+    });
+  }
+  /** The size of the words picked, in points. */
+  function sizeNow() {
+    var at = E.caretRange().startContainer;
+    return Math.round(parseFloat(getComputedStyle(at.nodeType === 1 ? at : at.parentNode).fontSize) * 0.75);
+  }
+  /** The common emoji: the one picked goes in after the words selected. */
+  function emojiMenu(e) {
+    var r = e.currentTarget.getBoundingClientRect(), saved = E.caretRange().cloneRange();
+    saved.collapse(false);
+    richMenu(r.left, r.bottom + 6, [{ signs: chips.emoji(""), onPick: function (sign) {
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(saved);
+      after(function () { document.execCommand("insertText", false, sign); });
+    } }], 0, e.currentTarget);
+  }
+  var SIZES = [9, 10, 11, 12, 14, 16, 18, 24, 32, 48]; // points
+  function sizeItems() {
+    var start = E.caretRange().startContainer, home = (start.nodeType === 1 ? start : start.parentNode).closest("[class*=md-fs-]"), now = home ? +/md-fs-(\d+)/.exec(home.className)[1] : 0;
+    var saved = E.caretRange().cloneRange();
+    return [0].concat(SIZES).map(function (points) {
+      return { label: points ? points + " pt" : T.sizeOwn, active: points === now, onClick: function () { var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(saved); setSize(points); } };
+    });
+  }
+  function colorMenu(anchor, prefix) { // prefix: "" the words' own colour, "bg-" the ground behind them
     var r0 = anchor.getBoundingClientRect(), saved0 = E.caretRange() && E.caretRange().cloneRange();
-    var back = function () { var s0 = window.getSelection(); s0.removeAllRanges(); if (saved0) s0.addRange(saved0); };
-    var row = function (prefix) { return swatchRow(function (c) { back(); if (c) wrapSel("span", "md-" + prefix + c); else clearColor(); }); };
-    richMenu(r0.left, r0.bottom + 6, [{ hint: T.textColor }, row(""), { hint: T.highlight }, row("bg-")], 0, anchor);
+    richMenu(r0.left, r0.bottom + 6, [swatchRow(function (c) {
+      var s0 = window.getSelection(); s0.removeAllRanges(); if (saved0) s0.addRange(saved0);
+      if (c) wrapSel("span", "md-" + prefix + c); else clearColor();
+    })], 0, anchor);
   }
+  /** Ask Hermes about blocks or the words selected in them: the host's composer, sent as this doc's own request. */
   function askEdit(sel) {
-    var input = h("input", { type: "text", "class": "doc-askin", placeholder: T.editAsk, "aria-label": T.editAsk });
-    var go = function () {
-      var v = input.value.trim();
-      if (!v) return;
-      selBar.hidden = true;
-      sel.ids.forEach(function (id) { var el = blockEl(id); if (el) el.classList.add("is-pending"); });
-      toChat("edit", v, sel.ids, sel.text);
-    };
-    input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } if (e.key === "Escape") selBar.hidden = true; });
-    selBar.replaceChildren(input, kit.labelled(kit.button(T.send, "", go), T.send));
-    input.focus();
+    selBar.hidden = true;
+    askHost({ label: sel.text || tab().title || title(), selector: "#blk-" + sel.ids[0],
+      data: { kind: "edit", tab: tab().id, tabTitle: tab().title, blocks: sel.ids, selection: sel.text } });
   }
+  function askHost(about) { hm.askHere(about).catch(function (err) { kit.toast(String(err && err.message || err), 0, "error"); }); }
   var selTimer = null;
   document.addEventListener("selectionchange", function () {
     clearTimeout(selTimer);
@@ -1943,7 +2673,7 @@
 
   // ------------------------------------------------------------------ menus: "/" in the doc, "+" in the bar
   function menuAt(x, y, items) {
-    hideTableUi(); hideGutter();
+    tables.hide(); hideGutter();
     var a = h("span", { style: "position:fixed;width:1px;height:1px;left:" + x + "px;top:" + (y - 4) + "px" });
     document.body.appendChild(a);
     kit.menu(a, items);
@@ -1955,118 +2685,188 @@
     return [
       { k: "h1", ic: "h1", label: T.h1, md: "# " }, { k: "h2", ic: "h2", label: T.h2, md: "## " }, { k: "h3", ic: "h3", label: T.h3, md: "### " },
       { k: "table", ic: "table", label: T.table, md: TABLE_MD },
-      { k: "dropdown", ic: "dropdown", label: T.dropdown, chip: function () {
-        return ask(T.dropdownAsk, Object.keys(selects)[0] || (L === "hu" ? "Státusz" : "Status")).then(function (name) {
+      { k: "dropdown", ic: "dropdown", label: T.dropdown, chip: function (named) {
+        return ask(T.dropdownAsk, named || Object.keys(selects)[0] || (L === "hu" ? "Státusz" : "Status")).then(function (name) {
           if (!name) return null;
           name = name.replace(/[{}=]/g, "").trim();
           var chip = function () { return "{{select:" + name + "=" + (optionsOf(name)[0] || "") + "}}"; };
           if (optionsOf(name).length) return chip();
           return ask(T.optionsAsk, L === "hu" ? "Nincs elkezdve, Folyamatban, Kész" : "Not started, In progress, Done").then(function (o) {
             var list = (o || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
-            if (list.length) { selects[name] = list; edit([{ op: "set_select", name: name, options: list }]); }
+            if (list.length) { if (!trying) selects[name] = list; edit([{ op: "set_select", name: name, options: list }]); }
             return chip();
           });
         });
       } },
       { sep: true },
-      { k: "bullets", ic: "bullets", label: T.bullets, md: "- " }, { k: "checklist", ic: "checklist", label: T.checklist, md: "- [ ] " },
+      { k: "bullets", ic: "bullets", label: T.bullets, keys: "Ctrl+Shift+8", md: "- " }, { k: "checklist", ic: "checklist", label: T.checklist, keys: "Ctrl+Shift+9", md: "- [ ] " },
+      { k: "callout", ic: "info", label: T.callout, md: "> [!NOTE]\n> " },
       { k: "code", ic: "code", label: T.codeBlock, md: "```\n\n```" },
-      { k: "date", ic: "date", label: T.date, chip: function () { return "{{date:" + new Date().toISOString().slice(0, 10) + "}}"; } },
+      { k: "date", ic: "date", label: T.date, chip: function () { return "{{date:" + chips.day(0) + "}}"; }, open: true },
       { k: "divider", ic: "divider", label: T.divider, md: "---" },
-      { k: "image", ic: "image", label: T.image, image: true },
-      { k: "numbers", ic: "numbers", label: T.numbers, md: "1. " }, { k: "quote", ic: "quote", label: T.quote, md: "> " },
+      { k: "footnote", ic: "notes", label: T.footnote, chip: addFootnote },
+      { k: "image", ic: "image", label: T.imageOrVideo, media: "image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" },
+      { k: "numbers", ic: "numbers", label: T.numbers, keys: "Ctrl+Shift+7", md: "1. " }, { k: "quote", ic: "quote", label: T.quote, md: "> " },
       { sep: true },
       { k: "formula", ic: "formula", label: T.formula, md: "```latex\nE = mc^2\n```" },
       { k: "chart", ic: "chart", label: T.chart, md: "```chart\n" + JSON.stringify({ type: "bar", title: "", x: "label", y: "value", data: [{ label: "A", value: 3 }, { label: "B", value: 5 }, { label: "C", value: 4 }] }, null, 2) + "\n```" },
       { k: "mention", ic: "mention", label: T.mention, chip: function () { return ask(T.mentionAsk, "").then(function (n) { return n ? "{{@" + n.replace(/[{}]/g, "").trim() + "}}" : null; }); } },
+      { k: "toc", ic: "toc", label: T.toc, md: "```toc\n```" },
+      { k: "toggle", ic: "caret", label: T.toggle, md: "> [!toggle]-" },
       { k: "text", ic: "text", label: T.text, md: "" }
     ];
   }
+  /** A footnote: its mark goes where the caret is, its text ("[^n]: ") as a block at the end of the tab. */
+  function addFootnote() {
+    var n = 0;
+    tabs.forEach(function (t) { t.blocks.forEach(function (b) { var re = /\[\^(\d+)\]/g, m; while ((m = re.exec(b.md))) n = Math.max(n, +m[1]); }); });
+    var blocks = tab().blocks;
+    insertBlock(blocks[blocks.length - 1].id, "[^" + (n + 1) + "]: ", null);
+    return "[^" + (n + 1) + "]";
+  }
+  /** The caret at footnote n's "words", at the end of the tab, or right after its "mark" in the text. */
+  function toFootnote(end, n) {
+    var note = CSS.escape("[^" + n + "]" + (end === "words" ? ":" : "")), to = page.querySelector((end === "words" ? ".fn-num" : ".fn-ref") + '[data-md="' + note + '"]');
+    var el = to && to.closest(".doc-blk[data-block]"), at = document.createRange(), sel = window.getSelection();
+    if (!el) return;
+    blocks.reveal(to);
+    if (el.isContentEditable) el.focus({ preventScroll: true });
+    at.selectNodeContents(to.parentNode); // the note's end
+    if (end !== "words") at.setEndAfter(to);
+    at.collapse(false); sel.removeAllRanges(); sel.addRange(at);
+    if (!onScreen(el)) el.scrollIntoView({ block: "center" });
+  }
+  /** Ctrl+Alt+F: a new footnote; in a note or at its mark, to its other end. */
+  function footnoteKey() {
+    var r = E.caretRange(), el = currentBlockEl(), num = el && el.querySelector(".fn-def > .fn-num");
+    if (num) return toFootnote("mark", num.getAttribute("data-md").slice(2, -2));
+    var mark = r && pieceBefore(r);
+    if (mark && mark.matches(".fn-ref")) return toFootnote("words", mark.getAttribute("data-md").slice(2, -1));
+    insertHere(itemByKey("footnote"));
+  }
+  /** The chip or mark the caret stands right behind (a space between them does not count). */
+  function pieceBefore(r) {
+    var node = r.startContainer, inside = (node.nodeType === 1 ? node : node.parentNode).closest("[data-md]"); // at the end of a line it is in the chip
+    if (inside) return inside;
+    if (node.nodeType === 3) { if (node.nodeValue.slice(0, r.startOffset).replace(/\u00a0/g, " ").trim()) return null; node = node.previousSibling; }
+    else node = node.childNodes[r.startOffset - 1];
+    while (node && node.nodeType === 3 && !node.nodeValue.trim()) node = node.previousSibling;
+    return node && node.nodeType === 1 && node.hasAttribute("data-md") ? node : null;
+  }
   function itemByKey(k) { return blockItems().find(function (it) { return it.k === k; }); }
-  // "@": ask Hermes, a person, a date (the @ menu)
-  function atItems() {
+  // "@": ask Hermes, a person, a date, a dropdown, a checkbox, a tab; last, what was typed stays as it is
+  function atItems(query) {
     var people = [];
     tabs.forEach(function (t) { t.blocks.forEach(function (b) { var re = /\{\{@([^{}\n]+)\}\}/g, m; while ((m = re.exec(b.md))) if (people.indexOf(m[1].trim()) < 0) people.push(m[1].trim()); }); });
-    var day = function (n) { var d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+    var day = chips.day, sets = Object.keys(selects).filter(function (name) { return selects[name].length; }).map(function (name) { return [name, selects[name]]; });
+    chips.presets.forEach(function (set) { if (!sets.some(function (own) { return own[0] === set[0]; })) sets.push(set); });
     return [{ group: T.askGroup }, { k: "hermes", ic: "hermes", label: "Hermes", text: "@Hermes " }]
       .concat([{ group: T.people }]).concat(people.slice(0, 8).map(function (n) { return { k: n.toLowerCase(), ic: "person", label: n, chip: function () { return "{{@" + n + "}}"; } }; }))
       .concat([{ k: "mention", ic: "person", label: T.newMention, chip: function () { return ask(T.mentionAsk, "").then(function (n) { return n ? "{{@" + n.replace(/[{}]/g, "").trim() + "}}" : null; }); } }])
-      .concat([{ group: T.dates }, { k: "date", ic: "date", label: T.date, chip: function () { return "{{date:" + day(0) + "}}"; } },
+      .concat([{ group: T.dates }, { k: "date", ic: "date", label: T.date, open: true, chip: function () { return "{{date:" + day(0) + "}}"; } },
         { k: "today", ic: "date", label: T.today, chip: function () { return "{{date:" + day(0) + "}}"; } },
-        { k: "tomorrow", ic: "date", label: T.tomorrow, chip: function () { return "{{date:" + day(1) + "}}"; } }]);
+        { k: "tomorrow", ic: "date", label: T.tomorrow, chip: function () { return "{{date:" + day(1) + "}}"; } },
+        { k: "yesterday", ic: "date", label: T.yesterday, chip: function () { return "{{date:" + day(-1) + "}}"; } }])
+      .concat([{ group: T.dropdowns }, itemByKey("dropdown")]).concat(sets.map(function (set) {
+        return { k: set[0].toLowerCase(), ic: "dropdown", label: set[0], open: true, dots: set[1].slice(0, 4).map(function (option) { return chips.colorOf(set[1], option); }), chip: function () { return readyChip(set); } };
+      }))
+      .concat([{ group: T.controls }, { k: "checkbox", ic: "checklist", label: T.checklistItem, line: "checklist" }])
+      .concat(tabs.length > 1 ? [{ group: T.tabs }].concat(tabs.map(function (t) { var name = t.title || T.untitled; return { k: name.toLowerCase(), ic: "tab", label: name, chip: function () { return "[" + name.replace(/[\[\]]/g, "") + "](#t-" + t.id + ")"; } }; })) : [])
+      .concat(query ? [{ sep: true }, { k: "keep", ic: "text", label: T.keepText.replace("{x}", function () { return "@" + query; }), keep: true }] : []);
   }
   function applyItem(it, el, replace) {
     var id = el ? el.getAttribute("data-block") : (tab().blocks.length ? tab().blocks[tab().blocks.length - 1].id : null);
-    if (it.image) return pickImage(id);
+    if (it.media) return pickMedia(id, it.media);
+    if (it.line) { if (el) { turnInto([id], it.line); focusBlock(id, true); } return; } // the line itself becomes one
     if (it.text) { if (el) { el.focus(); document.execCommand("insertText", false, it.text); scheduleSave(el); } return; }
     if (it.chip) {
       var saved = E.caretRange() && E.caretRange().cloneRange();
-      return Promise.resolve(it.chip()).then(function (c) { // a chip that asks first (a name, the options) comes later
-      if (!c) { var be = id && blockEl(id); if (be && unsent[id] && bareEl(be)) removeBlock(id); return; } // its question left (Esc): a block "+" made goes, empty
+      var chip = it.chip();
+      if (chip && chip.then) chip.then(putChip); else putChip(chip); // one that asks first (a name, the options) comes later
+      return;
+    }
+    function putChip(c) {
+      if (!c) return; // its question left (Esc)
       var cur = id && blockEl(id), bb = id && blockOf(id);
       if (cur && bb && editable(bb) && !isCode(bb.md)) { // in the line, where the caret was
+        if (trying) {
+          var place = saved && cur.contains(saved.startContainer) ? saved : document.createRange();
+          if (place !== saved) { place.selectNodeContents(lastLeaf(cur)); place.collapse(false); }
+          return tryWords(cur, place, function (at) {
+            at.deleteContents(); at.insertNode(document.createTextNode("\u00a0")); at.insertNode(at.createContextualFragment(md.inline(md.parseInline(c), imgSrc, R)));
+          });
+        }
         cur.focus();
         if (saved && cur.contains(saved.startContainer)) { var s0 = window.getSelection(); s0.removeAllRanges(); s0.addRange(saved); }
         else E.placeCaret(lastLeaf(cur), true);
         // Put in with the Range API: insertHTML refuses an empty line (the "/date" just taken out of it).
         var tmp = h("span"); tmp.innerHTML = md.inline(md.parseInline(c), imgSrc, R);
         var at = E.caretRange(), gap = document.createTextNode("\u00a0"), frag = document.createDocumentFragment();
+        var made = tmp.firstElementChild;
         while (tmp.firstChild) frag.appendChild(tmp.firstChild);
         at.deleteContents(); at.insertNode(gap); at.insertNode(frag);
         var after = document.createRange(); after.setStartAfter(gap); after.collapse(true);
         var s1 = window.getSelection(); s1.removeAllRanges(); s1.addRange(after);
-        markEmpty(cur, true); scheduleSave(cur); return;
+        markEmpty(cur, true); scheduleSave(cur);
+        if (it.k === "footnote") { commit(); toFootnote("words", c.slice(2, -1)); return; }
+        if (it.open && made) chipMenu(made); // its day, its option: picked right away
+        return;
       }
-      return insertBlock(id, c, "end");
-      });
+      insertBlock(id, c, "end");
     }
     if (replace && el) {
-      var b = blockOf(id); b.md = it.md; drawBlock(b, el);
-      if (it.md === "---") { b.md = ""; return splitBlock(id, "---", id, "", "start"); } // one edit
+      if (it.md === "---") return splitBlock(id, "---", id, "", "start"); // one edit
+      drawAs(id, el, it.md);
       if (/^(```|\|)/.test(it.md)) writeBlock(id, it.md);
       if (/^\|/.test(it.md)) { var c1 = el.querySelector("td,th"); if (c1) { el.focus(); E.placeCaret(c1, true); } return; }
       if (/^```/.test(it.md) && !isWidget(it.md)) { var cd = el.querySelector("[contenteditable=plaintext-only]"); if (cd) { cd.focus(); E.placeCaret(cd, false); } return; }
-      if (isWidget(it.md)) return /^```chart/.test(it.md) ? openData(el) : openSource(el);
+      if (isWidget(it.md) && !isToc(it.md)) return /^```chart/.test(it.md) ? openData(el) : openSource(el); // a toc has nothing to fill in
+      if (isToc(it.md)) return;
       var q0 = el.querySelector("blockquote");
       if (q0 && !q0.firstChild) q0.innerHTML = "<p><br></p>";
       var leaf = firstLeaf(el); if (leaf !== el && !leaf.textContent) leaf.innerHTML = "<br>";
+      openNew(id);
       focusBlock(id, true); scheduleSave(el);
       return;
     }
     // a new table starts in its first cell
-    insertBlock(id, it.md, /^\|/.test(it.md) ? "start" : "end").then(function (nid) { if (nid && isWidget(it.md)) (/^```chart/.test(it.md) ? openData : openSource)(blockEl(nid)); });
+    insertBlock(id, it.md, /^\|/.test(it.md) ? "start" : "end").then(function (nid) { if (nid) openNew(nid); if (nid && isWidget(it.md) && !isToc(it.md)) (/^```chart/.test(it.md) ? openData : openSource)(blockEl(nid)); });
   }
   var slash = { open: false, el: null, block: null, items: [], idx: 0,
     trigger: "/",
-    bare: false, // opened by +: no "/" typed, the block's own words filter the list
-    show: function (blockElm, trigger, bare) {
-      this.block = blockElm; this.open = true; this.idx = 0; this.trigger = trigger || "/"; this.bare = !!bare;
+    show: function (blockElm, trigger) {
+      this.block = blockElm; this.open = true; this.idx = 0; this.trigger = trigger;
       this.el = this.el || document.body.appendChild(h("div", { "class": "doc-slash doc-rmenu", role: "menu" }));
       this.el.hidden = false; this.update();
     },
+    spot: null, // {node, from, to}: the trigger and what was typed after it, up to the caret
     query: function () {
-      var t = this.block ? this.block.textContent.replace(/\u200b/g, "").replace(/\u00a0/g, " ") : ""; // a typed space at the end of a line is a no-break space
-      if (this.bare) return t.trim().toLowerCase();
-      var i = t.lastIndexOf(this.trigger); return i < 0 ? null : t.slice(i + 1).toLowerCase();
+      var r = E.caretRange(), node = r && r.startContainer;
+      if (!node || node.nodeType !== 3 || !this.block || !this.block.contains(node)) return null;
+      var from = node.nodeValue.slice(0, r.startOffset).lastIndexOf(this.trigger);
+      if (from < 0) return null;
+      this.spot = { node: node, from: from, to: r.startOffset };
+      return node.nodeValue.slice(from + 1, r.startOffset).replace(/\u200b/g, "").replace(/\u00a0/g, " ").toLowerCase(); // a typed space at the end of a line is a no-break space
     },
     update: function () {
       var q = this.query();
-      if (q == null || q.length > 20 || /\s{2}/.test(q)) return this.close();
-      var all = this.trigger === "@" ? atItems() : blockItems();
-      var match = function (it) { return it.k && (!q || it.label.toLowerCase().indexOf(q) >= 0 || it.k.indexOf(q) >= 0); };
+      if (q == null || q.length > 20 || /\s{2}/.test(q) || (this.trigger === ":" && !/^[a-z_]{2,}$/.test(q))) return this.close();
+      var all = this.trigger === "@" ? atItems(q) : this.trigger === ":" ? chips.emoji(q).slice(0, 8) : blockItems();
+      var match = function (it) { return it.k && (!q || it.keep || it.label.toLowerCase().indexOf(q) >= 0 || it.k.indexOf(q) >= 0); };
       this.items = all.filter(match);
-      if (!this.items.length) return this.close();
+      if (!this.items.some(function (it) { return !it.keep; })) return this.close();
       this.idx = Math.min(this.idx, this.items.length - 1);
       var me = this, nodes = [], n = 0, pendingHead = null, pendingSep = false;
       all.forEach(function (it) {
         if (it.group) { pendingHead = it.group; return; }
-        if (it.sep) { pendingSep = !q; return; }
+        if (it.sep) { pendingSep = !q || me.trigger === "@"; return; }
         if (!match(it)) return;
         if (pendingHead) { nodes.push(h("div", { "class": "doc-rm-hint", text: pendingHead })); pendingHead = null; }
         else if (pendingSep && nodes.length) nodes.push(h("div", { "class": "doc-rm-sep" }));
         pendingSep = false;
         var i = n++;
-        nodes.push(h("button", { type: "button", "class": "doc-rm-item" + (i === me.idx ? " is-focus" : ""), html: micon(it.ic) + "<span>" + kit.esc(it.label) + "</span>",
+        nodes.push(h("button", { type: "button", "class": "doc-rm-item" + (i === me.idx ? " is-focus" : ""), html: (it.sign ? '<span class="doc-rm-noicon">' + it.sign + "</span>" : micon(it.ic)) + "<span>" + kit.esc(it.label) + "</span>" +
+            (it.dots ? '<span class="doc-rm-dots">' + it.dots.map(function (c) { return '<i class="c-' + c + '"></i>'; }).join("") + "</span>" : ""),
           onmousedown: function (e) { e.preventDefault(); }, onclick: function () { me.pick(i); } }));
       });
       if (this.trigger === "/") nodes.push(h("div", { "class": "doc-rm-foot", text: T.slashHint }));
@@ -2078,54 +2878,42 @@
     key: function (e) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); this.idx = (this.idx + (e.key === "ArrowDown" ? 1 : this.items.length - 1)) % this.items.length; this.update(); return true; }
       if (e.key === "Enter") { e.preventDefault(); this.pick(this.idx); return true; }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        var made = this.made, el = this.block;
-        this.close();
-        if (made && el) made.made.then(function (nid) {
-          var bid = nid || el.getAttribute("data-block"), be = bid && blockEl(bid);
-          if (be && !be.textContent.trim() && !be.querySelector("[data-md],img")) { removeBlock(bid); focusBlock(made.after, true); }
-        });
-        return true;
-      }
+      if (e.key === "Escape") { e.preventDefault(); this.close(); return true; }
       return false;
     },
     pick: function (i) {
-      var it = this.items[i], el = this.block, bare = this.bare, trig = this.trigger;
+      var it = this.items[i], el = this.block, spot = this.spot;
       this.close();
-      if (!it || !el) return;
-      // take the "/query" out of the block
-      var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), t, last = null;
-      if (bare) { while ((t = w.nextNode())) t.nodeValue = ""; } // what was typed was only the filter
-      else {
-        while ((t = w.nextNode())) if (t.nodeValue.indexOf(trig) >= 0) last = t;
-        if (last) last.nodeValue = last.nodeValue.slice(0, last.nodeValue.lastIndexOf(trig));
-      }
+      if (!it || !el || it.keep || !el.contains(spot.node)) return;
+      function select(from, to) { getSelection().setBaseAndExtent(spot.node, from, spot.node, to); }
+      if (it.text) { select(spot.from, spot.to); return applyItem(it, el, false); } // over the query: a space left alone at a line's end would go
+      // take the "/query" out of the block, and nothing after it
+      spot.node.nodeValue = spot.node.nodeValue.slice(0, spot.from) + spot.node.nodeValue.slice(spot.to);
       var empty = !el.textContent.trim() && !el.querySelector("[data-md],img");
-      if (it.chip || it.text) { if (last) { var rr = document.createRange(); rr.setStart(last, last.nodeValue.length); rr.collapse(true); var s0 = window.getSelection(); s0.removeAllRanges(); s0.addRange(rr); } return applyItem(it, el, false); }
+      if (it.chip) { select(spot.from, spot.from); return applyItem(it, el, false); }
       if (empty) return applyItem(it, el, true);
       scheduleSave(el);
       applyItem(it, el, false);
     },
-    made: null, // the block + made, the menu opened on it: {made: its insert, after: the block before it}
-    close: function () { this.open = false; this.bare = false; this.made = null; if (this.el) this.el.hidden = true; }
+    close: function () { this.open = false; if (this.el) this.el.hidden = true; }
   };
 
-  // ------------------------------------------------------------------ pictures: insert, paste, drop
+  // ------------------------------------------------------------------ pictures and videos: insert, paste, drop
+  var MEDIA_TYPE = /^(image\/(png|jpeg|gif|webp)|video\/(mp4|webm))$/;
   function upload(file, afterId) {
-    if (!file || !/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return;
+    if (!file || !MEDIA_TYPE.test(file.type)) return;
+    if (file.size > 8 * 1024 * 1024) return kit.toast(T.mediaBig, 0, "error"); // docs.py MAX_UPLOAD
     var rd = new FileReader();
     rd.onload = function () {
-      setStatus(T.saving);
       hm.doc.upload(rd.result).then(function (r) {
         docFiles[r.name] = rd.result;
         insertBlock(afterId, "![" + (file.name || "").replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "") + "](" + r.src + ")", null);
-      }).catch(function (e) { setStatus(""); kit.toast(String(e && e.message || e), 0, "error"); });
+      }).catch(toastError);
     };
     rd.readAsDataURL(file);
   }
-  function pickImage(afterId) {
-    var inp = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", style: "display:none" });
+  function pickMedia(afterId, types) {
+    var inp = h("input", { type: "file", accept: types, style: "display:none" });
     document.body.appendChild(inp);
     inp.addEventListener("change", function () { if (inp.files[0]) upload(inp.files[0], afterId); inp.remove(); });
     inp.click();
@@ -2134,15 +2922,21 @@
     var el = e.target.closest && e.target.closest(".doc-blk[data-block]");
     if (!el || !live || el.hasAttribute("data-source")) return;
     if (el.querySelector("[contenteditable=plaintext-only]")) { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); return; }
-    var files = Array.prototype.filter.call(e.clipboardData.files || [], function (f) { return /^image\//.test(f.type); });
+    var files = Array.prototype.filter.call(e.clipboardData.files || [], function (f) { return MEDIA_TYPE.test(f.type); });
     if (files.length) { e.preventDefault(); files.forEach(function (f) { upload(f, el.getAttribute("data-block")); }); return; }
     e.preventDefault();
-    var htmlData = e.clipboardData.getData("text/html"), plain = e.clipboardData.getData("text/plain");
-    var mdText;
-    if (htmlData) { var tmp = h("div"); tmp.innerHTML = htmlData.replace(/<(script|style|meta|link)[\s\S]*?(<\/\1>|>)/gi, ""); mdText = E.toMd(tmp); }
-    else mdText = plain;
+    var into = E.caretRange() && cellOf(E.caretRange().startContainer);
+    if (into && tables.pasteCells(into, e.clipboardData)) return;
+    insertForeign(el, e.clipboardData);
+  });
+  /** What was pasted or dropped at the caret in the block `el`: HTML and plain text alike become the doc's own Markdown. */
+  function insertForeign(el, data) {
+    var htmlData = data.getData("text/html"), plain = data.getData("text/plain");
+    var own = data.getData("application/x-hermes-doc"); // whole blocks copied from a doc (blocks.js)
+    var mdText = own ? own : htmlData ? E.toMd(window.docClean.html(htmlData)) : plain;
+    if (mdText.length > MAX_TEXT_CHARS) return kit.toast(T.importBig, 0, "error"); // still on the clipboard: nothing of it is cut
     var parsed = md.parse(mdText);
-    if (parsed.length <= 1 && (!parsed[0] || parsed[0].t === "p")) { // words: in place, formatted
+    if (parsed.length <= 1 && (!parsed[0] || parsed[0].t === "p") && mdOf(el).length + mdText.length <= MAX_OP_CHARS) { // words: in place, formatted
       var span = h("span"); span.innerHTML = parsed[0] ? md.inline(parsed[0].c, imgSrc, R) : "";
       document.execCommand("insertHTML", false, span.innerHTML || kit.esc(plain));
       scheduleSave(el);
@@ -2150,27 +2944,68 @@
     }
     save(false); // its own words first (the outbox keeps the order), the pasted blocks after them, at once
     insertBlock(el.getAttribute("data-block"), mdText, null);
-  });
+  }
   page.addEventListener("dragover", function (e) { if (live && e.dataTransfer && Array.prototype.some.call(e.dataTransfer.items || [], function (i) { return i.kind === "file"; })) e.preventDefault(); });
+  var draggedHere = false; // the doc's own words, dragged from one place to another: the browser moves them
+  document.addEventListener("dragstart", function () { draggedHere = true; });
+  document.addEventListener("dragend", function () { draggedHere = false; });
   page.addEventListener("drop", function (e) {
-    if (!live || !e.dataTransfer || !e.dataTransfer.files.length) return;
-    e.preventDefault();
+    if (!live || !e.dataTransfer) return;
     var el = e.target.closest && e.target.closest(".doc-blk[data-block]");
+    if (!e.dataTransfer.files.length) {
+      if (draggedHere || !el || !el.isContentEditable) return; // a code block (its code alone is editable) takes plain text by itself
+      e.preventDefault();
+      var spot = document.caretRangeFromPoint(e.clientX, e.clientY);
+      if (!spot || !el.contains(spot.startContainer)) return;
+      el.focus({ preventScroll: true });
+      getSelection().removeAllRanges(); getSelection().addRange(spot);
+      insertForeign(el, e.dataTransfer);
+      return;
+    }
+    e.preventDefault();
     Array.prototype.forEach.call(e.dataTransfer.files, function (f) { upload(f, el ? el.getAttribute("data-block") : null); });
   });
   // A click below the last block: type at the end. The caret goes into a line of the page's own (not a block of
   // the doc yet): the first thing typed there makes it one (an edit with those words); left untouched, it goes
   // when it loses the focus, and nothing was saved, no revision, no history entry (the round-3 run saw an empty
   // paragraph saved by a click).
-  var ghost = null;
-  function dropGhost() { if (ghost) { var g = ghost; ghost = null; g.parentNode && g.parentNode.remove(); } }
-  function ghostLine() {
+  var ghost = null, ghosts = 0;
+  function dropGhost() { if (ghost) { var g = ghost; ghost = null; clearTimeout(g.timer); (g.closest(".doc-ghostwrap") || g).remove(); } }
+  // In Suggesting mode it stays that line until it is left: what is typed in it is one suggestion (its key), of any number of
+  // paragraphs. under: the block it follows (else it stands below the last).
+  function saveGhost() {
+    var g = ghost, text = g && E.toMd(g);
+    if (!g || !g.key || text === g.saved) return;
+    clearTimeout(g.timer);
+    g.saved = text;
+    propose([{ op: "insert", after: realIds[g.under] || g.under, md: text, key: g.key }]);
+  }
+  function leaveGhost() {
+    saveGhost();
+    var g = ghost, emptied = g && g.saved === "" && suggestions.find(function (sg) { return sg.key === g.key; });
     dropGhost();
+    if (emptied) hm.doc.decide(emptied.id, "reject").then(function () { return pull(true); }).catch(toastError);
+    else if (g && g.saved) patch();
+  }
+  function ghostLine(under) {
+    if (ghost) leaveGhost();
+    commit();
     var wrap = h("div", { "class": page.className + " doc-ghostwrap" }), g = h("div", { "class": "doc-blk doc-ghost is-empty", contenteditable: "true", "data-ph": T.typeHint, html: "<p><br></p>" });
-    wrap.appendChild(g); page.after(wrap); ghost = g;
-    g.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); }); // an empty line does not split
+    if (under) blockEl(under).after(g); else { wrap.appendChild(g); page.after(wrap); }
+    ghost = g;
+    if (mode === "suggest") {
+      var last0 = tab().blocks[tab().blocks.length - 1];
+      g.under = under || last0 && last0.id || null; g.key = "line-" + PAGE + "-" + (++ghosts); g.saved = "";
+      g.addEventListener("paste", function (e) { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); });
+    }
+    g.addEventListener("keydown", function (e) { if (e.key === "Enter" && !(g.key && g.textContent.trim())) e.preventDefault(); }); // an empty line does not split
     g.addEventListener("input", function () {
       if (composing || ghost !== g) return;
+      if (g.key) {
+        g.classList.toggle("is-empty", !g.textContent.trim());
+        clearTimeout(g.timer); g.timer = setTimeout(saveGhost, SAVE_PAUSE);
+        return;
+      }
       var text = E.toMd(g);
       if (!s(text)) return;
       dropGhost();
@@ -2180,12 +3015,11 @@
       if (el && slashTyped(el)) slash.show(el, slashTyped(el));
     });
     g.addEventListener("compositionend", function () { setTimeout(function () { if (ghost === g) g.dispatchEvent(new Event("input")); }, 0); });
-    g.addEventListener("focusout", function () { setTimeout(function () { if (ghost === g && document.activeElement !== g) dropGhost(); }, 0); });
-    commit();
+    g.addEventListener("focusout", function () { setTimeout(function () { if (ghost === g && document.activeElement !== g) leaveGhost(); }, 0); });
     g.focus(); E.placeCaret(g.firstChild, false);
   }
   view.addEventListener("click", function (e) {
-    if (!live || e.target !== view && e.target !== page) return;
+    if (!live || mode === "view" || e.target !== view && e.target !== page) return;
     var last = tab().blocks[tab().blocks.length - 1];
     if (last && editable(last) && !s(last.md)) return focusBlock(last.id, true);
     if (last) ghostLine();
@@ -2194,8 +3028,12 @@
   // ------------------------------------------------------------------ asking Hermes in the doc
   function toChat(kind, txt, blocks, selection, extra) {
     return hm.doc.ask(Object.assign({ kind: kind, tab: tab().id, tabTitle: tab().title, blocks: blocks, selection: selection || "", text: txt }, extra || {}))
-      .then(function (r) { kit.toast(r && r.mode === "draft" ? T.drafted : T.sent, 0, "success"); return r; })
-      .catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
+      .then(function (r) {
+        var sent = !(r && r.mode === "declined");
+        if (sent) kit.toast(r && r.mode === "draft" ? T.drafted : T.sent, 0, "success");
+        return sent;
+      })
+      .catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); return false; });
   }
   function askHere(id, request) {
     var b = blockOf(id);
@@ -2204,16 +3042,28 @@
     focused = null;
     edit([{ op: "replace", block: id, md: b.md }]);
     drawBlock(b, blockEl(id));
-    toChat("ask", request, [id]);
+    toChat("ask", request, [id]).then(function (sent) {
+      var now = blockOf(id);
+      if (sent) return;
+      delete pendingAsks[id];
+      if (now && blockEl(id)) drawBlock(now, blockEl(id));
+    });
   }
 
   // ------------------------------------------------------------------ the margin: comment cards and suggestion cards
   // data-flash-keep: a block the host flashes (a thread's Show) stays off its cards and icons (bridge.js keepClear)
   var margin = h("div", { "class": "doc-margin", "aria-label": T.comment, "data-flash-keep": "" });
   view.appendChild(margin);
-  var pins = [];
+  var pins = [], cardsHidden = false;
+  function tabOfPin(p) { var id = (/^#blk-([\w-]+)/.exec(p.selector) || [])[1]; return tabs.findIndex(function (t) { return t.blocks.some(function (b) { return b.id === id; }); }); }
+  function commentsIn(i) { return pins.filter(function (p) { return tabOfPin(p) === i; }).length; }
   function drawMargin() {
     if (!live) return;
+    if (mode === "view") { // no cards and no marked words: the doc as a reader sees it
+      margin.replaceChildren(); view.classList.remove("has-mini");
+      page.querySelectorAll("mark.doc-cq").forEach(unQuote);
+      return;
+    }
     var cards = [];
     suggestions.forEach(function (sg) {
       var anchor = sg.kind === "insert" ? page.querySelector('[data-sug="' + sg.id + '"]') : blockEl(sg.block);
@@ -2224,7 +3074,7 @@
           h("span", { "class": "doc-card-when", text: sg.at ? kit.date(sg.at, true) : "" }),
           h("button", { type: "button", "class": "doc-card-ok", "data-sid": sg.id, "data-decide": "accept", title: T.accept, "aria-label": T.accept, text: "✓", onclick: function () { decide(sg.id, "accept"); } }),
           h("button", { type: "button", "class": "doc-card-no", "data-sid": sg.id, "data-decide": "reject", title: T.reject, "aria-label": T.reject, text: "✕", onclick: function () { decide(sg.id, "reject"); } })]),
-        h("div", { "class": "doc-card-text", text: sg.kind === "replace" ? T.sReplace : sg.kind === "insert" ? T.sInsert : T.sDelete })]) });
+        h("div", { "class": "doc-card-text", text: sg.kind === "replace" ? T.sReplace : sg.kind === "insert" ? T.sInsert : sg.kind === "move" ? moveWords(sg) : T.sDelete })]) });
     });
     // The commented words are marked while their thread is open: a resolved one's mark goes with its card.
     var want = {};
@@ -2240,7 +3090,7 @@
     var edge = marked.reduce(function (m, p) { return Math.max(m, page.querySelector(p.selector).getBoundingClientRect().right + 38); }, pr.right + 24);
     var left = edge - vr0.left, room = vr0.width - left - 12;
     var mini = vr0.right - pr.right - 36 < 170 && cards.length + marked.length > 0; // as before the marks: 170 px past the page
-    if (!mini) marked.forEach(function (p) {
+    if (!mini && !cardsHidden) marked.forEach(function (p) {
       var anchor = page.querySelector(p.selector);
       var node = h("div", { "class": "doc-card", "data-comment-keep": "", tabindex: "0", role: "button" }, [
         h("div", { "class": "doc-card-head" }, [
@@ -2258,11 +3108,13 @@
     margin.style.width = (mini ? 22 : Math.min(270, room)) + "px";
     cards.forEach(function (c) {
       c.node.classList.toggle("is-mini", mini);
-      if (mini) c.node.addEventListener("click", function (e) {
+      if (!mini) return;
+      [["tabindex", "0"], ["role", "button"], ["aria-expanded", "false"], ["aria-label", T.suggestion]].forEach(function (pair) { c.node.setAttribute(pair[0], pair[1]); });
+      c.node.addEventListener("click", function (e) {
         if (e.target.closest("button")) return;
         var was = c.node.classList.contains("is-open");
-        margin.querySelectorAll(".doc-card.is-open").forEach(function (n) { n.classList.remove("is-open"); });
-        c.node.classList.toggle("is-open", !was);
+        margin.querySelectorAll(".doc-card.is-open").forEach(function (n) { n.classList.remove("is-open"); n.setAttribute("aria-expanded", "false"); });
+        c.node.classList.toggle("is-open", !was); c.node.setAttribute("aria-expanded", String(!was));
       }, true);
     });
     margin.replaceChildren.apply(margin, cards.map(function (c) { return c.node; }));
@@ -2270,6 +3122,14 @@
     cards.map(function (c) { return { c: c, y: c.el.getBoundingClientRect().top - vr.top + view.scrollTop }; })
       .sort(function (a, b) { return a.y - b.y; })
       .forEach(function (x) { var top = Math.max(x.y, y0); x.c.node.style.top = top + "px"; y0 = top + (mini ? 26 : x.c.node.offsetHeight + 8); });
+  }
+  margin.addEventListener("keydown", function (e) { // a comment's card opens its thread, a folded suggestion's opens itself
+    if (e.key !== "Enter" && e.key !== " " || !e.target.matches(".doc-card[role=button]")) return;
+    e.preventDefault(); e.target.click();
+  });
+  function moveWords(sg) { // where a proposed move takes its block
+    var after = sg.after && blockEl(sg.after);
+    return after ? T.sMoveAfter.replace("{x}", function () { return after.textContent.trim().slice(0, 40); }) : T.sMoveTop;
   }
   function hiQuote(el, q, key) { // the commented words, lightly marked (still the doc's words: editor.js inlineMd)
     if (el.querySelector("mark.doc-cq") || !q) return;
@@ -2282,6 +3142,7 @@
   /** The open threads' marks inside el, drawn again from its Markdown (which has none): drawMargin is not run
    *  for a block drawn again on its own (a commit when the focus leaves it, as when a comment draft is discarded). */
   function markQuotes(el) {
+    if (mode === "view") return;
     (pins || []).forEach(function (p) {
       if (!p.quote) return;
       var anchor; try { anchor = page.querySelector(p.selector); } catch (_) {}
@@ -2295,11 +3156,13 @@
     p.removeChild(m);
     p.normalize();
   }
-  if (live && hm.on) hm.on("pins", function (items) { pins = items || []; drawMargin(); });
+  if (live && hm.on) hm.on("pins", function (items) { pins = items || []; drawMargin(); drawRail(); });
+  if (live && hm.on) hm.on("pins-hidden", function (d) { cardsHidden = !!(d && d.on); drawMargin(); }); // the cards go with the numbered marks
   // An open thread's numbered mark by its part (bridge.js), found again wherever the part is drawn: a block drawn
   // again, another tab shown (V6s: a thread's part not drawn when the marks came had none).
   if (live && hm.locate) hm.locate(function (sel) {
     return { el: page, box: function () {
+      if (mode === "view") return null; // Viewing hides the threads' numbered marks too
       var a; try { a = page.querySelector(sel); } catch (_) {}
       if (!a || !a.getClientRects().length) return null;
       var r = a.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height };
@@ -2308,7 +3171,7 @@
   var marginRaf = 0; // a resize fires many times a frame; the cards are laid out once
   window.addEventListener("resize", function () { if (!marginRaf) marginRaf = requestAnimationFrame(function () { marginRaf = 0; drawMargin(); }); });
   function decide(sid, verdict) {
-    hm.doc.decide(sid, verdict).then(function () { return pull(true); }).catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
+    hm.doc.decide(sid, verdict).then(function () { return pull(true); }).catch(function (e) { if (/no longer fits/.test(e && e.message)) kit.toast(T.sugStale, 0, "error"); else toastError(e); });
   }
 
   // ------------------------------------------------------------------ live: Hermes' changes appear here
@@ -2334,13 +3197,27 @@
     }).catch(function () {}).then(function () { pulling = null; });
     return pulling;
   }
+  /** The tabs not in view as the server has them now: only the one in view is read as it changes. */
+  async function freshTabs() {
+    if (!live) return;
+    await pull(true);
+    await Promise.all(tabs.filter(function (t) { return t !== tab() && t.now > t.rev; }).map(async function (t) {
+      var full = await hm.doc.read(t.id, null);
+      if (t === tab() || full.rev < t.rev) return;
+      t.srv = full.blocks.map(function (b) { return b.id; });
+      t.known = replayOps(full.blocks, outboxOf(t), realIds);
+      t.blocks = t.known.slice();
+      t.rev = full.rev;
+    }));
+  }
+  function outboxOf(t) { return outbox.filter(function (e) { return e.t === t; }); }
   function merge(full, flash) {
     var byId = {};
     tabs.forEach(function (t) { byId[t.id] = t; });
     var seen = byId[full.tab];
     if (seen && staleRead(full.rev, seen.rev, seen.acked)) return; // sent before a save landed, come after it: old text
     var curId = tab().id;
-    tabs = full.tabs.map(function (o) { var t = byId[o.id] || { id: o.id, blocks: [], rev: 0 }; t.title = o.title; return t; });
+    tabs = full.tabs.map(function (o) { var t = byId[o.id] || { id: o.id, blocks: [], rev: 0 }; t.title = o.title; t.now = o.rev; return t; });
     cur = Math.max(0, tabs.findIndex(function (t) { return t.id === curId; }));
     var t = tabs[cur];
     if (typeof full.edits === "number") edits = full.edits;
@@ -2369,19 +3246,20 @@
       local = (blockOf(mine) || {}).md;
       if (f.sug && srv) f.theirs = srv.md;
       act = onRead(!!srv, !!srv && srv.md === local, dirty(f, fel));
+      if (act === "redraw" && mode === "suggest" && f.saved !== local) act = "suggested"; // Hermes' text is the doc's, the person's suggestion stays in sight
       if (act === "keep" || act === "readd") keepMd[mine] = local;
     }
     var was = t.blocks;
     t.srv = full.blocks.map(function (b) { return b.id; }); // what the server has: an edit it refuses is made to fit it (mend)
-    var held = Object.keys(unsent).map(function (id) { return { via: "edit", ops: [{ op: "insert", after: unsent[id].after, md: unsent[id].md || "", tmp: id, _aprevs: unsent[id].aprevs }] }; });
-    var m = mergeBlocks(replayOps(full.blocks, outbox.concat(held), realIds), was, keepMd);
+    t.known = replayOps(full.blocks, outboxOf(t), realIds);
+    var m = mergeBlocks(t.known, was, keepMd);
     t.blocks = m.blocks;
     m.back.forEach(function (x) { if (x.id === mine) f.sug = false; }); // gone there: its words go back in as a new block
     if (act === "drop") { clearTimeout(f.timer); focused = null; }
     t.rev = full.rev;
     flash.forEach(function (id) { delete pendingAsks[id]; });
     patch(act === "redraw");
-    if (settled) { setStatus(outbox.length ? T.saving : T.saved); pump(); }
+    if (settled) { if (!outbox.length) setStatus(""); pump(); }
     flash.forEach(function (id) {
       if (id === mine && act !== "redraw") return; // still the person's words there
       var el = blockEl(id);
@@ -2389,6 +3267,18 @@
       el.classList.add("by-hermes"); el.title = T.byHermes;
       setTimeout(function () { el.classList.remove("by-hermes"); el.removeAttribute("title"); }, 2400);
     });
+  }
+  // While the person types, and until it is saved, the host lets a newer version wait; its "finish" ends that.
+  var toldEditing = false;
+  function tellEditing() {
+    var on = unsaved() || !!focused;
+    if (on === toldEditing) return;
+    toldEditing = on;
+    hm.editing(on);
+  }
+  if (live && hm.editing) {
+    ["focusin", "focusout", "input"].forEach(function (type) { window.addEventListener(type, function () { setTimeout(tellEditing, 0); }, true); });
+    hm.on("finish", function () { settleFields(); commit(); if (document.activeElement) document.activeElement.blur(); flush(false); tellEditing(); });
   }
   if (live) {
     hm.on("doc", function () { pull(false); });
@@ -2399,18 +3289,20 @@
   function sendView() {
     kit.view(function () {
       var head = kit.inView("#doc-page h1, #doc-page h2, #doc-page h3");
-      var sel = "", blocks = [], s0 = selectedBlocks();
-      if (s0) { sel = s0.text; blocks = s0.ids; } else if (focused) blocks = [focused.id];
+      var sel = "", ids = focused ? [focused.id] : blocks.picked(), s0 = selectedBlocks();
+      if (s0) { sel = s0.text; ids = s0.ids; }
       return { mode: focused ? "edit" : "read", suggesting: mode === "suggest" || undefined, tab: { id: tab().id, title: tab().title, rev: tab().rev },
         section: head ? head.textContent.trim().slice(0, 80) : null,
-        selected: sel ? [sel.trim().slice(0, 300)] : [], blocks: blocks.slice(0, 20),
+        selected: sel ? [sel.trim().slice(0, 300)] : [], blocks: ids.slice(0, 20),
         asking: Object.keys(pendingAsks), version: C.version, edits: edits, dirty: !!(outbox.length || focused && focused.timer) };
     });
   }
   window.addEventListener("scroll", sendView, { passive: true });
   document.addEventListener("selectionchange", sendView);
 
-  // ------------------------------------------------------------------ chrome (the doc bar)
+  // ------------------------------------------------------------------ chrome (the top row, the bar at the foot, the rail, the panel)
+  function sep() { return h("span", { "class": "doc-sep" }); }
+  function inBars(node) { return bar.contains(node) || footEl.contains(node); }
   function barBtn(label, html, fn, cls) {
     var b = h("button", { type: "button", "class": "kit-btn doc-tool" + (cls ? " " + cls : ""), title: label, "aria-label": label, html: html });
     b.addEventListener("mousedown", function (e) { e.preventDefault(); }); // the caret stays where it is
@@ -2418,450 +3310,425 @@
     return b;
   }
   var CARET = kit.icon("caretDown", "doc-caret");
-  var tabBtn = barBtn(T.tabs, "", function () { tabMenu(); }, "doc-tabbtn");
-  function drawTabs() {
-    tabBtn.innerHTML = "<span>" + kit.esc(tab().title || T.untitled) + "</span>" + CARET;
+  function pressed(b, on) { b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); }
+  // The rail stands at the left where there is room for it. Where there is not, the tabs are in a pill in the top row, and the
+  // headings are dashes at the left edge that open the rail over the page.
+  var railOn = true, dashesOn = true, dashes = document.getElementById("doc-dashes");
+  function railFits() { return innerWidth >= (panelEl.hidden || innerWidth < 900 ? 760 : 1100); }
+  var railBtn = barBtn(T.tabs, "<span>" + kit.esc(T.tabs) + "</span>" + CARET, function () { railOn = !railOn; drawChrome(); }, "doc-railbtn");
+  var tabBtn = barBtn(T.tabs, "", function () {
+    kit.menu(tabBtn, tabs.map(function (t, i) { return { icon: "doc-tab", on: i === cur, label: t.title || T.untitled, onClick: function () { goTab(i); } }; })
+      .concat(live && mode !== "view" ? [{ sep: true }, { icon: "plus", label: T.newTab, onClick: newTab }].concat(tabItems()) : [],
+        [{ sep: true }, { icon: "doc-toc", label: T.onPage, on: dashesOn, onClick: function () { dashesOn = !dashesOn; drawChrome(); } }]));
+  }, "doc-tabbtn");
+  function openRail(on) {
+    if (on === toc.classList.contains("is-over")) return;
+    toc.classList.toggle("is-over", on); toc.hidden = !on && !railBtn.classList.contains("is-on");
+    dashes.setAttribute("aria-expanded", String(on));
   }
-  function tabMenu() {
-    var items = tabs.map(function (t, i) {
-      return { icon: "file", on: i === cur, label: t.title || T.untitled, onClick: function () { if (i !== cur) { commit(); cur = i; focused = null; render(); pull(true); sendView(); } } };
+  dashes.title = T.rail; dashes.setAttribute("aria-label", T.rail);
+  dashes.addEventListener("click", function () { openRail(true); toc.querySelector("a, button").focus(); });
+  dashes.addEventListener("mouseenter", function () { openRail(true); });
+  toc.addEventListener("mouseleave", function () { if (!toc.contains(document.activeElement)) openRail(false); });
+  toc.addEventListener("click", function (e) { if (e.target.closest("a, .doc-railname")) openRail(false); });
+  document.addEventListener("pointerdown", function (e) { if (!toc.contains(e.target)) openRail(false); });
+  toc.addEventListener("keydown", function (e) { if (e.key === "Escape" && toc.classList.contains("is-over")) { e.preventDefault(); openRail(false); dashes.focus(); } });
+  function drawTabs() { tabBtn.innerHTML = (tabs.length > 1 ? "<b>" + tabs.length + "</b>" : "") + "<span>" + kit.esc(tab().title || T.untitled) + "</span>" + CARET; }
+  function goTab(i) {
+    if (i === cur) return;
+    leavePast(); settleFields(); commit(); cur = i; focused = null;
+    render(); pull(true); sendView(); drawPanel();
+  }
+  function newTab() {
+    if (cannotSuggest()) return;
+    ask(T.tabName, T.newTab).then(function (name) {
+      if (!name) return;
+      edit([{ op: "add_tab", title: name, md: "" }]).then(function (r) {
+        noteTab(true, { id: r.new_tab, title: name, at: tabs.length, blocks: [{ md: "" }] });
+        return showTab(r.new_tab);
+      }).then(function () { if (tab().blocks.length) focusBlock(tab().blocks[0].id, false); });
     });
-    if (live) items = items.concat([{ sep: true },
-      { icon: "plus", label: T.newTab, onClick: function () {
-        ask(T.tabName, T.newTab).then(function (name) {
-          if (!name) return;
-          edit([{ op: "add_tab", title: name, md: "" }]).then(function (r) { pull(true).then(function () {
-            var i = tabs.findIndex(function (t) { return t.id === r.new_tab; });
-            if (i >= 0) { cur = i; render(); pull(true); }
-          }); });
-        });
-      } },
-      { icon: "pencil", label: T.rename, onClick: function () {
-        ask(T.tabName, tab().title).then(function (name) {
-          if (!name || name === tab().title) return;
-          edit([{ op: "rename_tab", title: name }]).then(function () { tab().title = name; drawTabs(); });
-        });
-      } }].concat(tabs.length > 1 ? [{ icon: "trash", label: T.delTab, onClick: function () {
-        var full = tab().blocks.some(function (b) { return s(b.md); }); // an empty tab goes without asking
-        (full ? ask(T.delTabAsk, undefined, T.delTab) : Promise.resolve(true)).then(function (yes) {
-          if (yes) edit([{ op: "delete_tab" }]).then(function () { cur = 0; pull(true); });
-        });
-      } }] : []));
-    kit.menu(tabBtn, items);
+  }
+  function showTab(id) { return pull(true).then(function () { var i = tabs.findIndex(function (t) { return t.id === id; }); if (i >= 0) goTab(i); return pull(true); }); }
+  /** A tab added or deleted, as a step. was: {id, title, at, blocks}. */
+  function noteTab(added, was) {
+    var from = tab().id; // where the step is taken from: the added tab stands beside it, the deleted one stood there
+    function put() { return edit([{ op: "add_tab", id: was.id, title: was.title, at: was.at, blocks: was.blocks }]).then(function () { return showTab(was.id); }); }
+    async function remove() { await showTab(was.id); await edit([{ op: "delete_tab" }]); return showTab(from); }
+    async function check(redo) {
+      if (redo === added) return true; // it comes back: nothing to write over
+      if (tabs.length < 2 || !tabs.some(function (t) { return t.id === was.id; })) return false;
+      await showTab(was.id);
+      return tab().blocks.map(function (b) { return s(b.md); }).join("\n") === was.blocks.map(function (b) { return s(b.md); }).join("\n");
+    }
+    noteOther({ tab: from, check: check, back: added ? remove : put, again: added ? put : remove });
+  }
+  function renameTab() {
+    if (cannotSuggest()) return;
+    ask(T.tabName, tab().title).then(function (name) {
+      if (!name || name === tab().title) return;
+      var had = tab().title;
+      function put(title) { edit([{ op: "rename_tab", title: title }]); if (trying) return; tab().title = title; drawRail(); }
+      put(name);
+      noteOther({ check: async function (redo) { return tab().title === (redo ? had : name); }, back: function () { put(had); }, again: function () { put(name); } });
+    });
+  }
+  function duplicateTab() {
+    if (cannotSuggest()) return;
+    commit();
+    var copy = { title: T.copyOf.replace("{x}", function () { return tab().title || T.untitled; }), at: cur + 1, blocks: tab().blocks.map(function (b) { return { md: b.md }; }) };
+    edit([{ op: "add_tab", title: copy.title, at: copy.at, blocks: copy.blocks }]).then(function (r) { noteTab(true, Object.assign(copy, { id: r.new_tab })); return showTab(r.new_tab); });
+  }
+  function moveTab(step) {
+    if (cannotSuggest()) return;
+    var from = cur, to = cur + step;
+    function put(at) { return edit([{ op: "move_tab", at: at }]).then(function () { return pull(true); }).then(drawRail); }
+    put(to);
+    noteOther({ check: async function (redo) { return cur === (redo ? from : to); }, back: function () { return put(from); }, again: function () { return put(to); } });
+  }
+  function tabItems() {
+    return [{ icon: "pencil", label: T.rename, onClick: renameTab }, { icon: "copy", label: T.dupTab, onClick: duplicateTab },
+      cur > 0 ? { icon: "doc-up", label: T.tabUp, onClick: function () { moveTab(-1); } } : null, cur < tabs.length - 1 ? { icon: "doc-down", label: T.tabDown, onClick: function () { moveTab(1); } } : null,
+      tabs.length > 1 ? { icon: "trash", label: T.delTab, onClick: removeTab } : null];
+  }
+  function removeTab() {
+    if (cannotSuggest()) return;
+    commit();
+    var was = { id: tab().id, title: tab().title, at: cur }, next = tabs[cur ? cur - 1 : 1].id;
+    // its words as the server has them, once everything typed there has landed: an undo puts exactly those back
+    Promise.all(outbox.map(function (e) { return e.promise; })).then(function () { return pull(true); }).then(function () {
+      was.blocks = tab().blocks.map(function (b) { return { id: b.id, md: b.md }; });
+      return edit([{ op: "delete_tab" }]);
+    }).then(function (r) {
+      if (!r || r.ok === false) return;
+      return showTab(next).then(function () { noteTab(false, was); offerUndo(T.tabDeleted); });
+    }).catch(toastError);
   }
   function setSettings(patch) {
-    for (var k in patch) settings[k] = patch[k];
-    applySettings(); drawMargin();
-    if (live) edit([{ op: "settings", set: patch }]);
+    if (cannotSuggest()) return;
+    var had = {}, k;
+    for (k in patch) had[k] = settings[k] == null ? null : settings[k];
+    function put(values) {
+      for (var name in values) settings[name] = values[name];
+      applySettings(); drawMargin(); sayViewCommands();
+      return edit([{ op: "settings", set: values }]);
+    }
+    function are(values) { return Object.keys(values).every(function (name) { return (settings[name] == null ? null : settings[name]) === values[name]; }); }
+    put(patch);
+    noteOther({ check: async function (redo) { return are(redo ? had : patch); }, back: function () { return put(had); }, again: function () { return put(patch); } });
   }
-  var fontBtn = barBtn(T.fonts, '<span class="doc-tt">T<small>T</small></span>', function () {
-    kit.menu(fontBtn, [{ hint: T.headings },
-      { on: settings.head === "serif", label: T.serif, onClick: function () { setSettings({ head: "serif" }); } },
-      { on: settings.head !== "serif", label: T.sans, onClick: function () { setSettings({ head: "sans" }); } },
-      { hint: T.textFont },
-      { on: settings.body === "serif", label: T.serif, onClick: function () { setSettings({ body: "serif" }); } },
-      { on: settings.body !== "serif", label: T.sans, onClick: function () { setSettings({ body: "sans" }); } }]);
+  /** What the title menu lists for this page: its View commands, and "history" (a row of its own there). Each has a key, so all of it is in reach without the host too. */
+  function viewItems() {
+    return [{ id: "zoomOut", label: T.zoomOut, keys: "Ctrl+-", disabled: zoom <= ZOOMS[0], onClick: function () { setZoom(zoomStep(zoom, -1)); } },
+      { id: "zoomIn", label: T.zoomIn, keys: "Ctrl+=", disabled: zoom >= ZOOMS[ZOOMS.length - 1], onClick: function () { setZoom(zoomStep(zoom, 1)); } },
+      { id: "zoom100", label: T.zoom100, keys: "Ctrl+0", on: zoom === 1 && !zoomFit, onClick: function () { setZoom(1); } },
+      { id: "fit", label: T.zoomFit, keys: "Alt+Shift+F", on: zoomFit, onClick: function () { setZoom(zoomFit ? 1 : "fit"); } },
+      { id: "wide", label: T.width, keys: "Alt+Shift+W", on: !!settings.wide, disabled: !live || mode === "view", onClick: function () { setSettings({ wide: !settings.wide }); } },
+      { id: "history", label: T.hist, keys: "Alt+Shift+H", disabled: !live, onClick: function () { showPanel(); } }];
+  }
+  var viewSaid = "";
+  function sayViewCommands() {
+    if (!live || !hm.chrome) return;
+    var commands = viewItems().map(function (x) { return { id: x.id, label: x.label, keys: x.keys, on: !!x.on, disabled: !!x.disabled }; });
+    if (JSON.stringify(commands) === viewSaid) return;
+    viewSaid = JSON.stringify(commands);
+    hm.chrome({ view: commands }).catch(function () {});
+  }
+  function runView(id) { viewItems().forEach(function (x) { if (x.id === id && !x.disabled) x.onClick(); }); }
+  if (live && hm.on) hm.on("view-command", function (d) { if (d) runView(d.id); });
+  function insertHere(it) { var el = focused && blockEl(focused.id); applyItem(it, el, !!(el && el.textContent.trim() === "" && !it.chip && !it.media)); }
+  var tableBtn = barBtn(T.table, kit.icon("table"), function () { insertHere({ md: TABLE_MD }); });
+  var imageBtn = barBtn(T.imageOrVideo, kit.icon("image") + CARET, function () {
+    insertMenu(imageBtn, [{ ic: "image", label: T.image + "…", media: "image/png,image/jpeg,image/gif,image/webp" }, { ic: "play", label: T.video + "…", media: "video/mp4,video/webm" }]);
   });
-  var widthBtn = barBtn(T.width, kit.icon("width"), function () { setSettings({ wide: !settings.wide }); });
-  widthBtn.setAttribute("aria-pressed", String(!!settings.wide));
-  function insertHere(it) { var el = focused && blockEl(focused.id); applyItem(it, el, !!(el && el.textContent.trim() === "" && !it.chip && !it.image)); }
-  var tableBtn = barBtn(T.table, kit.icon("table"), function () { insertHere({ md: TABLE_MD }); }, "doc-short");
-  var imageBtn = barBtn(T.image, kit.icon("image"), function () { insertHere({ image: true }); }, "doc-short");
-  var checkBtn = barBtn(T.checklist, kit.icon("doc-checklist"), function () { insertHere({ md: "- [ ] " }); }, "doc-short");
+  function insertMenu(button, kinds, more) {
+    var r = button.getBoundingClientRect();
+    richMenu(r.left, r.bottom + 6, kinds.map(function (it) { return it.sep ? it : { icon: it.ic, label: it.label, keys: it.keys, onClick: function () { insertHere(it); } }; }).concat(more || []), 0, button);
+  }
+  var listBtn = barBtn(T.listStyle, kit.icon("doc-bullets") + CARET, function () { insertMenu(listBtn, ["bullets", "numbers", "checklist", "toggle"].map(itemByKey)); });
   var plusBtn = barBtn(T.insert, kit.icon("plus") + CARET, function () {
-    var r = plusBtn.getBoundingClientRect();
-    richMenu(r.left, r.bottom + 6, blockItems().filter(function (it) { return it.k !== "text"; }).map(function (it) { return it.sep ? it : { icon: it.ic, label: it.label, onClick: function () { insertHere(it); } }; })
-      .concat([{ sep: true }, { hint: T.slashHint }]), 0, plusBtn);
+    insertMenu(plusBtn, ["quote", "code", "divider", "toc", "dropdown", "date", "footnote"].map(itemByKey).concat([{ sep: true }], ["chart", "formula"].map(itemByKey)));
   }, "doc-plus");
-  var PEN = kit.icon("pencil");
+  // "…": how long the tab is, and what the whole doc looks like
+  var moreBtn = barBtn(T.more, kit.icon("more"), function () {
+    var counts = tabCounts(), box = moreBtn.getBoundingClientRect(), items = [{ hint: counts.words + " " + (counts.words === 1 ? T.word1 : T.wordN) }, { hint: counts.chars + " " + (counts.chars === 1 ? T.char1 : T.charN) }];
+    function fonts(label, key) {
+      return [{ hint: label }].concat(["serif", "sans"].map(function (font) {
+        return { label: T[font], active: (settings[key] === "serif" ? "serif" : "sans") === font, onClick: function () { var change = {}; change[key] = font; setSettings(change); } };
+      }));
+    }
+    if (mode !== "view") items.push({ sep: true },
+      { icon: "text", label: T.fontStyles, disabled: !!settings.system, sub: fonts(T.headings, "head").concat(fonts(T.textFont, "body")) }, // a design system brings its own fonts
+      { icon: "palette", label: T.system, sub: [{ hint: look.name() || T.none }, { label: T.lookChange, onClick: function () { askAbout(look.name() || T.none); } },
+        { label: T.systemOff, disabled: !settings.system, onClick: function () { setSettings({ system: null }); } }] },
+      { sep: true }, { icon: "upload", label: T.importFile, onClick: pickImport });
+    richMenu(box.left, box.bottom + 6, items, 0, moreBtn);
+  }, "doc-more");
+  var askBtn = barBtn(WORDS.ask, kit.icon("sparkle") + '<span class="doc-words">' + kit.esc(WORDS.ask) + "</span>", function () {
+    var sel = mode !== "view" && selectedBlocks();
+    if (sel && sel.text) askEdit(sel); else askAbout();
+  });
+  footEl.append(h("div", { "class": "doc-pill", role: "toolbar", "aria-label": T.insert }, [tableBtn, imageBtn, listBtn, plusBtn, moreBtn, sep(), askBtn]));
+  footEl.hidden = !live;
+  /** A wish about the whole tab, or about its design system. */
+  function askAbout(system) {
+    askHost({ label: system || tab().title || title(), data: { tab: tab().id, tabTitle: tabs.length > 1 ? tab().title : undefined, designSystem: system } });
+  }
+
   var modeBtn = barBtn(T.editing, "", function () {
     kit.menu(modeBtn, [
       { icon: "pencil", on: mode === "edit", label: T.editing + " — " + T.editingHint, onClick: function () { setMode("edit"); } },
-      { icon: "comment", on: mode === "suggest", label: T.suggesting + " — " + T.suggestingHint, onClick: function () { setMode("suggest"); } }]);
+      { icon: "comment", on: mode === "suggest", label: T.suggesting + " — " + T.suggestingHint, onClick: function () { setMode("suggest"); } },
+      { icon: "eye", on: mode === "view", label: T.viewing + " — " + T.viewingHint, onClick: function () { setMode("view"); } }]);
   }, "doc-mode");
+  function drawChrome() {
+    var fits = railFits(), rail = railOn && fits;
+    toc.classList.remove("is-over");
+    railBtn.hidden = !fits; pressed(railBtn, rail);
+    toc.hidden = !rail; tabBtn.hidden = fits; dashes.hidden = fits || !dashesOn || !dashes.firstChild;
+    document.body.classList.toggle("doc-rail-open", rail);
+    document.body.classList.toggle("doc-panel-open", !panelEl.hidden);
+    if (zoomFit) applyZoom(); else drawMargin();
+    sayViewCommands();
+  }
+  // Viewing: read-only, no suggestions, no comment marks. It is not remembered: the doc opens in its default view.
   function setMode(m) {
     commit();
+    var viewChanged = (mode === "view") !== (m === "view") || (m !== "view" && showingPast());
+    if (m !== "view" && past) { past = null; pastBar.hidden = true; } // editing again leaves an earlier state
     mode = m;
-    try { localStorage.setItem(MODE_KEY, m); } catch (e) {}
-    modeBtn.innerHTML = PEN + "<span>" + kit.esc(m === "suggest" ? T.suggesting : T.editing) + "</span>" + CARET;
+    if (m !== "view") try { localStorage.setItem(MODE_KEY, m); } catch (e) {}
+    modeBtn.innerHTML = kit.icon(m === "view" ? "eye" : m === "suggest" ? "comment" : "pencil") + "<span>" + kit.esc(m === "suggest" ? T.suggesting : m === "view" ? T.viewing : T.editing) + "</span>" + CARET;
     document.documentElement.classList.toggle("doc-suggesting", m === "suggest");
+    document.documentElement.classList.toggle("doc-viewing", m === "view");
+    R.live = live && m !== "view"; // a checklist's boxes can't be ticked while viewing
+    [tableBtn, imageBtn, listBtn, plusBtn].forEach(function (b) { b.hidden = m === "view"; });
+    if (viewChanged) { hideGutter(); tables.hide(); selBar.hidden = true; render(); }
+    drawChrome();
     sendView();
   }
 
-  // ------------------------------------------------------------------ export helpers
-  var libs = {};
-  function lib(name, global) {
-    if (window[global]) return Promise.resolve(window[global]);
-    if (!window.hermes || !window.hermes.vendor) return Promise.reject(new Error(T.noLib));
-    return (libs[name] = libs[name] || window.hermes.vendor(name).then(function (s) {
-      (0, eval)(s + "\n//# sourceURL=vendor/" + name);
-      if (!window[global]) throw new Error(T.noLib);
-      return window[global];
-    }));
-  }
-  function busy(on) {
-    var b = document.querySelector(".doc-busy");
-    if (on && !b) document.body.appendChild(h("div", { "class": "kit-empty doc-busy", style: "position:fixed;inset:0;z-index:200;min-height:0;background:color-mix(in srgb,var(--color-bg) 70%,transparent)", text: T.building }));
-    if (!on && b) b.remove();
-  }
-  function css() {
-    return Array.prototype.map.call(document.styleSheets, function (ss) {
-      try { return Array.prototype.map.call(ss.cssRules, function (r) { return r.cssText; }).join("\n"); } catch (e) { return ""; }
-    }).join("\n");
-  }
-
-  function exportHtml() {
-    var doc = '<!doctype html><html lang="' + L + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: https:; style-src 'unsafe-inline'\">" +
-      "<title>" + kit.esc(title()) + "</title><style>" + css() + "body{padding:40px 24px}</style></head><body><article class=\"doc-prose\">" +
-      cleanHtml() + "</article></body></html>";
-    kit.download(kit.slug(title()) + ".html", doc, "text/html");
-  }
-
-  // --- Word: a minimal WordprocessingML package, zipped with fflate ---------------------------
-  function xesc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ""); }
-
-  function docxParts(tree, pics) {
-    var rels = [], media = {}, imgN = 0;
-    function rel(type, target, ext) {
-      var id = "rId" + (rels.length + 10);
-      rels.push('<Relationship Id="' + id + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/' + type + '" Target="' + xesc(target) + '"' + (ext ? ' TargetMode="External"' : "") + "/>");
-      return id;
-    }
-    var WCOL = { gray: "787774", red: "C4362B", orange: "C76A1C", yellow: "A68A0A", green: "2F8A3E", blue: "2F6FC7", purple: "7A4FC2" };
-    function runs(nodes, fmt) {
-      fmt = fmt || {};
-      return nodes.map(function (n) {
-        var f = Object.assign({}, fmt);
-        if (n.t === "strong") { f.b = true; return runs(n.c, f); }
-        if (n.t === "em") { f.i = true; return runs(n.c, f); }
-        if (n.t === "del") { f.s = true; return runs(n.c, f); }
-        if (n.t === "br") return "<w:r><w:br/></w:r>";
-        if (n.t === "link") {
-          if (!/^(https?:|mailto:)/i.test(n.href)) return runs(n.c, f);
-          return '<w:hyperlink r:id="' + rel("hyperlink", n.href, true) + '">' + runs(n.c, Object.assign(f, { link: true })) + "</w:hyperlink>";
-        }
-        if (n.t === "img") return image(n) || run("[" + (n.alt || "image") + "]", f);
-        if (n.t === "code") { f.code = true; return run(n.v, f); }
-        if (n.t === "chip") return run(md.chipText(n, fmtDate), f);
-        if (n.t === "mark") { f.hl = "yellow"; return runs(n.c, f); }
-        if (n.t === "span") {
-          n.cls.forEach(function (c) {
-            if (c === "underline") f.u = true;
-            else if (/^bg-/.test(c)) f.hl = { gray: "lightGray", red: "red", orange: "yellow", yellow: "yellow", green: "green", blue: "cyan", purple: "magenta" }[c.slice(3)];
-            else if (WCOL[c]) f.color = WCOL[c];
-          });
-          return runs(n.c, f);
-        }
-        return run(n.v, f);
-      }).join("");
-    }
-    function run(t, f) {
-      // CT_RPr element order: rStyle, rFonts, b, i, strike, shd.
-      var p = (f.link ? '<w:rStyle w:val="Hyperlink"/>' : "") +
-        (f.code ? '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>' : "") +
-        (f.b ? "<w:b/>" : "") + (f.i ? "<w:i/>" : "") + (f.s ? "<w:strike/>" : "") +
-        (f.color ? '<w:color w:val="' + f.color + '"/>' : "") + (f.hl ? '<w:highlight w:val="' + f.hl + '"/>' : "") + (f.u ? '<w:u w:val="single"/>' : "") +
-        (f.code ? '<w:shd w:val="clear" w:color="auto" w:fill="EDF1F6"/>' : "");
-      return "<w:r>" + (p ? "<w:rPr>" + p + "</w:rPr>" : "") + '<w:t xml:space="preserve">' + xesc(t) + "</w:t></w:r>";
-    }
-    function image(n) {
-      var data = imgSrc(n.src), m = /^data:image\/(png|jpe?g|gif);base64,(.*)$/i.exec(data || "");
-      if (!m) return null;
-      var el = Array.prototype.find.call(page.querySelectorAll("img"), function (i) { return i.getAttribute("alt") === n.alt; });
-      return picRun(Uint8Array.from(atob(m[2]), function (c) { return c.charCodeAt(0); }), m[1].toLowerCase() === "jpg" ? "jpeg" : m[1].toLowerCase(),
-        el && el.naturalWidth || 600, el && el.naturalHeight || 400, n.alt);
-    }
-    function picRun(bytes, ext, w, hh, alt) {
-      var max = 600;
-      if (w > max) { hh = hh * max / w; w = max; }
-      var name = "image" + (++imgN) + "." + ext;
-      media["word/media/" + name] = bytes;
-      var id = rel("image", "media/" + name), cx = Math.round(w * 9525), cy = Math.round(hh * 9525);
-      return '<w:r><w:drawing><wp:inline><wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:docPr id="' + imgN + '" name="' + name + '" descr="' + xesc(alt || "") + '"/>' +
-        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
-        '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="' + imgN + '" name="' + name + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
-        '<pic:blipFill><a:blip r:embed="' + id + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
-        '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>' +
-        "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>";
-    }
-    function para(inner, pPr) { return "<w:p>" + (pPr ? "<w:pPr>" + pPr + "</w:pPr>" : "") + inner + "</w:p>"; }
-    function blocks(list, depth, quote) {
-      return list.map(function (b) {
-        // CT_PPr order: pStyle, keepNext, numPr, pBdr, shd, spacing, ind, jc.
-        var qb = quote ? '<w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="BBBBBB"/></w:pBdr>' : "";
-        var qi = quote ? '<w:ind w:left="567"/>' : "";
-        var q = qb + qi;
-        switch (b.t) {
-          case "h": return para(runs(b.c), '<w:pStyle w:val="Heading' + Math.min(b.level, 4) + '"/>');
-          case "p": return para(runs(b.c), quote ? '<w:pStyle w:val="Quote"/>' + q : "");
-          case "hr": return para("", '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CCCCCC"/></w:pBdr>');
-          case "code":
-            var made = WG.kinds[String(b.lang || "").toLowerCase()] ? widget(String(b.lang).toLowerCase(), b) : null;
-            if (made) return made;
-            return b.v.split("\n").map(function (l) { return para(run(l || " ", { code: true }), '<w:pStyle w:val="Code"/>'); }).join("") + para("");
-          case "quote": return blocks(b.c, depth, true);
-          case "list":
-            return b.items.map(function (it) {
-              var head = it.c[0] && it.c[0].t === "p" ? it.c[0] : null;
-              // A task is a line with Word's own check box (it can be ticked there), not a bullet with a box drawn after it.
-              var p0 = it.task
-                ? para(checkBox(it.checked) + "<w:r><w:tab/></w:r>" + (head ? runs(head.c) : ""),
-                  '<w:pStyle w:val="ListParagraph"/>' + qb + '<w:ind w:left="' + (720 + 360 * Math.min(depth, 8)) + '" w:hanging="360"/>')
-                : para(head ? runs(head.c) : "",
-                  '<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="' + Math.min(depth, 8) + '"/><w:numId w:val="' + (b.ordered ? 2 : 1) + '"/></w:numPr>' + qb);
-              return p0 + blocks(head ? it.c.slice(1) : it.c, depth + 1, quote);
-            }).join("");
-          case "table": return table(b);
-        }
-        return "";
-      }).join("");
-    }
-    function table(b) {
-      // The doc's column widths (narrow … extra) become the columns' share of the page.
-      var share = b.head.map(function (_, k) { return { narrow: 1, medium: 2.5, wide: 4, extra: 6 }[b.widths && b.widths[k]] || 2; });
-      var sum = share.reduce(function (x, y) { return x + y; }, 0), wide = share.map(function (x) { return Math.round(9298 * x / sum); });
-      var cell = function (c, k, hd) {
-        var a = b.align[k] ? '<w:jc w:val="' + (b.align[k] === "right" ? "right" : b.align[k] === "center" ? "center" : "left") + '"/>' : "";
-        return '<w:tc><w:tcPr><w:tcW w:w="' + wide[k] + '" w:type="dxa"/>' + (hd ? '<w:shd w:val="clear" w:color="auto" w:fill="EDF1F6"/>' : "") + "</w:tcPr>" + para(runs(c, hd ? { b: true } : {}), a) + "</w:tc>";
-      };
-      return '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/>' +
-        '<w:tblBorders><w:top w:val="single" w:sz="4" w:color="CCCCCC"/><w:bottom w:val="single" w:sz="4" w:color="CCCCCC"/><w:insideH w:val="single" w:sz="4" w:color="CCCCCC"/></w:tblBorders>' +
-        '<w:tblLook w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>' +
-        "<w:tblGrid>" + wide.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join("") + "</w:tblGrid>" +
-        // The first row is the table's heading row: it repeats on each page and is read out as the header.
-        "<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>" + b.head.map(function (c, k) { return cell(c, k, true); }).join("") + "</w:tr>" +
-        b.rows.map(function (r) { return "<w:tr>" + b.head.map(function (_, k) { return cell(r[k] || [], k, false); }).join("") + "</w:tr>"; }).join("") +
-        "</w:tbl>" + para("");
-    }
-    function checkBox(on) {
-      return '<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="' + (on ? 1 : 0) + '"/><w14:checkedState w14:val="2612" w14:font="MS Gothic"/><w14:uncheckedState w14:val="2610" w14:font="MS Gothic"/></w14:checkbox></w:sdtPr>' +
-        '<w:sdtContent><w:r><w:rPr><w:rFonts w:ascii="MS Gothic" w:eastAsia="MS Gothic" w:hAnsi="MS Gothic" w:hint="eastAsia"/></w:rPr><w:t>' + (on ? "\u2612" : "\u2610") + "</w:t></w:r></w:sdtContent></w:sdt>";
-    }
-    // A widget as Word has it: rows are a table; a chart, a drawing and a formula are pictures (their source is the picture's description).
-    function widget(lang, b) {
-      if (lang === "csv") {
-        var rows = WG.csvRows(b.v);
-        if (!rows.length) return null;
-        var txt = function (v) { return v ? [{ t: "text", v: v }] : []; }, rest = rows.slice(1);
-        var isNum = function (v) { return /^-?[\d\s.,]+%?$/.test(String(v || "").trim()); };
-        return table({ head: rows[0].map(txt), rows: rest.map(function (r) { return rows[0].map(function (_, k) { return txt(r[k] || ""); }); }),
-          align: rows[0].map(function (_, k) { return rest.length && rest.every(function (r) { return !r[k] || isNum(r[k]); }) ? "right" : null; }) });
-      }
-      var pic = pics && pics.get(b);
-      if (!pic) return null;
-      return para(picRun(pic.bytes, "png", pic.w, pic.h, pic.alt), '<w:jc w:val="center"/>') +
-        (pic.caption ? para(run(pic.caption, {}), '<w:pStyle w:val="Caption"/>') : "");
-    }
-    var body = blocks(tree, 0, false);
-    var NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
-      'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" ' +
-      'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"';
-    var bodyFont = settings.body === "serif" ? "Georgia" : "Calibri", headFont = settings.head === "serif" ? "Georgia" : bodyFont; // the doc's own choice of fonts
-    var lvls = function (ordered) {
-      var out = "";
-      for (var k = 0; k < 9; k++) out += '<w:lvl w:ilvl="' + k + '"><w:start w:val="1"/><w:numFmt w:val="' + (ordered ? (k % 3 === 0 ? "decimal" : k % 3 === 1 ? "lowerLetter" : "lowerRoman") : "bullet") +
-        '"/><w:lvlText w:val="' + (ordered ? "%" + (k + 1) + "." : ["•", "◦", "▪"][k % 3]) + '"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="' + (720 + 360 * k) + '" w:hanging="360"/></w:pPr></w:lvl>';
-      return out;
-    };
-    var hstyle = function (n, size) {
-      return '<w:style w:type="paragraph" w:styleId="Heading' + n + '"><w:name w:val="heading ' + n + '"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>' +
-        '<w:pPr><w:keepNext/><w:spacing w:before="' + (n === 1 ? 0 : 320) + '" w:after="120"/><w:outlineLvl w:val="' + (n - 1) + '"/></w:pPr>' +
-        '<w:rPr><w:rFonts w:ascii="' + headFont + '" w:hAnsi="' + headFont + '"/><w:b/><w:sz w:val="' + size + '"/></w:rPr></w:style>';
-    };
-    return {
-      "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
-        '<Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/>' +
-        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
-        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
-        '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' +
-        '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>',
-      "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>',
-      "docProps/core.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
-        'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
-        "<dc:title>" + xesc(title()) + '</dc:title><dc:creator>Hermes</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">' + new Date().toISOString().slice(0, 19) + "Z</dcterms:created></cp:coreProperties>",
-      "word/_rels/document.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' + rels.join("") + "</Relationships>",
-      "word/styles.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ' + NS + '>' +
-        '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="' + bodyFont + '" w:hAnsi="' + bodyFont + '" w:eastAsia="' + bodyFont + '" w:cs="' + bodyFont + '"/><w:sz w:val="22"/>' +
-        '<w:lang w:val="' + (L === "hu" ? "hu-HU" : "en-US") + '"/></w:rPr></w:rPrDefault>' + // the language Word checks the spelling in
-        '<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
-        '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
-        hstyle(1, 44) + hstyle(2, 32) + hstyle(3, 26) + hstyle(4, 23) +
-        '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="60"/><w:contextualSpacing/></w:pPr></w:style>' +
-        '<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:i/><w:color w:val="555555"/></w:rPr></w:style>' +
-        '<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="EDF1F6"/><w:spacing w:after="0"/></w:pPr>' +
-        '<w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:noProof/><w:sz w:val="20"/></w:rPr></w:style>' +
-        '<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:i/><w:color w:val="666666"/><w:sz w:val="18"/></w:rPr></w:style>' +
-        '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0D9488"/><w:u w:val="single"/></w:rPr></w:style>' +
-        '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>',
-      "word/numbering.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ' + NS + '>' +
-        '<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>' + lvls(false) + "</w:abstractNum>" +
-        '<w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>' + lvls(true) + "</w:abstractNum>" +
-        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>',
-      "word/document.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' + NS + "><w:body>" + body +
-        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1304" w:bottom="1440" w:left="1304" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>',
-      _media: media
-    };
-  }
-
-  async function exportDocx() {
-    busy(true);
-    try {
-      var fflate = await lib("fflate.umd.js", "fflate");
-      var tree = md.parse(fullText());
-      var parts = docxParts(tree, await widgetPics(tree)), files = {}, enc = new TextEncoder();
-      Object.keys(parts).forEach(function (k) { if (k !== "_media") files[k] = enc.encode(parts[k]); });
-      Object.keys(parts._media).forEach(function (k) { files[k] = [parts._media[k], { level: 0 }]; });
-      var zip = fflate.zipSync(files, { level: 6 });
-      kit.download(kit.slug(title()) + ".docx", new Blob([zip], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-    } catch (e) { kit.toast(String(e && e.message || e), 0, "error"); } finally { busy(false); }
-  }
-
-  // --- PDF: A4 pages laid out from whole blocks, each page pictured (SVG foreignObject) ----------
-  function pages() {
-    var PH = 1123 - 152, holder = h("div", { style: "position:fixed;left:-30000px;top:0" });
-    var probe = h("article", { "class": "doc-prose doc-pdfpage", style: "height:auto" });
-    probe.innerHTML = cleanHtml();
-    holder.appendChild(probe); document.body.appendChild(holder);
-    var out = [], curr = [], used = 0;
-    Array.prototype.slice.call(probe.children).forEach(function (el) {
-      var cs = getComputedStyle(el);
-      var hgt = el.getBoundingClientRect().height + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
-      var keepNext = /^H[1-6]$/.test(el.tagName);
-      if (used + hgt > PH && curr.length) { out.push(curr); curr = []; used = 0; }
-      curr.push(el.outerHTML); used += hgt;
-      if (keepNext && used > PH * 0.85) { curr.pop(); out.push(curr); curr = [el.outerHTML]; used = hgt; }
-    });
-    if (curr.length) out.push(curr);
-    holder.remove();
-    return out;
-  }
-  /** A piece of the doc pictured on white paper (SVG foreignObject), twice as sharp as it is wide. */
-  function shoot(el, sheet, w, hh) {
-    return new Promise(function (resolve, reject) {
-      el.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-      var xhtml = new XMLSerializer().serializeToString(el);
-      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + hh + '"><foreignObject width="100%" height="100%">' +
-        '<style xmlns="http://www.w3.org/1999/xhtml"><![CDATA[' + sheet + ']]></style>' + xhtml + "</foreignObject></svg>";
-      var img = new Image();
-      img.onload = function () {
-        var c = document.createElement("canvas"); c.width = w * 2; c.height = hh * 2;
-        var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-        resolve(c);
-      };
-      img.onerror = function () { reject(new Error("page picture failed")); };
-      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-    });
-  }
-  function picture(htmlStr, sheet) {
-    var wrap = h("article", { "class": "doc-prose doc-pdfpage" });
-    wrap.innerHTML = htmlStr;
-    return shoot(wrap, sheet, 794, 1123);
-  }
-  /** Light colors on paper whatever the viewer's theme; the accent stays the theme's. */
-  function paperSheet() {
-    return css().replace(/]]>/g, "") + ".doc-pdfpage{--color-fg:#0f1720;--color-fg-secondary:#334155;--color-fg-muted:#64748b;--color-border-line:#e2e8f0;--color-border-strong:#cbd5e1;--color-hover:rgba(0,0,0,.05);--color-accent:" + ((kit.hostTheme() || {}).accent || "#0d9488") + "}";
-  }
-  /** Word has no chart, drawing or formula of ours: each goes in as a picture. Map of the tree's code block -> {bytes, w, h, alt, caption}. */
-  async function widgetPics(tree) {
-    var found = [], out = new Map();
+  // ------------------------------------------------------------------ counts, zoom, find, import
+  /** The tab's words as a reader sees them: no Markdown, no widget source, no section still to write. */
+  function tabCounts() {
+    var texts = [], typed = focused && blockEl(focused.id);
+    var text = tab().blocks.map(function (b) { return pendingOf(b.md) !== null ? "" : typed && b.id === focused.id ? mdOf(typed) : b.md; }).join("\n\n");
     (function walk(list) {
       list.forEach(function (b) {
-        if (b.t === "code" && /^(chart|svg|latex|math|tex)$/i.test(b.lang || "")) found.push(b);
-        else if (b.t === "quote") walk(b.c);
+        if (b.t === "h" || b.t === "p" || b.t === "fndef") texts.push(md.plain(b.c));
+        else if (b.t === "quote") { if (b.title) texts.push(md.plain(b.title)); walk(b.c); }
         else if (b.t === "list") b.items.forEach(function (it) { walk(it.c); });
+        else if (b.t === "table") [b.head].concat(b.rows).forEach(function (row) { row.forEach(function (c) { texts.push(md.plain(c)); }); });
+        else if (b.t === "code" && !WG.kinds[String(b.lang).toLowerCase()]) texts.push(b.v);
       });
-    })(tree);
-    if (!found.length) return out;
-    var isMath = function (b) { return !/^(chart|svg)$/i.test(b.lang); };
-    if (found.some(isMath) && !WG.ready() && live && hm.vendor) { // the formula drawer loads on first use
-      await new Promise(function (res) { WG.html("latex", "x", { vendor: hm.vendor, redraw: res, bare: true }); setTimeout(res, 5000); });
-    }
-    var sheet = paperSheet();
-    for (var i = 0; i < found.length; i++) {
-      var b = found[i], math = isMath(b);
-      try {
-        if (math && !WG.ready()) continue;
-        var box = h("article", { "class": "doc-prose doc-pdfpage", style: "display:inline-block;height:auto;overflow:visible;width:" + (math ? "auto" : "640px") + ";padding:" + (math ? "4px 10px" : "0") });
-        box.innerHTML = WG.html(b.lang, b.v, { bare: true }) || "";
-        if (!box.firstChild || box.querySelector(".w-error, .w-wait")) continue;
-        var cap = box.querySelector("figcaption"), caption = cap ? cap.textContent.trim() : "";
-        if (cap) cap.remove();
-        var holder = h("div", { style: "position:fixed;left:-30000px;top:0" }, [box]);
-        document.body.appendChild(holder);
-        var r = box.getBoundingClientRect(), w = Math.ceil(r.width), hh = Math.ceil(r.height);
-        holder.remove();
-        if (!w || !hh) continue;
-        var c = await shoot(box, sheet, w, hh), title = "";
-        if (/^chart$/i.test(b.lang)) { try { title = JSON.parse(b.v).title || ""; } catch (e) {} }
-        out.set(b, { bytes: Uint8Array.from(atob(c.toDataURL("image/png").split(",")[1]), function (ch) { return ch.charCodeAt(0); }), w: w, h: hh,
-          alt: math ? b.v.trim() : title || (T.wLabels[String(b.lang).toLowerCase()] || ""), caption: caption });
-      } catch (e) { /* the block then goes in as its source text */ }
-    }
-    return out;
+    })(md.parse(text));
+    return countText(texts);
   }
-  async function exportPdf() {
-    busy(true);
-    try {
-      var PDFLib = await lib("pdf-lib.min.js", "PDFLib");
-      var pdf = await PDFLib.PDFDocument.create();
-      pdf.setTitle(title()); pdf.setCreator("Hermes Artifacts");
-      var sheet = paperSheet();
-      var list = pages();
-      for (var i = 0; i < list.length; i++) {
-        var c = await picture(list[i].join(""), sheet);
-        var jpg = await pdf.embedJpg(c.toDataURL("image/jpeg", 0.9));
-        var p = pdf.addPage([595.28, 841.89]);
-        p.drawImage(jpg, { x: 0, y: 0, width: 595.28, height: 841.89 });
-      }
-      var bytes = await pdf.save();
-      kit.download(kit.slug(title()) + ".pdf", new Blob([bytes], { type: "application/pdf" }), "application/pdf");
-    } catch (e) { kit.toast(String(e && e.message || e), 0, "error"); } finally { busy(false); }
+  var zoom = 1, zoomFit = false;
+  function setZoom(z) { zoomFit = z === "fit"; if (!zoomFit) zoom = z; applyZoom(); }
+  function applyZoom() {
+    if (zoomFit) { // the page's column as wide as the view leaves room for
+      page.style.zoom = "";
+      var cs = getComputedStyle(view), room = view.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      zoom = Math.max(ZOOMS[0], Math.min(ZOOMS[ZOOMS.length - 1], room / page.offsetWidth));
+    }
+    page.style.zoom = zoom === 1 ? "" : String(zoom);
+    drawMargin();
+  }
+  window.addEventListener("resize", function () { drawChrome(); if (!selBar.hidden) showSelBar(); });
+  // Find and replace (find.js)
+  var finder = window.docFind({ T: T, page: page, tab: tab, tabs: function () { return tabs; }, blockEl: blockEl, mdOf: mdOf, freshTabs: freshTabs,
+    canEdit: function () { return live && mode !== "view" && !showingPast(); },
+    // a chart, a section still to write, a text with a suggestion on it: found, never rewritten; another tab's can't be suggested from here
+    canChange: function (b, inView) { return editable(b) && !suggestions.some(function (sg) { return sg.block === b.id; }) && (inView || mode !== "suggest"); },
+    textOf: function (t, id) { return t === tab() ? textOf(id) : t.blocks.find(function (b) { return b.id === id; }).md; },
+    copy: function (b, text) { var el = drawBlock({ id: b.id, md: text }, h("div")); el._as = text; return el; },
+    change: function (changes) {
+      if (changes.every(function (c) { return c.tab === tab(); })) changeBlocks(changes.map(function (c) { return { op: "replace", block: c.id, md: c.md }; }));
+      else changeInTabs(changes);
+    },
+    show: function (t) { goTab(tabs.indexOf(t)); }, lastTyped: function () { return drafts.find; },
+    reveal: function (range) {
+      blocks.reveal(range.startContainer);
+      var box = range.getBoundingClientRect(), top = bar.getBoundingClientRect().bottom;
+      if (box.top < top || box.bottom > innerHeight) window.scrollBy(0, box.top - (top + innerHeight) / 2);
+    },
+    /** Where the person is: the block to look from, and the way back to it. */
+    place: function () {
+      var here = currentBlockEl(), el = here || firstOnScreen(), id = el && el.getAttribute("data-block"), at = here ? caretOffset(here) : -1;
+      return { at: el ? Math.max(0, indexOf(id)) : 0, back: function () { if (at >= 0) caretBack(id, at); } };
+    } });
+  document.addEventListener("keydown", function (e) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.key.toLowerCase() === "h") { e.preventDefault(); finder.open(true); return; } // with Shift too
+    if (e.shiftKey) return;
+    if (e.key.toLowerCase() === "f") { e.preventDefault(); finder.open(false); }
+    else if (e.key === "0") { e.preventDefault(); setZoom(1); }
+    else if (e.key === "=" || e.key === "+") { e.preventDefault(); runView("zoomIn"); }
+    else if (e.key === "-") { e.preventDefault(); runView("zoomOut"); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+    var run = { KeyF: function () { runView("fit"); }, KeyW: function () { runView("wide"); }, KeyH: function () { runView("history"); },
+      KeyE: function () { kit.menu(bar, exportList.map(function (x) { return { icon: x.icon, label: x.label, onClick: x.run }; })); } }[e.code];
+    if (run) { e.preventDefault(); run(); }
+  });
+  var cameFrom = null; // where the caret was when a key went to the toolbar: {id, at}
+  window.docKeys({ can: function () { return live && mode !== "view" && !showingPast(); }, run: {
+    turn: function (kind) { turnInto(blocksHere(), kind); },
+    align: alignHere, mark: toggleScript, clear: clearMarks, rename: renameTab, footnote: footnoteKey,
+    indent: function (step) {
+      var r = E.caretRange(), li = inEditable() && liOf(r.startContainer);
+      if (li) { keepTyped(); if (step > 0) indent(li); else outdent(li); scheduleSave(currentBlockEl()); }
+    },
+    comment: function () {
+      var ids = blocksHere(), chosen = selectedBlocks();
+      if (ids.length && hm.comment) toComment(ids[0], chosen ? chosen.text : blockEl(ids[0]).textContent);
+    },
+    ask: function () { askBtn.click(); },
+    tab: function (step) { goTab((cur + step + tabs.length) % tabs.length); },
+    toolbar: function () {
+      var row = selBar.hidden ? footEl : selBar, first = Array.prototype.find.call(row.querySelectorAll("button"), function (b) { return b.offsetWidth; });
+      cameFrom = focused && { id: focused.id, at: caretOffset(blockEl(focused.id)) };
+      if (first) first.focus();
+    } } });
+  footEl.addEventListener("keydown", function (e) { // Escape: back to the words
+    if (e.key !== "Escape" || !cameFrom || !blockEl(cameFrom.id)) return;
+    e.preventDefault();
+    caretBack(cameFrom.id, cameFrom.at);
+  });
+  // The host's Edit menu (bridge.js "hermes-edit"): the page's own steps, a field's own while it is typed in; find opens the find bar.
+  window.addEventListener("hermes-edit", function (e) {
+    var command = e.detail && e.detail.command;
+    if (command === "find") { e.preventDefault(); finder.open(false); return; }
+    if (command !== "undo" && command !== "redo") return;
+    e.preventDefault();
+    var field = document.activeElement;
+    if (field && field.matches("input, textarea")) document.execCommand(command); else takeStep(command === "redo");
+  });
+  if (live && hm.chrome) {
+    var SHORTCUT_KEYS = [["Ctrl+Z", T.undo], ["Ctrl+Y / Ctrl+Shift+Z", T.redo], ["Ctrl+B", T.bold], ["Ctrl+I", T.italic], ["Ctrl+U", T.underline],
+      ["Ctrl+Shift+X", T.strike], ["Ctrl+.", T.sup], ["Ctrl+,", T.sub], ["Ctrl+\\", T.clearMarks], ["Ctrl+Alt+0", T.text], ["Ctrl+Alt+1 / 2 / 3", T.headings], ["Ctrl+Shift+7", T.numbers], ["Ctrl+Shift+8", T.bullets],
+      ["Ctrl+Shift+9", T.checklist], ["Ctrl+Shift+B", T.quote], ["Ctrl+Alt+C", T.codeBlock], ["Ctrl+Shift+L / E / R / J", T.align], ["Ctrl+Alt+F", T.footnoteKeys], ["Ctrl+Alt+M", T.comment], ["Ctrl+'", WORDS.ask], ["Alt+F10", T.toolbarKeys], ["F2", T.rename], ["Ctrl+Shift+PgUp / PgDn", T.tabKeys],
+      ["Ctrl+K", T.link], ["/", T.insert], ["Shift+Enter", T.lineBreak], ["Tab / Shift+Tab", T.indentKeys],
+      ["Ctrl+Shift+↑ / ↓", T.moveBlock], ["Ctrl+Enter", T.checklistItem + ", " + T.codeBlock], ["Ctrl+Alt+Enter", T.foldKeys], ["Alt+Enter", T.linkOpen + ", " + T.dropdown + ", " + T.date], ["Shift+↑ / ↓", T.pickKeys], ["Shift+F10", T.tableMenu + ", " + T.blockKeys], ["Ctrl+F", T.find], ["Ctrl+H", T.findReplace], ["Ctrl+= / Ctrl+-", T.zoom], ["Ctrl+0", T.zoom100],
+      ["Alt+Shift+F", T.zoomFit], ["Alt+Shift+W", T.width], ["Alt+Shift+H", T.hist], ["Alt+Shift+E", T.exp], ["Ctrl+Enter", T.finishSource], ["Esc", T.leaveBlock]];
+    hm.chrome({ edit: ["undo", "redo", "find"], shortcuts: SHORTCUT_KEYS.map(function (k) { return { keys: k[0], label: k[1] }; }) }).catch(function () {});
   }
 
-  // ------------------------------------------------------------------ export menu, history, the bar
+  // Import: a .md or .txt file becomes the doc (an empty one), or goes in at the cursor, or replaces what is there.
+  function pickImport() {
+    var at = focused && focused.id; // the cursor's block, before the dialog takes the focus
+    var inp = h("input", { type: "file", accept: ".md,.markdown,.txt,text/markdown,text/plain", style: "display:none" });
+    document.body.appendChild(inp);
+    inp.addEventListener("change", function () {
+      var file = inp.files[0];
+      inp.remove();
+      if (file) file.text().then(function (raw) { importText(importMd(file.name, raw), at); })
+        .catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
+    });
+    inp.click();
+  }
+  function importText(text, at) {
+    if (!text.trim()) return kit.toast(T.importEmpty, 0, "error");
+    if (text.length > MAX_TEXT_CHARS) return kit.toast(T.importBig, 0, "error");
+    commit();
+    var blocks = tab().blocks, empty = blocks.every(function (b) { return !s(b.md); });
+    (empty ? Promise.resolve("other") : ask(T.importAsk, undefined, T.importInsert, T.importReplace)).then(function (choice) {
+      if (choice === true) return insertBlock(blockOf(at) ? at : blocks[blocks.length - 1].id, text, null);
+      if (choice !== "other") return;
+      // one edit: the file's blocks at the top, then every block that was there goes
+      var ops = inserts(null, piecesOf(text)).concat(blocks.map(function (b) { return { op: "delete", block: b.id }; }));
+      return (mode === "suggest" ? propose(ops) : edit(ops)).then(function () { return pull(true); });
+    });
+  }
+
+  // ------------------------------------------------------------------ exports, the right panel, the bar
   var titleEl = h("span", { "class": "kit-title", style: "display:none" }); // the host toolbar shows the title
-  var exportList = [{ id: "docx", icon: "file", label: T.docx, run: exportDocx }, { id: "pdf", icon: "pages", label: T.pdf, run: exportPdf },
-    { id: "md", icon: "text", label: T.mdf, run: function () { kit.download(kit.slug(title()) + ".md", fullText(), "text/markdown"); } },
-    { id: "html", icon: "code", label: T.html, run: exportHtml }];
+  var exportList = window.docExports({ T: T, lang: L, live: live, page: page, view: view, tabs: function () { return tabs; }, tab: tab, tabMd: tabMd, formatDate: fmtDate, ask: ask,
+    title: function (list) { return list.length === tabs.length ? title() : list[0].title || title(); },
+    settings: function () { return settings; }, suggestions: function () { return suggestions; }, placeOf: links.placeOf, imageUrl: imgUrl, fillCells: fillCells,
+    ready: function () { commit(); return freshTabs(); } });
   if (live) exportList.push( // these ask Hermes (its caduceus), after a divider
     { id: "to-slides", icon: "sparkle", label: T.toSlides, run: function () { toChat("convert", "", [], "", { target: "slides" }); } },
     { id: "to-design", icon: "sparkle", label: T.toDesign, run: function () { toChat("convert", "", [], "", { target: "design" }); } });
-  var expBtn = kit.labelled(kit.button(T.exp, "download", function () {
-    var items = [];
-    exportList.forEach(function (x) { if (x.id === "to-slides") items.push({ sep: true }); items.push({ icon: x.icon, label: x.label, onClick: x.run }); });
-    kit.menu(expBtn, items);
-  }), T.exp);
-  kit.exports(exportList); // the host's title menu lists them too; the bar keeps its own button
-  // History: the tab's earlier states; picking one and confirming brings it back as a new edit.
-  var histBtn = kit.labelled(kit.button(T.hist, "history", function () {
+  kit.exports(exportList); // the host's title menu lists them
+  function toastError(e) { kit.toast(String(e && e.message || e), 0, "error"); }
+  // The right panel: the tab's earlier states. Picking one shows it read-only, what differs from now marked, with a bar to go back
+  // to editing or to restore it as a new edit.
+  function showPanel() {
     commit();
-    var t = tab();
+    panelEl.hidden = false;
+    drawPanel(); drawChrome();
+    panelEl.querySelector("button").focus();
+  }
+  function closePanel() {
+    panelEl.hidden = true;
+    drawChrome(); focusView();
+  }
+  function focusView() { (railBtn.hidden ? tabBtn : railBtn).focus(); }
+  function fillPanel(title, rows) {
+    kit.keepFocus(panelEl, function () {
+      panelEl.replaceChildren(h("div", { "class": "doc-panelhead" }, [h("b", { text: title }), kit.button("", "close", closePanel, T.close)]),
+        h("div", { "class": "doc-panelrows" }, rows));
+    });
+    panelEl.setAttribute("aria-label", title);
+  }
+  function panelRow(on, first, second, open) {
+    return h("button", { type: "button", "class": "doc-panelrow", "aria-current": on ? "true" : null, onclick: open }, [h("span", { text: first }), second ? h("small", { text: second }) : null]);
+  }
+  function drawPanel() {
+    if (panelEl.hidden) return;
+    var t = tab(), heading = T.versionsOf.replace("{tab}", function () { return t.title || T.untitled; });
     hm.doc.history(t.id).then(function (r) {
-      var list = (r.snaps || []).filter(function (x) { return x.rev < r.rev; });
-      if (!list.length) return kit.menu(histBtn, [{ hint: T.histNone }]); // a note, not a row that does nothing
-      kit.menu(histBtn, list.slice(0, 30).map(function (x) {
+      if (panelEl.hidden || tab() !== t) return;
+      var states = (r.snaps || []).filter(function (x) { return x.rev < r.rev; });
+      fillPanel(heading, [panelRow(!showingPast(), T.histNow, T.histCurrent, leavePast)].concat(states.map(function (x) {
         var who = x.by === "hermes" ? T.byH : x.by === "restore" ? T.byRestore : x.by === "start" ? "" : T.byYou;
-        return { label: kit.date(x.at, true) + (who ? " · " + who : ""), onClick: function () {
-          kit.menu(histBtn, [{ icon: "history", label: T.restoreThis, onClick: function () {
-            hm.doc.restore(t.id, x.rev).then(function () { kit.toast(T.restored, 0, "success"); return pull(true); })
-              .catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
-          } }, { icon: "close", label: T.cancel, onClick: function () {} }]);
-        } };
-      }));
-    }).catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
-  }), T.hist);
-  histBtn.hidden = !live;
-  var sep = function () { return h("span", { "class": "doc-sep" }); };
-  var tools = live ? [tabBtn, fontBtn, widthBtn, sep(), tableBtn, imageBtn, checkBtn, plusBtn] : [tabBtn, fontBtn, widthBtn];
-  bar.append.apply(bar, [titleEl].concat(tools).concat([h("span", { "class": "doc-gap" }), status, histBtn, expBtn]).concat(live ? [modeBtn] : []));
-  kit.status(status); // "Saved" whole, or a dot with it as its tooltip when the bar is tight: never a clipped letter
+        return panelRow(showingPast() && past.rev === x.rev, kit.date(x.at, true), who, function () { showPast(t, x); });
+      })));
+    }).catch(toastError);
+    if (!panelEl.firstChild || panelEl.getAttribute("aria-label") !== heading) fillPanel(heading, []);
+  }
+  panelEl.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { e.preventDefault(); if (past) leavePast(); else closePanel(); }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    var rows = Array.prototype.slice.call(panelEl.querySelectorAll(".doc-panelrow")), next = rows[rows.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : -1)];
+    e.preventDefault(); if (next) next.focus();
+  });
+  var pastLabel = h("span", { "class": "doc-past-when" });
+  var pastBack = kit.labelled(kit.button(T.pastBack, "pencil", function () { leavePast(); }), T.pastBack);
+  var pastRestore = kit.labelled(kit.button(T.pastRestore, "history", function () {
+    var t = tab(), rev = past.rev;
+    kit.menu(pastRestore, [{ icon: "history", label: T.restoreThis, onClick: function () {
+      hm.doc.restore(t.id, rev).then(function () { kit.toast(T.restored, 0, "success"); leavePast(); return pull(true); }).then(drawPanel).catch(toastError);
+    } }, { icon: "close", label: T.cancel, onClick: function () {} }]);
+  }), T.pastRestore);
+  var pastBar = h("div", { "class": "doc-past", role: "region", "aria-label": T.hist, "data-comment-off": "", hidden: true },
+    [pastLabel, h("span", { "class": "doc-gap" }), pastBack, pastRestore]);
+  view.insertBefore(pastBar, page);
+  function showPast(t, snap) {
+    hm.doc.at(t.id, snap.rev).then(function (r) {
+      past = { tab: t.id, rev: r.rev, blocks: r.blocks, mode: past ? past.mode : mode };
+      pastLabel.textContent = T.pastViewing.replace("{when}", kit.date(snap.at, true));
+      pastBar.hidden = false;
+      if (mode !== "view") setMode("view"); else render();
+      drawPanel(); pastBack.focus();
+    }).catch(toastError);
+  }
+  function leavePast() {
+    if (!past) return;
+    var back = past.mode;
+    past = null; pastBar.hidden = true;
+    if (back === "view") render(); else setMode(back);
+    drawPanel(); focusView();
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && past && !e.defaultPrevented) { e.preventDefault(); leavePast(); }
+  });
+  bar.append.apply(bar, [titleEl, railBtn, tabBtn, h("span", { "class": "doc-gap" }), status].concat(live ? [modeBtn] : [],
+    live ? [kit.commentControl()].filter(Boolean) : []));
+  kit.status(status); // whole, or a dot with it as its tooltip when the bar is tight: never a clipped letter
   setMode(mode);
 
   // The first render, then ready for the host, once: also when the render throws (the bridge then says threw;

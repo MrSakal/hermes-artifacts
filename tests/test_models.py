@@ -6,6 +6,7 @@ import os
 import struct
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 import uuid
 import zlib
@@ -112,10 +113,12 @@ class ExpressionTests(unittest.TestCase):
         self.assertEqual(e("min(3, 1, 2) + max(4, 5) + abs(-1) + round(2.5) + floor(1.9) + ceil(1.1) + sqrt(9)"), 1 + 5 + 1 + 3 + 1 + 2 + 3)
         self.assertEqual(e(" 1.5e2 + .5 "), 150.5)
         self.assertEqual(e("12"), 12)
+        self.assertEqual(e("+4"), 4)  # unary plus, as the page's builder takes it
+        self.assertEqual(e("3 - +2"), 1)
 
     def test_syntax(self):
         for bad in ("", "1 +", "(1", "1)", "2 ** 3", "w w", "foo(1)", "sin", "sin(1, 2)", "1 % 2", "a.b", "x" * 201,
-                    "__import__('os')", "+1"):
+                    "__import__('os')", "+"):
             with self.assertRaises(ValueError, msg=bad):
                 models.parse_expr(bad)
 
@@ -157,6 +160,11 @@ class ValidationTests(unittest.TestCase):
         self.assertError({"parts": [{"id": "x", "kind": "box", "size": [1, True, 2]}]}, "parts[0].size[1]", "a number")
         self.assertError({"parts": [{"id": "x", "kind": "cyl", "r": 1}]}, "parts[0].h", "missing")
         self.assertError({"parts": [{"id": "x", "kind": "prism", "n": 2, "r": 1, "h": 1}]}, "parts[0].n", "3 sides")
+        self.assertError({"parts": [{"id": "x", "kind": "prism", "n": 257, "r": 1, "h": 1}]}, "parts[0].n", "at most 256 sides")
+        self.assertError({"parts": [{"id": "x", "kind": "prism", "n": 6.5, "r": 1, "h": 1}]}, "parts[0].n", "a whole number")
+        self.assertError({"parts": [{"id": "x", "kind": "extrude", "depth": 1, "profile": {"ngon": [0, 0, 1, 300]}}]},
+                         "parts[0].profile.ngon[3]", "at most 256 sides")
+        self.assertEqual(errors({"parts": [{"id": "x", "kind": "prism", "n": "2*3", "r": 1, "h": 1}]}), [])
         self.assertError({"parts": [{"id": "x", "kind": "extrude", "depth": 1}]}, "parts[0].profile", "missing")
         self.assertError({"parts": [{"id": "x", "kind": "extrude", "depth": 1, "profile": {"rect": [1]}}]}, "parts[0].profile.rect", "2 numbers")
         self.assertError({"parts": [{"id": "x", "kind": "extrude", "depth": 1, "profile": {"star": [1]}}]}, "parts[0].profile", "a shape")
@@ -173,7 +181,11 @@ class ValidationTests(unittest.TestCase):
         self.assertError({"parts": [{"id": "x", "kind": "mesh", "v": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "f": [[0, 1, 3]]}]}, "parts[0].f[0]", "outside v")
         self.assertError({"parts": [{"id": "x", "kind": "mesh", "v": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "f": [[0, 1, 2]] * 5001}]}, "parts[0].f", "5000 faces")
         self.assertError({"parts": [{"id": "x", "kind": "file"}]}, "parts[0].src", "missing")
-        self.assertError({"parts": [{"id": "x", "kind": "file", "src": "meshes/a.fbx"}]}, "parts[0].src", "a mesh file")
+        self.assertError({"parts": [{"id": "x", "kind": "file", "src": "meshes/a.xyz"}]}, "parts[0].src", "a mesh file")
+        self.assertError({"parts": [{"id": "x", "kind": "file", "src": "meshes/a.skp"}]}, "parts[0].src", "SketchUp")
+        self.assertError({"parts": [{"id": "x", "kind": "file", "src": "meshes/a.glb", "hide": "Glass"}]}, "parts[0].hide", "a list")
+        self.assertError({"views": [{"id": "v", "section": {"axis": "q"}}]}, "views[0].section", "axis")
+        self.assertError({"show": "nowhere"}, "show", "one of the views")
         self.assertError({"parts": [{"id": "x", "kind": "file", "src": "meshes/a.glb"}]}, "parts[0].src", "not among", files={"model.json"})
         self.assertError({"parts": [{"id": "x", "kind": "file", "src": "meshes/a.stl", "unit": "km"}]}, "parts[0].unit", '"mm"')
         self.assertError({"parts": [{"id": "x", "kind": "group"}]}, "parts[0].parts", "missing")
@@ -218,6 +230,21 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(errors(ok), [])
         self.assertTrue(any("instances" in x for x in errors({"parts": [
             {"id": "s", "kind": "sphere", "r": 1, "array": {"grid": [100, 1000], "d": [1, 1]}, "mirror": "x"}]})))
+
+    def test_what_references_bring_in_counts(self):
+        box = {"id": "b", "kind": "box", "size": [1, 1, 1]}
+
+        def chain(levels):
+            return {"parts": [{"id": "g0", "kind": "group", "parts": [box]}] + [
+                {"id": f"g{i}", "kind": "group", "parts": [{"id": f"{s}{i}", "kind": "ref", "of": f"g{i - 1}"} for s in "ac"]} for i in range(1, levels + 1)]}
+        checked = models._Check(chain(3), None)
+        self.assertEqual((checked.run(), checked.instances), ([], 1 + 2 + 4 + 8))
+        self.assertEqual(errors(chain(15)), [])  # 65,535
+        for levels in (16, 600):
+            self.assertTrue(any("instances (arrays, mirrors and references counted): at most 100000" in x for x in errors(chain(levels))))
+        row = {"parts": [{"id": "g", "kind": "group", "parts": [{**box, "array": {"n": 10, "d": [1, 0, 0]}}]}, {"id": "r", "kind": "ref", "of": "g", "mirror": "x"}]}
+        checked = models._Check(row, None)
+        self.assertEqual((checked.run(), checked.instances), ([], 30))
 
     def test_publish_refuses_with_paths(self):
         with self.assertRaises(ValueError) as cm:
@@ -282,10 +309,20 @@ class MeshPathTests(unittest.TestCase):
 
     def test_other_files_refused(self):
         d = Path(tempfile.mkdtemp())
-        (d / "x.fbx").write_bytes(b"\0" * 10)
+        (d / "x.xyz").write_bytes(b"\0" * 10)
         with self.assertRaises(ValueError) as cm:
-            store.publish(path=str(d / "x.fbx"), type="model")
+            store.publish(path=str(d / "x.xyz"), type="model")
         self.assertIn("mesh file", str(cm.exception))
+        (d / "tower.rvt").write_bytes(b"\0" * 10)
+        with self.assertRaises(ValueError) as cm:
+            store.publish(path=str(d / "tower.rvt"), type="model")
+        self.assertIn("a Revit file (.rvt) can't be read here: export it as GLB, FBX", str(cm.exception))
+        for name, data, why in (("x.fbx", b"\0" * 10, "not an FBX file"), ("x.dae", b"<html>", "not a Collada file"),
+                                ("y.dae", b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><COLLADA/>', "document type")):
+            (d / name).write_bytes(data)
+            with self.assertRaises(ValueError) as cm:
+                store.publish(path=str(d / name), type="model")
+            self.assertIn(why, str(cm.exception))
         (d / "bad.glb").write_bytes(b"nope")
         with self.assertRaises(ValueError) as cm:
             store.publish(path=str(d / "bad.glb"), type="model")
@@ -309,9 +346,9 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(store.read_file(aid, "meshes/cube.stl"), stl_cube())
         odd = "data:model/stl;foo=bar;base64," + base64.b64encode(stl_cube(3)).decode()  # any type
         self.assertTrue(op(aid, "save", files={"meshes/c2.stl": odd})["ok"])
-        # conflict: an older base
+        # an older base: kept as a version of its own, the newest again after it
         self.assertEqual(op(aid, "save", files={"model.json": json.dumps(PANEL)}, base_version=1),
-                         {"ok": False, "conflict": True, "version": 4})
+                         {"ok": False, "conflict": True, "kept": 5, "version": 6})
 
     def test_page_saves_refused(self):
         aid = pub()
@@ -408,9 +445,9 @@ class AgentTests(unittest.TestCase):
     def test_tool_description(self):
         pub_tool = next(t[1] for t in self.p.TOOLS if t[0] == "ha_publish")
         first = pub_tool["description"].split(". ")[0] + "."
-        self.assertEqual(first, "Make artifacts, not files: docs, sheets, decks, boards, dashboards, designs, 3D.")
-        self.assertLessEqual(len(first), 80)
-        self.assertIn("a 3D model, part, assembly -> model", pub_tool["description"])
+        self.assertEqual(first, "Make doc/sheet/slides/board/design/dashboard/motion/3D model/page artifacts.")
+        self.assertLessEqual(len(first), 80)  # Hermes' Tool Search lists the first sentence, cut at 80
+        self.assertIn("3D model, part, assembly -> model", pub_tool["description"])
         self.assertIn("model", pub_tool["parameters"]["properties"]["type"]["enum"])
         self.assertNotIn("model", self.p.DS_TYPES)
 
@@ -451,8 +488,8 @@ class LeaveTests(unittest.TestCase):
                         "if (!await api.frame('__model.state().glOK')) return null\n"
                         "const at = await api.frame('(() => { const c = document.querySelector(\".md-canvas\"), r = c.getBoundingClientRect(); for (let y = r.top + 20; y < r.bottom; y += 6) for (let x = r.left + 20; x < r.right; x += 6) { const p = document.elementFromPoint(x, y) === c && __model.pick(x, y); if (p && p.id === \"rail\") return [x, y] } return null })()')\n"
                         "await api.mouse(at[0], at[1]); await api.sleep(300)\n"
-                        "await api.key('Delete', 'Delete', 46); await api.sleep(400)\n"
-                        "const dirty = await api.frame('__model.state().dirty')\n"
+                        # a finished step saves itself at once: the frame goes before that, in the same moment
+                        "const dirty = await api.frame('(() => { __model.delSel(); return __model.state().dirty })()')\n"
                         "await api.top('document.getElementById(\"f\").remove()'); await api.sleep(2500)\n"
                         "return { dirty, saves: await api.top('window.__ops.filter(o => o.op === \"save\").map(o => [o.args.base_version, JSON.parse(o.args.files[\"model.json\"]).parts.map(p => p.id)])') }")
         finally:

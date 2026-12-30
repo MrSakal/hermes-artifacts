@@ -3,7 +3,9 @@
 The formula engine is the page's own (types/sheet/formula.js): it is not ported, it is run under
 ``node`` by types/sheet/calc_runner.js. Starting node costs ~140 ms, so one process is kept running
 (calc_worker.js: calc_runner.js's own code, one workbook per line on stdin, one answer per line on stdout)
-while it is used, and ended after ``IDLE`` seconds unused, on plugin unload and at exit. It is started
+while it is used, and ended after ``IDLE`` seconds unused, on plugin unload and at exit. It keeps the last
+workbook: when the next one is that with at most ``MAX_CHANGES`` cells changed (Hermes' edits, one after another),
+it is sent only those, computes what follows from them and answers only the values that changed. It is started
 exactly as a one-shot runner was (a list argv, no shell, the same few environment variables, the same heap
 limit, the runner's folder), computations take turns, and one that takes over ``TIMEOUT`` seconds kills it
 (the next starts a new one). When it cannot be started or dies on a workbook, that computation runs as before:
@@ -34,6 +36,7 @@ MAX_OUT = 32 * 1024 * 1024    # bytes of output accepted (the runner refuses to 
 MAX_HEAP_MB = 512
 RETRY_NODE = 60.0             # seconds before a missing node is looked for again
 IDLE = 120.0                  # seconds unused before the kept process is ended
+MAX_CHANGES = 2000            # more changed cells than this: the whole workbook is sent
 RETRY_WORKER = 300.0          # seconds of one-shot processes after the kept one could not start or died
 _node: dict = {"path": None, "at": None}
 _failed: dict = {}            # workbook token -> True: a state that failed is not tried again
@@ -103,6 +106,8 @@ class _Worker:
         self.answers: queue.Queue = queue.Queue()
         self.used = time.monotonic()
         self.dead = False
+        self.book: Optional[list] = None  # the workbook it computed last
+        self.vals: list = []              # and its values, one dict per sheet
         threading.Thread(target=self._read, daemon=True, name="hermes-artifacts-calc-read").start()
         threading.Thread(target=self._reap, daemon=True, name="hermes-artifacts-calc-idle").start()
 
@@ -194,7 +199,26 @@ def _key(node: str) -> tuple:
     return node, str(RUNNER), stamp(RUNNER), str(FORMULA), stamp(FORMULA), stamp(WORKER), MAX_OUT, MAX_HEAP_MB
 
 
-def _kept(node: str, data: bytes, book: list) -> tuple:
+def _changes(old: Optional[list], new: list) -> Optional[list]:
+    """What turns the workbook ``old`` into ``new``: {A1: raw, None for an emptied cell} per sheet. None: more than
+    cells differ, or too many of them."""
+    if old is None or [(s["name"], s["charts"]) for s in old] != [(s["name"], s["charts"]) for s in new]:
+        return None
+    out, total = [], 0
+    for before, after in zip((s["cells"] for s in old), (s["cells"] for s in new)):
+        changed = {}
+        for k, v in [item for item in after.items() if before.get(item[0]) is not item[1]]:  # the cheap test first
+            was = before.get(k)
+            if v != was or type(v) is not type(was):  # 1 == True
+                changed[k] = v
+        if len(before) + sum(k not in before for k in changed) > len(after):
+            changed.update(dict.fromkeys(before.keys() - after.keys()))
+        out.append(changed)
+        total += len(changed)
+    return out if total <= MAX_CHANGES else None
+
+
+def _kept(node: str, locale: str, book: list, take: Callable) -> tuple:
     """Run on the kept process: (handled, result). Not handled: it could not be started, or it died on this
     workbook (then one-shot processes are used for RETRY_WORKER seconds). Busy with another sheet for longer
     than WAIT_KEPT: not handled (a one-shot process computes this one meanwhile)."""
@@ -203,7 +227,7 @@ def _kept(node: str, data: bytes, book: list) -> tuple:
     try:
         if time.monotonic() < _state["off_until"]:
             return False, None
-        key = _key(node)
+        key = (*_key(node), locale)  # the workbook it keeps was opened for one locale
         w = _state["worker"]
         if w is not None and (w.dead or w.key != key or w.p.poll() is not None):
             w.stop()
@@ -214,7 +238,10 @@ def _kept(node: str, data: bytes, book: list) -> tuple:
             except Exception:
                 _state["off_until"] = time.monotonic() + RETRY_WORKER
                 return False, None
-        how, line = w.ask(data)
+        changes = _changes(w.book, book)
+        cells = {"sheets": book} if changes is None else {"changes": changes}
+        w.book = None
+        how, line = w.ask(_request(locale, **cells))
         if how != "ok":
             w.stop()
             _state["worker"] = None
@@ -222,26 +249,45 @@ def _kept(node: str, data: bytes, book: list) -> tuple:
                 _state["off_until"] = time.monotonic() + RETRY_WORKER
                 return False, None
             return True, None  # a timeout: as a one-shot process that ran out of time
+        res = _sheets(line.rstrip(b"\n"), book)  # None: the runner refused it (bad input, output too big)
+        if res is None:
+            return True, None
+        if changes is None:
+            w.vals = [{} for _ in book]
+        for i, vals in enumerate(res):
+            take(i, w.vals[i], vals)
+        w.book = [{**s, "cells": dict(s["cells"])} for s in book]
+        return True, [dict(vals) for vals in w.vals]
     finally:
         _LOCK.release()
-    ans = json.loads(line.decode("utf-8"))
-    if not isinstance(ans, dict) or "err" in ans:
-        return True, None  # the runner refused it (bad input, output too big): as its exit code did
-    return True, _sheets(line.rstrip(b"\n"), book)
 
 
-def run(book: list, locale: str = "en") -> Optional[list]:
+def _request(locale: str, **cells) -> bytes:
+    return json.dumps({"locale": locale, **cells}, separators=(",", ":")).encode("utf-8")
+
+
+def _take_all(_sheet: int, vals: dict, new: dict) -> None:
+    vals.update(new)
+
+
+def run(book: list, locale: str = "en", take: Callable = _take_all) -> Optional[list]:
     """``book``: [{"name", "cells": {A1: raw}, "charts": [anchor, ...]}] -> the computed values of
-    the formula cells, one {A1: value} per sheet in the same order; None when it could not be done."""
+    the formula cells, one {A1: value} per sheet in the same order; None when it could not be done.
+    ``take(sheet index, vals, new)`` puts the runner's values into a sheet's: all of them, or those that changed."""
     node = node_path()
     if not node:
         return None
     try:
-        data = json.dumps({"locale": locale, "sheets": book}, separators=(",", ":")).encode("utf-8")
-        handled, res = _kept(node, data, book)
+        handled, res = _kept(node, locale, book, take)
         if handled:
             return res
-        return _once(node, data, book)
+        res = _once(node, _request(locale, sheets=book), book)
+        if res is None:
+            return None
+        out: list = [{} for _ in book]
+        for i, vals in enumerate(res):
+            take(i, out[i], vals)
+        return out
     except Exception:
         return None
 
@@ -280,20 +326,23 @@ def refresh(st: dict, *, value: Callable, parse_key: Callable, is_formula: Calla
         book = [{"name": s["name"], "cells": s["cells"], "charts": [c.get("at") for c in s.get("charts", [])]}
                 for s in st["sheets"]]
         had_node = bool(node_path())
-        res = run(book)
+
+        def take(i: int, vals: dict, new: dict) -> None:
+            for k in new:
+                vals.pop(k, None)  # a new value that is refused leaves none
+            merge(vals, new, value, parse_key, limit)
+            for k in new:
+                if k in vals and not is_formula(book[i]["cells"].get(k)):
+                    del vals[k]
+        res = run(book, take=take)
         if res is None:
             if had_node:  # a timeout or bad output costs seconds: once per workbook state
                 if len(_failed) >= 64:
                     _failed.clear()
                 _failed[token] = True
             return False
-        new = []
-        for s, raw in zip(st["sheets"], res):
-            vals: dict = {}
-            merge(vals, raw, value, parse_key, limit)
-            new.append({k: v for k, v in vals.items() if is_formula(s["cells"].get(k))})
         now = time.time()
-        for s, vals in zip(st["sheets"], new):
+        for s, vals in zip(st["sheets"], res):
             s["vals"], s["vals_at"] = vals, now
         return True
     except Exception:

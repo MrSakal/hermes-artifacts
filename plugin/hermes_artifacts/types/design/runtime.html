@@ -5,17 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Design</title>
 <link rel="stylesheet" href="../_kit/kit.css">
+<link rel="stylesheet" href="../_kit/card.css">
 <link rel="stylesheet" href="design.css">
 </head>
 <body>
-<div id="dc-bar" data-comment-off></div>
+<div id="dc-bar" data-comment-keep></div>
 <div id="dc-app">
   <main id="dc-view" aria-label="Canvas"><div id="dc-world"></div></main>
-  <aside id="dc-panel" data-comment-keep hidden></aside>
+  <aside id="dc-panel" class="dc-card kit-surface" tabindex="-1" data-comment-keep hidden></aside>
 </div>
 <script data-dc="kit" src="../_kit/kit.js"></script>
 <script src="../_kit/ds.js"></script>
+<script src="../_kit/color.js"></script>
+<script src="../_kit/card.js"></script>
+<script data-dc="logic" src="design-logic.js"></script>
+<script src="../_kit/find.js"></script>
+<script src="../_kit/saves.js"></script>
 <script data-dc="dc" src="dc.js"></script>
+<script type="text/x-dc-frame" data-dc="check" src="../_kit/layout-check.js"></script>
 <script type="text/x-dc-frame" data-dc="frame" src="frame.js"></script>
 <script src="design.js"></script>
 </body>

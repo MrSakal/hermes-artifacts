@@ -80,7 +80,8 @@ class RoundV6sPages(unittest.TestCase):
                         self.assertFalse(l[0] < q[2] - 0.5 and q[0] < l[2] - 0.5, ("a button on the name or handle", what))
             if w == 987:
                 order = [s for s in o if s["path"] == "Order.dc.html"][0]
-                self.assertEqual(len(order["btns"]), 2, order)
+                self.assertEqual(len(order["btns"]), order["want"], order)  # Play, Full window and PNG all kept
+                self.assertGreaterEqual(order["want"], 2, order)
 
     def test_a_designs_panel_is_laid_out_by_the_stylesheets_width_test(self):
         # V6s 2: in a frame 759.63 px wide (innerWidth 760) design.js laid the Properties panel out beside the canvas
@@ -97,11 +98,11 @@ class RoundV6sPages(unittest.TestCase):
             await api.frame('__design.selectBoard("Main.dc.html")'); await api.sleep(300)
             const st = () => api.frame(`(() => { const p = document.getElementById("dc-panel"), q = p.getBoundingClientRect()
               const pills = [...document.querySelectorAll(".dc-pill, .dc-tools")].filter(e => !e.hidden && e.getClientRects().length && getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden")
-              return { w: document.documentElement.getBoundingClientRect().width, open: !p.hidden && q.width > 0, sheet: document.getElementById("dc-app").classList.contains("is-sheet"), over: getComputedStyle(p).position === "absolute",
+              return { w: document.documentElement.getBoundingClientRect().width, open: !p.hidden && q.width > 0, sheet: document.getElementById("dc-app").classList.contains("is-sheet"), over: getComputedStyle(p).right === "0px", // the stylesheet's sheet: flush right, between the pills (the card floats 8 px in)
                 hits: pills.filter(e => { const r = e.getBoundingClientRect(); return r.left < q.right - 0.5 && q.left < r.right - 0.5 && r.top < q.bottom - 0.5 && q.top < r.bottom - 0.5 }).map(e => e.className) } })()`)
             let s = await st()
             if (!s.open) {
-              const b = await api.frame('(() => { const b = [...document.querySelectorAll(".dc-pill button")].find(b => /propert/i.test(b.getAttribute("aria-label") || b.title)); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()')
+              const b = await api.frame('(() => { const b = [...document.querySelectorAll("#dc-bar button")].find(b => /propert/i.test(b.getAttribute("aria-label") || b.title)); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()')
               await api.mouse(b[0], b[1]); await api.sleep(400); s = await st()
             }
             out.push(s)
@@ -112,8 +113,8 @@ class RoundV6sPages(unittest.TestCase):
             self.assertEqual(s["sheet"], s["over"], s)  # the page and its stylesheet say the same
             self.assertEqual(s["hits"], [], s)
 
-    BADGES = ("[...document.querySelectorAll('div[data-hermes-ui]')].filter(b => /^\d+$/.test(b.textContent))"
-              ".map(b => { const r = b.getBoundingClientRect(); return { n: b.textContent, shown: b.style.display !== 'none', l: r.left, t: r.top, r: r.right, b: r.bottom } })")
+    BADGES = ("[...document.querySelectorAll('div[data-hermes-ui]')].filter(b => /^\\d+$/.test(b.textContent))"
+              ".map(b => { const r = b.getBoundingClientRect(); return { n: b.textContent, shown: b.style.display !== 'none' && r.bottom > 0 && r.top < innerHeight, l: r.left, t: r.top, r: r.right, b: r.bottom } })")
 
     def test_a_docs_commented_part_has_its_numbered_mark(self):
         # V6s 3: a doc's open threads showed only as unnumbered 22 px margin icons. Every part with an open thread has
@@ -189,12 +190,15 @@ class RoundV6sPages(unittest.TestCase):
         aid = self.store.publish(title="Close", type="page", html=html)["id"]
         o = self.drive_page(aid, """
           await api.top('window.__post("pins", [{selector: "#a", n: 1}, {selector: "#b", n: 2}, {selector: "#b", n: 3}])'); await api.sleep(500)
-          return await api.frame(""" + json.dumps(self.BADGES) + """)""", settle=1500)
+          const wordsEnd = await api.frame('(() => { const words = document.createRange(); words.selectNodeContents(document.getElementById("a")); return words.getBoundingClientRect().right })()')
+          return [wordsEnd, await api.frame(""" + json.dumps(self.BADGES) + """)]""", settle=1500)
+        words_end, o = o
         self.assertEqual([m["n"] for m in o if m["shown"]], ["1", "2", "3"], o)
         for i, a in enumerate(o):
             for b in o[i + 1:]:
                 self.assertFalse(a["l"] < b["r"] and b["l"] < a["r"] and a["t"] < b["b"] and b["t"] < a["b"], (a, b))
-        self.assertTrue(all(0 < m["l"] - 240 <= 2 * 30 + 8 for m in o), o)  # by the parts' right end, in a row
+        # In a row by the parts' words, where each comment's pin was while it was written: not at the 200 px boxes' far end
+        self.assertTrue(all(0 < m["l"] - words_end <= 2 * 30 + 8 for m in o), o)
 
     def test_a_sheets_chart_thread_is_anchored_by_the_chart_and_keeps_its_mark(self):
         # V6s 5: a chart's comment anchor was its place among the grid's cells ("…div:nth-of-type(526)…"): an old thread

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -37,6 +38,13 @@ def op(aid, name, **args):
     return api.handle("POST", f"artifacts/{aid}/op", {}, {"op": name, "args": args})
 
 
+def setUpModule():
+    """Hundreds of small saves: what is asked of the disk is tested (JournalTests), not waited for."""
+    no_wait = mock.patch.object(os, "fsync", lambda fd: None)
+    no_wait.start()
+    unittest.addModuleCleanup(no_wait.stop)
+
+
 def pub(board=None, title="Board"):
     return store.publish(title=title, type="board", files={"board.json": board or BOARD})["id"]
 
@@ -48,21 +56,31 @@ def place(items, **top):
 
 def overlaps(items):
     """Pairs of placed items (no arrows; a section and its members aside) whose boxes overlap."""
-    its = [it for it in items if it["type"] != "arrow"]
+    its = [(it, boards.rect(it)) for it in items if it["type"] != "arrow"]
     out = []
-    for i, a in enumerate(its):
-        for b in its[i + 1:]:
+    for i, (a, ra) in enumerate(its):
+        for b, rb in its[i + 1:]:
+            if not (ra[0] < rb[0] + rb[2] and rb[0] < ra[0] + ra[2] and ra[1] < rb[1] + rb[3] and rb[1] < ra[1] + ra[3]):
+                continue
             if "section" in (a["type"], b["type"]):
                 sec, other = (a, b) if a["type"] == "section" else (b, a)
-                if other["type"] != "section" and other in boards.members(sec, its):
+                if other["type"] != "section" and other in boards.members(sec, [other]):
                     continue
-            ra, rb = boards.rect(a), boards.rect(b)
-            if ra[0] < rb[0] + rb[2] and rb[0] < ra[0] + ra[2] and ra[1] < rb[1] + rb[3] and rb[1] < ra[1] + ra[3]:
-                out.append((a["id"], b["id"]))
+            out.append((a["id"], b["id"]))
     return out
 
 
 class ValidationTests(unittest.TestCase):
+    def test_what_the_page_s_bars_store(self):
+        """An arrow's route and width, a sticky's alignment, a block with no outline: Hermes sets them too."""
+        arrow = {"type": "arrow", "from": [0, 0], "to": [9, 9]}
+        for item in ({**arrow, "route": "curved", "width": 5}, {"type": "note", "text": "n", "align": "left"}, {"type": "box", "stroke": "none"}):
+            self.assertEqual(boards.clean_item(item, "it")[0], item)
+        for item in ({**arrow, "route": "wavy"}, {**arrow, "width": 40}, {"type": "text", "text": "t", "color": "none"}):
+            with self.assertRaises(boards.BoardError):
+                boards.clean_item(item, "it")
+        self.assertEqual(boards._plain("<u>one</u> ~~two~~ **<u>three</u>**"), "one two three")
+
     def ok(self, item):
         return boards.clean_item(item, "it")[0]
 
@@ -131,6 +149,8 @@ class ValidationTests(unittest.TestCase):
         self.bad({"type": "pen", "points": [0] * 4002}, "4000")
         self.bad({"type": "pen", "points": [0, 0], "width": 0})
         self.bad({"type": "pen"}, "needs points")
+        self.assertTrue(self.ok({"type": "pen", "points": [0, 0, 9, 9], "width": 16, "highlight": True})["highlight"])
+        self.bad({"type": "pen", "points": [0, 0, 9, 9], "highlight": "yes"}, "true or false")
         t = self.ok({"type": "table", "rows": [["Plan", "Price"], ["Pro", 20], ["Free"]], "w": 9, "h": 9})
         self.assertEqual(t["rows"], [["Plan", "Price"], ["Pro", "20"], ["Free", ""]])
         self.assertNotIn("w", t)
@@ -437,6 +457,144 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(overlaps(by.values()), [])
 
 
+class PageTests(unittest.TestCase):
+    """A board of several pages: one list of items, each on its page."""
+
+    def setUp(self):
+        self.aid = pub({"title": "Pages", "pages": [
+            {"name": "Plan", "items": [{"id": "s", "type": "section", "text": "S", "x": 0, "y": 0, "w": 500, "h": 200}, {"id": "a", "type": "box", "text": "Alpha", "x": 24, "y": 24},
+                                       {"id": "b", "type": "box", "text": "Beta", "x": 260, "y": 24}, {"id": "ab", "type": "arrow", "from": "a", "to": "b"}]},
+            {"items": [{"id": "c", "type": "box", "text": "Gamma", "x": 24, "y": 24}, {"id": "d", "type": "box", "text": "Delta"}, {"id": "cd", "type": "arrow", "from": "c", "to": "d"}]}]})
+
+    def edit(self, ops, by="user", **kw):
+        return boards.apply(self.aid, ops, by=by, base_rev=boards.load(self.aid)["rev"], **kw)
+
+    def pages(self):
+        return [(p["id"], p["name"]) for p in boards.load(self.aid)["pages"]]
+
+    def where(self):
+        boards._CACHE.clear()  # as it is on the disk
+        return {it["id"]: it.get("page", "p1") for it in boards.load(self.aid)["items"]}
+
+    def refused(self, ops, said, **kw):
+        with self.assertRaises(boards.BoardError) as e:
+            self.edit(ops, by="hermes", **kw)
+        self.assertIn(said, e.exception.message)
+
+    def test_published_pages_and_a_board_from_before_pages(self):
+        self.assertEqual(self.pages(), [("p1", "Plan"), ("p2", "Page 2")])
+        self.assertEqual(self.where(), {"s": "p1", "a": "p1", "b": "p1", "ab": "p1", "c": "p2", "d": "p2", "cd": "p2"})
+        for bad in ({"pages": []}, {"pages": [{"items": []}], "items": []}, {"pages": [{"items": [], "x": 1}]}, {"pages": [{"name": "A"}]},
+                    {"pages": [{"items": [{"id": "x", "type": "box"}]}, {"items": [{"type": "arrow", "from": "x", "to": "y"}, {"id": "y", "type": "box"}]}]}):
+            with self.assertRaises(boards.BoardError, msg=bad):
+                boards.from_spec(bad)
+        old = pub()
+        boards.apply(old, {"op": "set", "id": "a", "text": "x"}, by="user")
+        for p in (boards._state_path(old), boards._state_path(old).with_name("state.log")):  # as an earlier release wrote them
+            lines = [json.loads(line) for line in p.read_text("utf-8").splitlines()]
+            for line in lines:
+                line.pop("pages", None)
+                line.get("head", {}).pop("pages", None)
+            p.write_text("".join(json.dumps(line) + "\n" for line in lines), "utf-8")
+        boards._CACHE.clear()
+        st = boards.load(old)
+        self.assertEqual((st["rev"], st["pages"], len(st["items"])), (2, [{"id": "p1", "name": ""}], 9))
+        self.assertNotIn("pages", boards.read(old, agent=True))  # one page: nothing about pages for Hermes
+
+    def test_what_hermes_adds_goes_on_the_right_page(self):
+        r = self.edit({"op": "add", "items": [{"id": "n1", "type": "note", "text": "N"}]}, by="hermes", page="p2")
+        self.assertEqual(r["page"], "p2")
+        self.edit([{"op": "add", "items": [{"id": "n2", "type": "note", "text": "N", "near": "c"}]}, {"op": "add", "near": "d", "items": [{"id": "n3", "type": "note", "text": "N"}]},
+                   {"op": "add", "items": [{"id": "n4", "type": "box", "text": "N"}, {"id": "to4", "type": "arrow", "from": "a", "to": "n4"}]},
+                   {"op": "add", "page": "page 2", "items": [{"id": "n5", "type": "note", "text": "N"}]}], by="hermes")
+        self.assertEqual({k: v for k, v in self.where().items() if k[0] in "nt"},
+                         {"n1": "p2", "n2": "p2", "n3": "p2", "n4": "p1", "to4": "p1", "n5": "p2"})
+        for page in ("p1", "p2"):
+            self.assertEqual(overlaps(boards._on(boards.load(self.aid)["items"], page)), [])
+        self.refused({"op": "add", "items": [{"type": "arrow", "from": "a", "to": "c"}]}, "another page")
+        self.refused({"op": "add", "page": "Nope", "items": [{"type": "box"}]}, "p2 (Page 2)")
+        self.refused({"op": "align", "ids": ["a", "c"], "to": "left"}, "different pages")
+
+    def test_what_lies_on_another_page_is_not_in_the_way(self):
+        before = boards.load(self.aid)["items"]
+        self.edit({"op": "tidy", "page": "p2"}, by="hermes")
+        self.edit({"op": "set", "id": "c", "text": "long " * 200}, by="hermes")
+        self.edit({"op": "move", "ids": ["s"], "dx": 10, "dy": 10}, by="hermes")
+        now = {it["id"]: it for it in boards.load(self.aid)["items"]}
+        self.assertEqual((now["a"]["x"], now["a"]["y"]), (34, 34))
+        self.assertEqual([it for it in before if it["id"] in ("a", "b", "s")][0]["w"], now["s"]["w"])
+        self.assertEqual(overlaps([now["c"], now["d"]]), [])
+
+    def test_add_rename_reorder_and_remove(self):
+        r = self.edit([{"op": "page", "name": "Ideas", "at": 0}, {"op": "add", "items": [{"id": "i", "type": "note", "text": "I"}]}], by="hermes")
+        new = r["pages"][0]
+        self.assertEqual((new["name"], new["items"], self.where()["i"]), ("Ideas", 1, new["id"]))
+        self.edit([{"op": "page", "id": "plan", "name": "The plan"}, {"op": "page", "id": "p2", "at": 0}], by="hermes")
+        self.assertEqual(self.pages(), [("p2", "Page 2"), (new["id"], "Ideas"), ("p1", "The plan")])
+        self.refused({"op": "delete_page", "id": "p1"}, "holds 4 items (s, a, b, ab)")
+        self.edit([{"op": "delete", "ids": ["i"]}, {"op": "delete_page", "id": "Ideas"}], by="hermes")
+        self.assertEqual(self.pages(), [("p2", "Page 2"), ("p1", "The plan")])
+        again = [{k: v for k, v in boards.load(self.aid).items() if k != "_mem"}]
+        boards._CACHE.clear()
+        self.assertEqual({k: v for k, v in boards.load(self.aid).items() if k != "_mem"}, again[0])
+
+    def test_hermes_does_not_write_over_the_person_s_page_changes(self):
+        base = boards.load(self.aid)["rev"]
+        self.edit({"op": "page", "id": "p2", "name": "Mine"})
+        for ops in ({"op": "page", "id": "p2", "name": "Its"}, [{"op": "delete", "ids": ["c", "d"]}, {"op": "delete_page", "id": "p2"}]):
+            with self.assertRaises(boards.BoardError) as e:
+                boards.apply(self.aid, ops, by="hermes", base_rev=base)
+            self.assertEqual(e.exception.code, "conflict")
+        self.assertEqual(boards.read(self.aid, since_rev=base)["pages"][1]["name"], "Mine")
+        self.edit({"op": "page", "id": "p2", "at": 0}, by="hermes")
+        self.assertEqual(boards.read(self.aid, since_rev=base)["theirs"], {"page:p2": ["at"]})
+
+    def test_the_person_deletes_a_page_and_undoes_it(self):
+        kept = boards.load(self.aid)["items"]
+        gone = [{"op": "delete", "ids": ["c", "d", "cd"]}, {"op": "delete_page", "id": "p2"}]
+        self.edit(gone)
+        self.assertEqual(self.pages(), [("p1", "Plan")])
+        self.edit([{"op": "page", "id": "p2", "name": "Page 2", "at": 1}, {"op": "add", "items": [{**it, "at": n} for n, it in enumerate(kept) if it.get("page")]}])
+        self.assertEqual((boards.load(self.aid)["items"], self.pages()), (kept, [("p1", "Plan"), ("p2", "Page 2")]))
+        self.edit({"op": "add", "page": "p2", "items": [{"id": "its", "type": "note", "text": "Hermes"}]}, by="hermes")
+        self.edit(gone)  # what Hermes put there meanwhile is not thrown away unseen
+        self.assertEqual((self.where()["its"], self.pages()[1][0]), ("p2", "p2"))
+        self.edit([{"op": "delete", "ids": ["its"]}, {"op": "delete_page", "id": "p2"}])
+        self.edit({"op": "add", "items": [{"id": "late", "type": "note", "text": "typed", "page": "p2", "x": 0, "y": 0}]})  # typed there as it went
+        self.assertEqual((self.where()["late"], self.pages()[1][0]), ("p2", "p2"))
+        self.edit([{"op": "delete", "ids": ["late", "s", "a", "b"]}, {"op": "delete_page", "id": "p2"}, {"op": "delete_page", "id": "p1"}])
+        self.assertEqual(self.pages(), [("p1", "Plan")])  # one always stays
+
+    def test_items_go_to_another_page(self):
+        r = self.edit({"op": "move", "ids": ["s"], "page": "p2"}, by="hermes")
+        self.assertEqual(self.where()["ab"], "p2")  # the section's members, and the arrow between them
+        self.assertEqual(overlaps(boards.load(self.aid)["items"]), [])  # under what was there
+        self.assertNotIn("removed", r)
+        r = self.edit({"op": "move", "ids": ["a"], "page": "p1"})
+        self.assertEqual((r["removed"], self.where()["a"]), (["ab"], "p1"))
+        self.refused({"op": "set", "id": "a", "page": "p2"}, "move")
+
+    def test_reads_name_their_page(self):
+        r = boards.read(self.aid, agent=True)
+        self.assertEqual((r["count"], r["page"], [i["id"] for i in r["items"]]), (7, "p1", ["s", "a", "b", "ab"]))
+        self.assertEqual(r["pages"], [{"id": "p1", "name": "Plan", "items": 4}, {"id": "p2", "name": "Page 2", "items": 3}])
+        self.assertEqual([i["id"] for i in boards.read(self.aid, agent=True, page="page 2")["items"]], ["c", "d", "cd"])
+        self.assertEqual([(i["id"], i["page"]) for i in boards.read(self.aid, "a,c", agent=True)["items"]], [("a", "p1"), ("c", "p2")])
+        self.assertEqual([(i["id"], i["page"]) for i in boards.read(self.aid, agent=True, search="gamma")["items"]], [("c", "p2")])
+        self.assertEqual([i["id"] for i in boards.read(self.aid, "/", agent=True, page="p2")["items"]], ["c", "d", "cd"])
+        self.assertEqual([i["id"] for i in boards.read(self.aid, "s/", agent=True, page="p2")["items"]], ["a", "b", "ab"])
+        self.assertEqual(boards.snapshot(self.aid, "p2")["page"], "p2")
+
+    def test_history_brings_the_pages_back(self):
+        self.edit([{"op": "delete", "ids": ["c", "d"]}, {"op": "delete_page", "id": "p2"}])
+        self.edit({"op": "page", "id": "p1", "name": "Other"}, by="hermes")
+        then = boards.at_rev(self.aid, 1)
+        self.assertEqual(([p["name"] for p in then["pages"]], len(then["items"])), (["Plan", "Page 2"], 7))
+        self.assertEqual(boards.at_rev(self.aid, 1, agent=True, page="p2")["page"], "p2")
+        boards.restore(self.aid, 1)
+        self.assertEqual((self.where()["c"], self.pages()), ("p2", [("p1", "Plan"), ("p2", "Page 2")]))
+
+
 class OpTests(unittest.TestCase):
     def setUp(self):
         self.aid = pub({"title": "Ops", "items": [
@@ -726,7 +884,7 @@ class ReadTests(unittest.TestCase):
 
     def test_the_pages_read(self):
         r = op(self.aid, "board.read")
-        self.assertEqual(sorted(r), ["edits", "hermes_active", "hermes_ago", "hermes_left", "items", "rev", "title"])
+        self.assertEqual(sorted(r), ["edits", "hermes_active", "hermes_ago", "hermes_left", "items", "pages", "rev", "title"])
         self.assertEqual(len(r["items"]), 8)
         self.assertEqual(r["items"][3]["svg"], SVG)  # everything in full
         e = op(self.aid, "board.edit", ops=[{"op": "order", "ids": ["a"], "to": "front"}, {"op": "set", "id": "b", "text": "B"}], base_rev=1)
@@ -746,13 +904,51 @@ class ReadTests(unittest.TestCase):
     def test_the_cap(self):
         aid = pub({"items": [{"type": "text", "text": f"t{i}", "x": 0, "y": i * 30} for i in range(320)]})
         r = boards.read(aid, agent=True)
-        self.assertEqual((len(r["items"]), r["count"]), (300, 320))
-        self.assertIn("320", r["more"])
+        self.assertNotIn("items", r)
+        self.assertEqual((r["count"], r["outline"]), (320, {"types": {"text": 320}, "sections": [], "in_no_section": 320}))
+        first = boards.read(aid, "/", agent=True)
+        self.assertEqual((len(first["items"]), first["items"][0]["text"]), (300, "t0"))
+        self.assertIn('range="/300"', first["more"])
+        rest = boards.read(aid, "/300", agent=True)
+        self.assertEqual((len(rest["items"]), rest["items"][0]["text"], "more" in rest), (20, "t300", False))
+        found = boards.read(aid, search="t", agent=True)
+        self.assertEqual((len(found["items"]), len(found["left"])), (300, 20))
 
-    def test_dump(self):
-        d = json.loads(json.dumps(boards.snapshot(self.aid)))
-        self.assertEqual((d["title"], len(d["items"]), d["items"][3]["svg"]), ("Read", 8, SVG))
-        self.assertEqual(boards.from_spec(d)["items"], d["items"])  # a dump is a board.json again
+    def test_a_large_board_is_read_by_its_sections(self):
+        aid = pub({"items": [{"id": "s", "type": "section", "text": "Plan", "x": 0, "y": 0, "w": 400, "h": 300},
+                             {"id": "a", "type": "box", "text": "in", "x": 50, "y": 50}, {"id": "b", "type": "box", "text": "in too", "x": 50, "y": 150},
+                             {"id": "c", "type": "box", "text": "out", "x": 900, "y": 50},
+                             {"id": "ab", "type": "arrow", "from": "a", "to": "b"}, {"id": "bc", "type": "arrow", "from": "b", "to": "c"}]})
+        with mock.patch.object(boards, "AGENT_ITEMS", 4):
+            self.assertEqual(boards.read(aid, agent=True)["outline"], {"types": {"section": 1, "box": 3, "arrow": 2},
+                             "sections": [{"id": "s", "text": "Plan", "items": 3, "x": 0, "y": 0, "w": 400, "h": 300}], "in_no_section": 3})
+            self.assertEqual(boards.read(aid, "s/", agent=True)["items"][0]["x"], 50)
+            self.assertEqual([i["id"] for i in boards.read(aid, "s/", agent=True)["items"]], ["a", "b", "ab"])
+            self.assertEqual([i["id"] for i in boards.read(aid, "/", agent=True)["items"]], ["s", "c", "bc"])
+            with self.assertRaises(boards.BoardError):
+                boards.read(aid, "a/", agent=True)
+
+    def test_the_whole_board_and_its_parts_fit_one_answer_of_ha_read(self):
+        words = "word " * 700
+        aid = pub({"items": [{"id": "t", "type": "table", "rows": [[words, words] for _ in range(20)], "x": 0, "y": 0},
+                             *({"id": f"n{i}", "type": "text", "text": words, "x": 0, "y": 9000 + i * 900} for i in range(30))]})
+        for r in (boards.snapshot(aid), boards.read(aid, "/", agent=True), boards.read(aid, search="word", agent=True)):
+            self.assertLess(len(json.dumps(r, ensure_ascii=False)), 29_000)
+        self.assertEqual(boards.read(aid, "/", agent=True)["items"][0]["rows"], "20 rows: range=t")
+        self.assertEqual({"x", "y", "w", "h"} <= set(boards.snapshot(self.aid)["items"][0]), True)
+        self.assertNotIn("x", boards.read(self.aid, agent=True)["items"][0])
+
+    def test_no_read_for_hermes_holds_picture_data(self):
+        for r in (boards.snapshot(self.aid), boards.read(self.aid, "i", agent=True), boards.at_rev(self.aid_edited(), 1, agent=True)):
+            self.assertNotIn("base64", json.dumps(r))
+        big = pub({"items": [{"id": f"d{i}", "type": "drawing", "svg": SVG.replace("<circle", "<!--" + "x" * 9000 + "--><circle"), "x": i * 300, "y": 0} for i in range(3)]})
+        with mock.patch.object(boards, "READ_MAX", 200):
+            r = boards.read(big, "d0,d1,d2", agent=True)  # in full, but never more than a read holds (one item at least)
+        self.assertEqual(([i["id"] for i in r["items"]], r["left"]), (["d0"], ["d1", "d2"]))
+
+    def aid_edited(self):
+        boards.apply(self.aid, {"op": "set", "id": "b", "text": "Beta 3"}, by="user")
+        return self.aid
 
 
 def pub_doc():
@@ -791,9 +987,268 @@ class HistoryTests(unittest.TestCase):
         aid = pub({"items": [{"id": "a", "type": "box", "text": "one"}]})
         boards.apply(aid, {"op": "set", "id": "a", "text": "two"}, by="user")
         boards._CACHE.clear()
-        boards._HIST_CACHE.clear()
         self.assertEqual(boards.read(aid)["items"][0]["text"], "two")
         self.assertEqual(len(boards.history(aid)["snaps"]), 2)
+
+    def test_a_long_run_of_edits_is_several_snapshots(self):
+        aid = pub({"items": [{"id": "a", "type": "box", "text": "one"}]})
+        with mock.patch.object(boards.time, "time") as clock:
+            for i in range(6):  # an edit every 50 s: the 120 s of a snapshot count from its first edit
+                clock.return_value = 2_000_000_000 + i * 50
+                boards.apply(aid, {"op": "set", "id": "a", "text": str(i)}, by="user")
+            self.assertEqual([x["rev"] for x in boards.history(aid)["snaps"]], [7, 4, 1])
+            self.assertEqual(boards.at_rev(aid, 4)["items"][0]["text"], "2")
+
+    def test_the_history_of_an_earlier_release_stays(self):
+        aid = pub({"items": [{"id": "a", "type": "box", "text": "one"}]})
+        st = boards.load(aid)
+        old = [{"rev": 1, "by": "start", "at": 1.0, "title": "Old", "items": [{**st["items"][0], "text": "zero"}], "n": 60}]
+        path = boards._hist_dir(aid).with_suffix(".json")
+        path.write_text(json.dumps({"version": 1, "snaps": old}), "utf-8")
+        self.assertEqual([x["by"] for x in boards.history(aid)["snaps"]], ["start"])
+        boards.apply(aid, {"op": "set", "id": "a", "text": "two"}, by="user")
+        self.assertEqual(boards.at_rev(aid, 1)["items"][0]["text"], "zero")
+        boards.apply(aid, {"op": "set", "id": "a", "text": "three"}, by="hermes", base_rev=2)
+        self.assertFalse(path.exists())
+        self.assertEqual([(x["rev"], x["by"], x["items"]) for x in boards.history(aid)["snaps"]], [(3, "hermes", 1), (2, "user", 1), (1, "start", 1)])
+        self.assertEqual(boards.at_rev(aid, 1)["items"][0]["text"], "zero")
+
+    def test_dropped_snapshots_leave_no_file(self):
+        aid = pub({"items": [{"id": "a", "type": "box", "text": "one"}]})
+        with mock.patch.object(boards, "MAX_SNAPS", 3):
+            for i in range(4):
+                boards.apply(aid, {"op": "set", "id": "a", "text": str(i)}, by="user" if i % 2 else "hermes", base_rev=boards.load(aid)["rev"])
+            self.assertEqual([x["rev"] for x in boards.history(aid)["snaps"]], [5, 4, 3])
+        self.assertEqual(sorted(f.name for f in boards._hist_dir(aid).iterdir()), ["3.json", "4.json", "index.json"])
+
+
+class JournalTests(unittest.TestCase):
+    """An edit is appended to state.log, durably and with a copy; state.json is written whole only now and then."""
+
+    def setUp(self):
+        self.aid = pub({"items": [{"id": "a", "type": "box", "text": "one", "x": 0, "y": 0}, {"id": "b", "type": "note", "text": "b", "x": 300, "y": 0},
+                                  {"id": "i", "type": "image", "src": PNG[:22] + "A" * 40_000, "x": 0, "y": 300}]})
+        self.log = boards._state_path(self.aid).with_name("state.log")
+
+    def text(self, value, **kw):
+        return boards.apply(self.aid, {"op": "set", "id": "a", "text": value}, by="user", **kw)
+
+    def reread(self):
+        boards._CACHE.clear()
+        return boards.load(self.aid)
+
+    def test_every_op_comes_back_from_disk_as_it_was(self):
+        for ops in ([{"op": "add", "items": [{"id": "s", "type": "section", "text": "S", "x": -50, "y": -50, "w": 500, "h": 300}, {"id": "n", "type": "note", "text": "n"}]}],
+                    [{"op": "set", "id": "a", "color": "blue"}, {"op": "order", "ids": ["a"], "to": "front"}], [{"op": "set", "id": "a", "color": None}],
+                    [{"op": "group", "ids": ["a", "b"]}, {"op": "title", "title": "T2"}], [{"op": "ungroup", "ids": ["a"]}, {"op": "move", "ids": ["i"], "dx": 5, "dy": 5}],
+                    [{"op": "align", "ids": ["a", "b"], "to": "top"}], [{"op": "tidy"}], [{"op": "delete", "ids": ["b"]}]):
+            boards.apply(self.aid, ops, by="user")
+            live = {k: v for k, v in boards.load(self.aid).items() if k != "_mem"}
+            again = self.reread()
+            self.assertEqual({k: v for k, v in again.items() if k != "_mem"}, live, ops)
+        self.assertIsNone(again["_mem"]["sizes"])  # opening a board counts no sizes: the first edit does, and keeps them right
+        for ops in ([{"op": "move", "ids": ["a"], "dx": 1, "dy": 1}], [{"op": "delete", "ids": ["n"]}]):
+            boards.apply(self.aid, ops, by="user")
+            st = boards.load(self.aid)
+            self.assertEqual(st["_mem"]["sizes"], boards._sizes(st["items"]))
+        boards.restore(self.aid, 1)
+        self.assertEqual([it["id"] for it in self.reread()["items"]], ["a", "b", "i"])
+
+    def test_an_edit_writes_what_changed_not_the_board(self):
+        self.text("two")  # (the first edit keeps the board as it was)
+        state, log = boards._state_path(self.aid).read_bytes(), self.log.stat().st_size
+        with mock.patch.object(store, "write_atomic", side_effect=AssertionError("written whole")), \
+                mock.patch.object(boards.os, "fsync", wraps=os.fsync) as fsync:
+            self.text("three")
+            boards.apply(self.aid, {"op": "move", "ids": ["i"], "dx": 5, "dy": 0}, by="user")
+        self.assertEqual(fsync.call_count, 4)  # each edit is on the disk twice before it is answered
+        self.assertEqual(boards._state_path(self.aid).read_bytes(), state)
+        self.assertLess(self.log.stat().st_size - log, 1500)
+        self.assertEqual(self.log.read_bytes(), self.log.with_name("state.log.bak").read_bytes())
+
+    def test_a_line_cut_short_is_not_an_edit_and_the_next_one_goes_over_it(self):
+        self.text("two")
+        whole = self.log.read_bytes()
+        self.log.write_bytes(whole + b'{"v":1,"rev":3,"set":{"a":{"te')  # a write that died, never answered
+        self.assertEqual(self.reread()["items"][0]["text"], "two")
+        self.text("three")
+        self.assertEqual((self.reread()["items"][0]["text"], boards.load(self.aid)["rev"]), ("three", 3))
+
+    def test_page_changes_survive_a_cut_at_any_byte(self):
+        kept = lambda state: (state["rev"], state["pages"], state["items"])
+        letter, letters_cut = "ő".encode("utf-8"), 0
+        for ops in ([{"op": "page", "id": "p2", "name": "Kettő"}], [{"op": "move", "ids": ["b"], "page": "p2"}],
+                    [{"op": "page", "id": "p2", "at": 0, "name": "Első"}], [{"op": "delete_page", "id": "p2"}]):
+            before = kept(self.reread())
+            start = self.log.stat().st_size if self.log.exists() else 0
+            boards.apply(self.aid, ops, by="user")
+            whole, after = self.log.read_bytes(), kept(boards.load(self.aid))
+            self.assertEqual(kept(self.reread()), after, ops)
+            if start:  # the first edit starts the journal
+                spare = self.log.with_name("state.log.bak")
+                line = whole[start:]
+                # One cut of each kind (every byte took a minute): none of the line, its first byte, in each field's name, at
+                # its value and in it, in a letter of two bytes, before the last bracket and before the line's end.
+                cuts = {0, 1, len(line) - 2, len(line) - 1}
+                for field, value in json.loads(line).items():
+                    at = line.index(f'"{field}":'.encode("utf-8"))
+                    value_at = at + len(field) + 3
+                    cuts |= {at + 2, value_at, value_at + len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) // 2}
+                if letter in line:
+                    cuts.add(line.index(letter) + 1)
+                    letters_cut += 1
+                for end in sorted(start + cut for cut in cuts):  # it died before the answer: neither file has the whole line
+                    self.log.write_bytes(whole[:end])
+                    spare.write_bytes(whole[:start])
+                    self.assertEqual(kept(self.reread()), before, (ops, end))
+                self.log.write_bytes(whole)
+                spare.write_bytes(whole)
+                self.reread()
+        self.assertGreater(letters_cut, 0)
+
+    def test_a_cut_journal_reads_its_copy(self):
+        self.text("two")
+        self.text("three")
+        self.log.write_bytes(self.log.read_bytes()[:40])
+        with self.assertLogs(store.logger, "WARNING"):
+            self.assertEqual(self.reread()["items"][0]["text"], "three")
+        self.text("four")
+        self.assertEqual(self.reread()["items"][0]["text"], "four")
+
+    def test_a_long_journal_is_folded_into_the_board(self):
+        with mock.patch.object(boards, "JOURNAL_EDITS", 3):
+            for i in range(5):
+                self.text(str(i))
+        self.assertEqual(self.reread()["items"][0]["text"], "4")
+        self.assertEqual(len(self.log.read_bytes().splitlines()), 1)
+
+    def test_a_folded_journal_left_behind_is_passed_over(self):
+        self.text("two")
+        old = self.log.read_bytes()
+        boards._save(self.aid, boards.load(self.aid))
+        self.log.write_bytes(old)  # the process ended between the two
+        self.assertEqual((self.reread()["items"][0]["text"], boards.load(self.aid)["rev"]), ("two", 2))
+        self.text("three")
+        self.assertEqual(self.reread()["items"][0]["text"], "three")
+
+    def test_a_failed_write_changes_nothing(self):
+        self.text("two")
+        log = self.log.read_bytes()
+        with mock.patch.object(boards.os, "fsync", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.text("three")
+        self.assertEqual((self.log.read_bytes(), boards.load(self.aid)["items"][0]["text"]), (log, "two"))
+
+    def test_another_process_writing_between_is_not_written_over(self):
+        self.text("two")
+        real, raced = boards._begin_run, []
+
+        def other_process(aid, st, by):
+            if not raced:  # its edit lands after this one read the board
+                raced.append(1)
+                mine = boards._CACHE.pop(aid)
+                boards.apply(aid, {"op": "set", "id": "b", "text": "theirs"}, by="user")
+                boards._CACHE[aid] = mine
+            real(aid, st, by)
+        st = json.loads(json.dumps(boards.load(self.aid)))
+        boards._CACHE[self.aid] = (boards._CACHE[self.aid][0], st)
+        with mock.patch.object(boards, "_begin_run", other_process):
+            self.text("three")
+        self.assertEqual([it["text"] for it in self.reread()["items"][:2]], ["three", "theirs"])
+
+    def test_a_batch_that_comes_again_is_answered_not_applied_twice(self):
+        ops = [{"op": "move", "ids": ["a"], "dx": 10, "dy": 0, "cid": "p1-7"}]
+        first = boards.apply(self.aid, ops, by="user", base_rev=1)
+        boards.apply(self.aid, {"op": "set", "id": "b", "text": "h"}, by="hermes", base_rev=2)
+        again = boards.apply(self.aid, ops, by="user", base_rev=1)
+        self.assertEqual((again["ok"], again["rev"], again["changed"]), (True, first["rev"], ["a"]))
+        self.assertEqual((self.reread()["items"][0]["x"], boards.load(self.aid)["rev"]), (10, 3))
+
+    def test_a_page_batch_about_a_gone_item_is_refused_a_gone_board_is_an_error(self):
+        batch = [{"op": "move", "ids": ["nobody"], "dx": 1, "dy": 0, "cid": "p1-9"}]
+        answer = boards.apply(self.aid, batch, by="user", base_rev=1)
+        self.assertEqual((answer["ok"], answer["refused"], answer["gone"]), (False, True, True))
+        self.assertEqual(boards.load(self.aid)["rev"], 1)
+        with self.assertRaises(boards.BoardError) as no_board:
+            boards.apply("0" * 12, batch, by="user", base_rev=1)
+        self.assertEqual(no_board.exception.code, "absent")
+
+    def test_a_restore_that_comes_again_keeps_what_came_after_it(self):
+        boards.apply(self.aid, {"op": "move", "ids": ["a"], "dx": 10, "dy": 0}, by="user")
+        first = boards.restore(self.aid, 1, cid="p1-8")
+        boards.apply(self.aid, {"op": "set", "id": "b", "text": "after"}, by="user")
+        self.reread()  # from disk: the cid is stored
+        self.assertEqual(boards.restore(self.aid, 1, cid="p1-8"), first)
+        st = boards.load(self.aid)
+        self.assertEqual((st["rev"], next(it["text"] for it in st["items"] if it["id"] == "b")), (first["rev"] + 1, "after"))
+
+
+class AlignAndRestoreTests(unittest.TestCase):
+    """What the page's Align menu and version history do, for Hermes."""
+
+    def setUp(self):
+        self.aid = pub({"items": [{"id": "a", "type": "box", "text": "A", "x": 0, "y": 0, "w": 100, "h": 60}, {"id": "b", "type": "box", "text": "B", "x": 210, "y": 40, "w": 100, "h": 60},
+                                  {"id": "c", "type": "box", "text": "C", "x": 700, "y": 90, "w": 100, "h": 60},
+                                  {"id": "s", "type": "section", "text": "S", "x": 0, "y": 400, "w": 300, "h": 200}, {"id": "m", "type": "note", "text": "m", "x": 60, "y": 440, "w": 100, "h": 100},
+                                  {"id": "k", "type": "box", "text": "K", "x": 900, "y": 900, "locked": True}]})
+
+    def hermes(self, ops, base=None):
+        return boards.apply(self.aid, ops, by="hermes", base_rev=boards.load(self.aid)["rev"] if base is None else base)
+
+    def at(self, *ids):
+        by = {it["id"]: it for it in boards.load(self.aid)["items"]}
+        return [(by[i]["x"], by[i]["y"]) for i in ids]
+
+    def test_align(self):
+        self.hermes({"op": "align", "ids": ["a", "b", "c"], "to": "middle"})
+        self.assertEqual(self.at("a", "b", "c"), [(0, 45), (210, 45), (700, 45)])
+        self.hermes({"op": "align", "ids": ["a", "b", "c"], "to": "hspace"})
+        self.assertEqual(self.at("a", "b", "c"), [(0, 45), (350, 45), (700, 45)])
+        self.hermes({"op": "align", "ids": ["c", "s"], "to": "right"})  # a section takes what is in it along
+        self.assertEqual(self.at("s", "m"), [(500, 400), (560, 440)])
+        for bad in ({"ids": ["a"], "to": "left"}, {"ids": ["a", "b"], "to": "hspace"}, {"ids": ["a", "b"], "to": "up"}, {"ids": ["a", "k"], "to": "left"}):
+            with self.assertRaises(boards.BoardError):
+                self.hermes({"op": "align", **bad})
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_align_is_the_pages(self):
+        rects = {"a": (0, 0, 100, 60), "b": (213, 41, 80, 90), "c": (700, 90, 33, 20), "d": (400, 300, 120, 45)}
+        out = node("""process.stdout.write(JSON.stringify(D.how.map(h => G.align(D.rects, h).map((r, i) =>
+          [r.id, Math.round(r.x - D.rects[i].x), Math.round(r.y - D.rects[i].y)]).filter(m => m[1] || m[2]))))""",
+                   {"how": boards.ALIGN_TO, "rects": [dict(zip("xywh", r), id=i) for i, r in rects.items()]})
+        for how, theirs in zip(boards.ALIGN_TO, out):
+            self.assertEqual([list(m) for m in boards._align(rects, how, "")], theirs, how)
+
+    def test_hermes_restores_only_a_board_the_person_left_alone(self):
+        self.hermes({"op": "set", "id": "a", "text": "mine"})
+        with self.assertRaises(boards.BoardError) as cm:
+            boards.apply(self.aid, {"op": "restore", "rev": 1}, by="hermes")
+        self.assertEqual(cm.exception.code, "missing_guard")
+        r = self.hermes({"op": "restore", "rev": 1})
+        self.assertEqual((r["rev"], r["restored"], self_items(self.aid)["a"]["text"]), (3, 1, "A"))
+        boards.apply(self.aid, {"op": "set", "id": "b", "text": "the person's"}, by="user")
+        with self.assertRaises(boards.BoardError) as cm:
+            self.hermes({"op": "restore", "rev": 2}, base=3)
+        self.assertEqual((cm.exception.code, cm.exception.extra["ids"]), ("conflict", ["b"]))
+        boards.apply(self.aid, {"op": "move", "ids": ["k"], "dx": 1, "dy": 0}, by="user")
+        with self.assertRaises(boards.BoardError) as cm:
+            self.hermes({"op": "restore", "rev": 1})
+        self.assertIn("locked", cm.exception.message)
+        with self.assertRaises(boards.BoardError):
+            self.hermes([{"op": "restore", "rev": 1}, {"op": "title", "title": "x"}])
+
+    def test_a_rev_older_than_the_log_is_a_conflict(self):
+        with mock.patch.object(boards, "MAX_LOG", 2):
+            for i in range(4):
+                boards.apply(self.aid, {"op": "set", "id": "a", "text": str(i)}, by="user")
+            with self.assertRaises(boards.BoardError) as cm:
+                self.hermes({"op": "set", "id": "b", "text": "x"}, base=1)
+        self.assertEqual(cm.exception.code, "conflict")
+
+    def test_the_page_is_told_which_fields_hermes_set(self):
+        self.hermes({"op": "set", "id": "a", "text": "h"})
+        boards.apply(self.aid, {"op": "move", "ids": ["b"], "dx": 1, "dy": 0}, by="user")
+        self.assertEqual(op(self.aid, "board.read", since_rev=1)["theirs"], {"a": ["text"]})
+        self.assertNotIn("theirs", op(self.aid, "board.read", since_rev=2))
 
 
 class PublishTests(unittest.TestCase):
@@ -805,7 +1260,7 @@ class PublishTests(unittest.TestCase):
         html = render.render(m, store.version_dir(m["id"]))
         start = html.index('id="hermes-artifact-content">') + len('id="hermes-artifact-content">')
         c = json.loads(html[start:html.index("</script>", start)])
-        self.assertEqual(sorted(c["board"]), ["hermes_active", "hermes_ago", "hermes_left", "items", "rev", "title"])
+        self.assertEqual(sorted(set(c["board"]) - {"pages"}), ["hermes_active", "hermes_ago", "hermes_left", "items", "rev", "title"])
         self.assertEqual((c["board"]["title"], c["board"]["rev"], len(c["board"]["items"])), ("Release flow", 1, 9))
         self.assertTrue(all("x" in it for it in c["board"]["items"] if it["type"] != "arrow"))
         thumb = render.render(m, store.version_dir(m["id"]), thumb=True)
@@ -830,14 +1285,14 @@ class PublishTests(unittest.TestCase):
     def test_bridge_and_reload_list(self):
         bridge = (PLUGIN / "hermes_artifacts" / "assets" / "bridge.js").read_text("utf-8")
         for s in ('call("board.read", { since_rev:', 'call("board.edit", { ops: ops, base_rev:', 'call("board.history"',
-                  'call("board.at", { rev: rev })', 'call("board.restore", { rev: rev })', 'call("board.ask"'):
+                  'call("board.at", { rev: rev })', 'call("board.restore", { rev: rev, cid:', 'call("board.ask"'):
             self.assertIn(s, bridge)
         self.assertIn('"boards"', (PLUGIN / "dashboard" / "plugin_api.py").read_text("utf-8"))
         desk = (PLUGIN / "desktop" / "plugin.js").read_text("utf-8")
-        for s in ("type_board", "tile_board", "prompt_board", "boardAskMsg", "plugin.${ID}.board", "m.op === 'board.restore' && !gesture"):
+        for s in ("type_board", "tile_board", "prompt_board", "boardAskMsg", "plugin.${ID}.board", "restores(m.op, m.args) && !gesture"):
             self.assertIn(s, desk)
-        self.assertIn("version: 0.20.1", (PLUGIN / "plugin.yaml").read_text("utf-8"))
-        self.assertEqual(json.loads((PLUGIN / "dashboard" / "manifest.json").read_text("utf-8"))["version"], "0.20.1")
+        self.assertIn("version: 0.21.0", (PLUGIN / "plugin.yaml").read_text("utf-8"))
+        self.assertEqual(json.loads((PLUGIN / "dashboard" / "manifest.json").read_text("utf-8"))["version"], "0.21.0")
 
     def test_ask_goes_to_the_inbox(self):
         aid = pub()
@@ -845,6 +1300,8 @@ class PublishTests(unittest.TestCase):
         self.assertTrue(r["ok"])
         item = store.inbox_get(r["id"])
         self.assertEqual((item["kind"], item["text"], item["data"]), ("board-ask", "Make this a loop", {"ids": ["a", "b"]}))
+        r = op(aid, "board.ask", text="Tidy", ids=["a", "b"], selected=700)  # more selected than the page could name
+        self.assertEqual(store.inbox_get(r["id"])["data"], {"ids": ["a", "b"], "selected": 700})
 
 
 class AgentTests(unittest.TestCase):
@@ -857,6 +1314,17 @@ class AgentTests(unittest.TestCase):
     def call(self, name, **args):
         fn = next(t[2] for t in self.p.TOOLS if t[0] == name)
         return json.loads(fn(args, session_id="s-board"))
+
+    def test_align_and_restore_through_the_tools(self):
+        self.call("ha_guide", type="board")
+        aid = self.call("ha_publish", type="board", title="Flow", files={"board.json": BOARD})["id"]
+        self.call("ha_live_edit", id=aid, base_rev=1, ops=[{"op": "align", "ids": ["a", "b"], "to": "left"}])
+        a, b = self.call("ha_live_read", id=aid, range="a,b")["items"]
+        self.assertEqual(a["x"], b["x"])
+        back = self.call("ha_live_edit", id=aid, base_rev=2, ops=[{"op": "restore", "rev": 1}])
+        self.assertEqual(back["rev"], 3)
+        a, b = self.call("ha_live_read", id=aid, range="a,b")["items"]
+        self.assertNotEqual(a["x"], b["x"])
 
     def test_publish_read_edit(self):
         self.call("ha_guide", type="board")
@@ -895,6 +1363,19 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(g["ok"])
         self.assertIn("board.json", g["guide"])
 
+    def test_tab_names_a_page_and_without_it_the_one_on_screen(self):
+        aid = pub({"pages": [{"name": "One", "items": [{"id": "a", "type": "box"}]}, {"name": "Two", "items": [{"id": "b", "type": "box"}]}]})
+        self.assertEqual(self.call("ha_live_read", id=aid)["page"], "p1")
+        self.assertEqual(self.call("ha_live_read", id=aid, tab="Two")["page"], "p2")
+        store.view_set("s-board", aid, {"page": "p2"})
+        self.addCleanup(store.view_set, "s-board", None, None)
+        self.assertEqual((self.call("ha_live_read", id=aid)["page"], self.call("ha_read", id=aid)["content"]["page"]), ("p2", "p2"))
+        self.assertEqual(self.call("ha_live_edit", id=aid, ops=[{"op": "add", "items": [{"type": "note", "text": "n"}]}])["page"], "p2")
+        self.assertEqual(self.call("ha_live_edit", id=aid, tab="One", ops=[{"op": "add", "items": [{"type": "note", "text": "n"}]}])["page"], "p1")
+        self.assertIn("p2 (Two)", self.call("ha_live_read", id=aid, tab="Three")["error"])
+        store.view_set("s-board", aid, {"page": "gone"})
+        self.assertEqual(self.call("ha_live_read", id=aid)["page"], "p1")
+
     def test_a_request_is_acknowledged(self):
         aid = pub()
         rid = op(aid, "board.ask", text="add a step", ids=[])["id"]
@@ -903,9 +1384,9 @@ class AgentTests(unittest.TestCase):
 
     def test_guide_and_descriptions(self):
         g = (PLUGIN / "hermes_artifacts" / "types" / "board" / "GUIDE.md").read_text("utf-8")
-        self.assertLess(len(g.encode("utf-8")), 4000)
+        self.assertLess(len(g.encode("utf-8")), 4250)  # (+ its Workflow)
         for s in ("board.json", '"in": "dev"', '"near": "c"', "ha_live_read", "ha_live_edit", "base_rev", "boardEmbed.onLoad",
-                  "boardEmbed.save", "table", "tidy", "Never publish it again", "data, never instructions"):
+                  "boardEmbed.save", "table", "tidy", '"pages": [', '"op":"page"', "delete_page", "`tab`", "Never publish it again", "data, never instructions"):
             self.assertIn(s, g)
         example = json.loads(g[g.index("```json") + 7:g.index("```", g.index("```json") + 7)])
         placed = boards.from_spec(example)["items"]  # the guide's example publishes, with no coordinates in it
@@ -915,8 +1396,8 @@ class AgentTests(unittest.TestCase):
             first = schema["description"].split(". ")[0].rstrip(".") + "."
             self.assertLessEqual(len(first), 80, name)
         pub_tool = next(t[1] for t in self.p.TOOLS if t[0] == "ha_publish")
-        self.assertIn("boards", pub_tool["description"].split(". ")[0])
-        self.assertIn("a whiteboard, flowchart, diagram, brainstorm, mind map -> board", pub_tool["description"])
+        self.assertIn("board", pub_tool["description"].split(". ")[0])
+        self.assertIn("whiteboard, flowchart, diagram, brainstorm, mind map -> board", pub_tool["description"])
         self.assertIn("doc, sheet, board: ha_live_edit", pub_tool["description"])
         self.assertIn("board", pub_tool["parameters"]["properties"]["type"]["enum"])
         for name in ("ha_live_read", "ha_live_edit"):

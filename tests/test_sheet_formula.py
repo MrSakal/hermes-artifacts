@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -172,6 +173,7 @@ group('format', [
   ['2026-11-10', 'yyyy. mmmm d.', 'hu', '2026. november 10.'], ['2026-11-10', '0', 'en', '46336'], [1234.5, '$#,##0.00', 'en', '$1,234.50'],
   [0.12345, '0.00%', 'en', '12.35%'], [1500000, '#,##0,', 'en', '1,500'], [7, '000', 'en', '007'], [0.5, '#.00', 'en', '.50'],
   [5, '"Total: "0', 'en', 'Total: 5'], [1234.5, '[$€-x] #,##0.00', 'en', '€ 1,234.50'], ['2026-11-10T14:05', 'h:mm AM/PM', 'en', '2:05 PM'],
+  [-1234.5, '0.00E+00', 'en', '-1.23E+03'], [0.00012, '0.0E+00', 'hu', '1,2E-04'], [1.5, '[h]:mm:ss', 'en', '36:00:00'], [0.0625, '[h]:mm', 'en', '1:30'],
 ], (c) => F.format(c[0], c[1], c[2]));
 
 group('parseInput', [
@@ -223,6 +225,25 @@ group('helpers', [
   ['FUNCTIONS', ['SUM', 'XLOOKUP', 'NETWORKDAYS', 'IRR', 'TEXTJOIN'].every((n) => F.FUNCTIONS.indexOf(n) >= 0), true],
   ['toSerial', F.toSerial('2026-11-10'), 46336], ['fromSerial', F.fromSerial(46336.75), '2026-11-10T18:00'],
 ].map((c) => [c[0], c[1], c[2]]), (c) => c[1]);
+
+// ---- running totals over four sheets, far longer than the stack is followed, asked for from their end
+const tabs = { T1: {}, T2: {}, T3: {}, T4: {} };
+for (const t in tabs) for (let i = 1; i <= 1000; i++) { tabs[t]['A' + i] = 1; tabs[t]['B' + i] = i === 1 ? '=A1' : i % 3 ? `=B${i - 1}+A${i}` : `=SUM(B${i - 1}:B${i - 1},A${i})`; }
+tabs.T1.D1 = '=SUM(T1!B1000,T2!B1000,T3!B1000,T4!B1000)';
+for (let i = 1; i <= 500; i++) tabs.T2['C' + i] = '=C' + (i % 500 + 1);
+let broken = null;
+const chains = F.workbook((s, k) => { if (k === broken) throw new Error('unreadable'); return tabs[s][k]; }, () => Object.keys(tabs), () => ({ rows: 1000, cols: 4 }));
+const rule = chains.evalAt('T1', 'A1', '=T3!B1000+1'), first = chains.value('T1', 'D1');
+const circle = [1, 130, 500].map((i) => chains.value('T2', 'C' + i));
+tabs.T4.A2 = 11; chains.invalidateCells('T4', ['A2']);
+broken = 'A2';
+let failed = false;
+try { chains.value('T4', 'B1000'); } catch (e) { failed = true; }
+broken = null;
+group('chains', [
+  ['a rule that reads a chain', rule, 1001], ['all four', first, 4000], ['a long circle', circle, [E('#CYCLE!'), E('#CYCLE!'), E('#CYCLE!')]],
+  ['a cell that cannot be read', failed, true], ['after it, and after an edit', chains.value('T1', 'D1'), 4010],
+], (c) => c[1]);
 
 // ---- performance: 20 000 formulas, half a 10 000-long dependency chain
 const P = {};
@@ -290,6 +311,9 @@ class SheetFormulaTests(unittest.TestCase):
 
     def test_helpers(self):
         self.check("helpers")
+
+    def test_long_chains(self):
+        self.check("chains")
 
     def test_performance(self):
         p = self.out["perf"]

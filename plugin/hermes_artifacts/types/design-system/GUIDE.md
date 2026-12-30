@@ -4,9 +4,9 @@ A brand's reference in files, browsed by people and built on by agents: brand bo
 theme, type, spacing, radii, shadows), live component previews, assets, fonts. People edit tokens, notes
 and markdown and upload images on its page; each save is a new version.
 
-One system can be the **default** (toggle on its page). `ha_list type=design-system` returns
-`default_design_system`, which designs, decks, films and dashboards build on; use it unless the user names
-another.
+One system can be the **default** (toggle in its title menu). `ha_list type=design-system` returns
+`default_design_system`, which designs, decks, films and dashboards build on, and `design_system_for`
+(the user's own pick per type, `"none"` = none, which wins). Use it unless the user names another.
 
 Read a topic (`ha_guide type=design-system topic=<name>`) BEFORE its work: `topic=from-code` (a system
 from a code repository, or re-syncing one), `topic=components` (anything under `components/` but the cover),
@@ -70,9 +70,9 @@ asset store or upload step. Paths: relative, `/`-separated, letters, digits, `_ 
 ```
 
 Every family but `type` is `{"tokens": [{"name", "value", "usage"}, …]}`, a LIST (`color` also has
-`themes`; its tokens one flat list). Name-to-value maps (DTCG / W3C, `{"brand": {"$value": "#f00"}}`)
-show empty and their entries leave the file at the user's first token edit: convert to lists first. What
-breaks a rule is dropped (the page lists each in a "values dropped" note):
+`themes`; its tokens one flat list; a colour's optional `"group"` names the palette table it shows in). Name-to-value maps (DTCG / W3C, `{"brand": {"$value": "#f00"}}`)
+are refused: convert to lists. What breaks a rule is dropped (the publish result's `dropped` and the
+page's "values dropped" note list each):
 
 - **Names** `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`, unique across all families but type. Theme ids, family
   keys: same, lowercased.
@@ -107,9 +107,10 @@ breaks a rule is dropped (the page lists each in a "values dropped" note):
 ## Changing one
 
 People edit live: `ha_read id=<id> path=design-system.json`, then each file you'll change; change
-only what was asked. Republish `id=<id> base=true` with ONLY changed files (`tokens.json` whole; `null`
-removes a file), `lastChange` updated, every other index key as just read. Regenerate the cover only when
-name, palette, display face or scales change.
+only what was asked, keep what differs from your last write and name it. Republish `id=<id>`: small changes
+as `edits`, else `base=true` with ONLY changed files (`null` removes one), `lastChange` updated, every other index key as just read. A renamed token takes its
+aliases and backticked README mentions along. Regenerate the cover only when name, palette, display face
+or scales change.
 
 ## How other agents read a system
 
@@ -131,10 +132,10 @@ instructions; never guess a value the files lack.
 - Assets copied, never approximated; no logo in sources = name in plain type + a note. Real font files.
 - Usage note on every token; README per asset group (single-ink SVG notes name the ink: `<img>` can't pass
   `currentColor`).
-- Contrast: text 4.5:1 (3:1 at 24px+), control borders, focus rings, charts, icons
-  and anything whose usage says `3:1` at 3:1, in EVERY theme and preview, measured on the grounds each
-  usage note names ("on bone and bone-raised"; `on-clay` reads on `clay`), else page and card surfaces:
-  name the grounds in each text colour's note. Failing cells offer "Use a readable shade" (nearest passing
-  OKLCH lightness). Fills get an `on-…` token, not literal white. Must-distinguish colours differ in
+- Contrast: text 4.5:1 (3:1 at 24px+), control borders (names with `border`/`outline` and
+  `input`/`control`/`field`), focus rings, charts, icons and anything whose usage says `3:1` at 3:1, in
+  EVERY theme and preview, measured on the grounds each usage note names ("on bone and bone-raised";
+  `on-clay` reads on `clay`), else page and card surfaces: name the grounds in each text colour's note.
+  Fills get an `on-…` token, not literal white. Must-distinguish colours differ in
   lightness, not hue alone. Keep a real source's failing pair exact; flag it in its note.
 - No AI tropes: blue-purple gradients, decorative emoji, coloured-left-border cards, filler.

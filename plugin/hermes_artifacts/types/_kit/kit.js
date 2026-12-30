@@ -3,6 +3,7 @@
   var el = document.getElementById("hermes-artifact-content");
   var content = { files: {}, title: "", type: "", version: 0, thumb: false };
   try { if (el) content = JSON.parse(el.textContent); } catch (e) { console.error("artifact content unreadable", e); }
+  if (content.files) Object.setPrototypeOf(content.files, null); // a path like "constructor" is no file
   if (content.thumb) document.documentElement.setAttribute("data-thumb", "");
   // The app's language (the host renders the page with it): the page's lang, and the one dates are written in.
   // No red spelling marks: the browser checks with the system's dictionary whatever the words' language (a
@@ -10,7 +11,9 @@
   var LANG = /^[a-z]{2}(-[A-Za-z]{2})?$/.test(content.lang || "") ? content.lang : "";
   if (LANG) document.documentElement.setAttribute("lang", LANG);
   document.documentElement.setAttribute("spellcheck", "false");
-  var T0 = LANG.slice(0, 2) === "hu" ? { close: "Bezárás" } : { close: "Close" };
+  var T0 = locale().slice(0, 2) === "hu"
+    ? { close: "Bezárás", comment: "Megjegyzés", comments: "Megjegyzések", showComments: "Összes megjegyzés", hidePins: "Megjegyzések elrejtése az oldalon" }
+    : { close: "Close", comment: "Comment", comments: "Comments", showComments: "Show all comments", hidePins: "Hide comments on the page" };
 
   // Hermes Desktop's own icons: the codicons, as its UI draws them (16 units, filled with the text colour).
   // Icons: @vscode/codicons 0.0.45, (c) Microsoft Corporation, licensed under CC BY 4.0
@@ -65,7 +68,8 @@
     "eye-closed": "m10.12 10.827 4.026 4.027a.5.5 0 0 0 .708-.708l-13-13a.5.5 0 1 0-.708.708l3.23 3.23A5.987 5.987 0 0 0 3.2 6.182a6.7 6.7 0 0 0-1.117 1.982c-.021.061-.047.145-.047.145l-.018.062s-.076.497.355.611a.5.5 0 0 0 .611-.355l.001-.003.008-.025.035-.109a5.7 5.7 0 0 1 .945-1.674 4.94 4.94 0 0 1 1.124-1.014l1.578 1.578a2.5 2.5 0 1 0 3.446 3.446Zm-.74-.74A1.5 1.5 0 1 1 7.413 8.12l1.969 1.968ZM6.32 4.2l.854.854C7.434 5.019 7.709 5 8 5c2.044 0 3.286.912 4.028 1.817a5.695 5.695 0 0 1 .945 1.674c.017.048.028.085.035.109l.008.025v.003l.001.001a.5.5 0 0 0 .966-.257v-.003l-.001-.004-.004-.013a2.3 2.3 0 0 0-.06-.187 6.7 6.7 0 0 0-1.117-1.982C11.905 5.088 10.396 4 8.002 4c-.618 0-1.177.072-1.681.199Z",
     "file": "M5 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V5.414a1.5 1.5 0 0 0-.44-1.06L9.647 1.439A1.5 1.5 0 0 0 8.586 1H5ZM4 3a1 1 0 0 1 1-1h3v2.5A1.5 1.5 0 0 0 9.5 6H12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3Zm7.793 2H9.5a.5.5 0 0 1-.5-.5V2.207L11.793 5Z",
     "file-media": "M6 1a2 2 0 0 0-2 2v3h1V3a1 1 0 0 1 1-1h3v2.5A1.5 1.5 0 0 0 10.5 6H13v7a1 1 0 0 1-1 1h-1.035c-.05.353-.154.69-.302 1H12a2 2 0 0 0 2-2V5.414a1.5 1.5 0 0 0-.44-1.06l-2.914-2.915A1.5 1.5 0 0 0 9.586 1H6Zm6.793 4H10.5a.5.5 0 0 1-.5-.5V2.207L12.793 5ZM1 9.5A2.5 2.5 0 0 1 3.5 7h4A2.5 2.5 0 0 1 10 9.5v4c0 .51-.152.983-.414 1.379L6.56 11.854a1.5 1.5 0 0 0-2.122 0l-3.025 3.025A2.488 2.488 0 0 1 1 13.5v-4Zm7 .25a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Zm-5.879 5.836c.396.262.87.414 1.379.414h4c.51 0 .983-.152 1.379-.414L5.854 12.56a.5.5 0 0 0-.708 0l-3.025 3.025Z",
-    "file-text": "M3 3a2 2 0 0 1 2-2h3.586a1.5 1.5 0 0 1 1.06.44l2.915 2.914A1.5 1.5 0 0 1 13 5.414V13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3Zm2-1a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V6H9.5A1.5 1.5 0 0 1 8 4.5V2H5Zm4.5 3h2.293L9 2.207V4.5a.5.5 0 0 0 .5.5Zm-4 3a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5ZM5 10.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5Zm.5 1.5a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5Z",
+    "file-zip": "M2 6V4.5A1.5 1.5 0 0 1 3.5 3h2.086a.5.5 0 0 1 .353.146L7.293 4.5 5.939 5.854A.5.5 0 0 1 5.586 6H2Zm1.5-4A2.5 2.5 0 0 0 1 4.5v7A2.5 2.5 0 0 0 3.5 14h9a2.5 2.5 0 0 0 2.5-2.5v-5A2.5 2.5 0 0 0 12.5 4H8.207l-1.56-1.56A1.5 1.5 0 0 0 5.585 2H3.5ZM9 5v2.5a.5.5 0 0 0 .5.5h.5v1h-.5a.5.5 0 0 0 0 1h.5v1h-.5a.5.5 0 0 0 0 1h.5v1H3.5A1.5 1.5 0 0 1 2 11.5V7h3.586a1.5 1.5 0 0 0 1.06-.44L8.207 5H9Zm2 8v-2h.5a.5.5 0 0 0 0-1H11V8h.5a.5.5 0 0 0 .5-.5V5h.5A1.5 1.5 0 0 1 14 6.5v5a1.5 1.5 0 0 1-1.5 1.5H11Zm0-8v2h-1V5h1Z",
+    "file-text":"M3 3a2 2 0 0 1 2-2h3.586a1.5 1.5 0 0 1 1.06.44l2.915 2.914A1.5 1.5 0 0 1 13 5.414V13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3Zm2-1a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V6H9.5A1.5 1.5 0 0 1 8 4.5V2H5Zm4.5 3h2.293L9 2.207V4.5a.5.5 0 0 0 .5.5Zm-4 3a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5ZM5 10.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5Zm.5 1.5a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5Z",
     "files": "<g transform=\"scale(0.6667)\"><path d=\"M7.5 22.5h10.095C17.07 23.4 16.11 24 15 24H7.5c-3.315 0-6-2.685-6-6V6c0-1.11.6-2.07 1.5-2.595V18c0 2.475 2.025 4.5 4.5 4.5ZM21 8.121V18c0 1.654-1.346 3-3 3H7.5c-1.654 0-3-1.346-3-3V3c0-1.655 1.346-3 3-3h5.379c.593 0 1.171.24 1.591.658l5.871 5.871c.425.425.659.99.659 1.592ZM13.5 6.75c0 .414.338.75.75.75h4.94L13.5 1.81v4.94Zm6 11.25V9h-5.25C13.01 9 12 7.99 12 6.75V1.5H7.5C6.672 1.5 6 2.174 6 3v15c0 .826.672 1.5 1.5 1.5H18c.828 0 1.5-.674 1.5-1.5Z\"/></g>",
     "filter": "M9.5 14h-3a.5.5 0 0 1-.5-.5V9.329c0-.401-.156-.777-.439-1.061l-4-4A1.915 1.915 0 0 1 2.914 1h10.172a1.915 1.915 0 0 1 1.353 3.267l-4 4c-.283.284-.439.66-.439 1.061v4.171a.5.5 0 0 1-.5.5V14ZM7 13h2V9.329c0-.668.26-1.296.732-1.768l4-4a.915.915 0 0 0-.646-1.56H2.914a.915.915 0 0 0-.646 1.561l4 4c.473.472.732 1.1.732 1.768v3.671V13Z",
     "graph": "<path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M12.25 15h1.5c.689 0 1.25-.561 1.25-1.25V2.25C15 1.561 14.439 1 13.75 1h-1.5C11.561 1 11 1.561 11 2.25v11.5c0 .689.561 1.25 1.25 1.25ZM12 2.25a.25.25 0 0 1 .25-.25h1.5a.25.25 0 0 1 .25.25v11.5a.25.25 0 0 1-.25.25h-1.5a.25.25 0 0 1-.25-.25V2.25ZM8.75 15h-1.5C6.561 15 6 14.439 6 13.75v-7.5C6 5.561 6.561 5 7.25 5h1.5C9.439 5 10 5.561 10 6.25v7.5c0 .689-.561 1.25-1.25 1.25Zm-1.5-9a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h1.5a.25.25 0 0 0 .25-.25v-7.5A.25.25 0 0 0 8.75 6h-1.5ZM3.75 15h-1.5C1.561 15 1 14.439 1 13.75v-5.5C1 7.561 1.561 7 2.25 7h1.5C4.439 7 5 7.561 5 8.25v5.5C5 14.439 4.439 15 3.75 15Zm-1.5-7a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h1.5a.25.25 0 0 0 .25-.25v-5.5A.25.25 0 0 0 3.75 8h-1.5Z\"/>",
@@ -91,6 +95,7 @@
     "link": "M9.5 4h1a3.5 3.5 0 0 1 .194 6.995l-.192.005-1 .005a.5.5 0 0 1-.094-.992l.09-.008L10.5 10a2.5 2.5 0 0 0 .164-4.995L10.5 5h-1a.5.5 0 0 1-.09-.992L9.5 4h1-1Zm-4 0h1a.5.5 0 0 1 .09.992L6.5 5h-1a2.5 2.5 0 0 0-.164 4.995L5.5 10h1a.5.5 0 0 1 .09.992L6.5 11h-1a3.5 3.5 0 0 1-.192-6.995L5.5 4h1-1Zm0 3 5 .002a.5.5 0 0 1 .09.992l-.09.008L5.5 8a.5.5 0 0 1-.09-.992L5.5 7Z",
     "list-ordered": "M3.684 1.01c.193.045.33.21.33.402v3.294a.42.42 0 0 1-.428.412.42.42 0 0 1-.428-.412V2.58a3.11 3.11 0 0 1-.664.435.436.436 0 0 1-.574-.184.405.405 0 0 1 .192-.552c.353-.17.629-.432.82-.661a2.884 2.884 0 0 0 .27-.388.44.44 0 0 1 .482-.22Zm-1.53 6.046a.401.401 0 0 1 0-.582l.002-.001V6.47l.004-.002.008-.008a1.12 1.12 0 0 1 .103-.084 2.2 2.2 0 0 1 1.313-.435h.007c.32.004.668.084.947.283.295.21.485.536.485.951 0 .452-.207.767-.488.992-.214.173-.49.303-.714.409-.036.016-.07.033-.103.049-.267.128-.468.24-.61.39a.763.763 0 0 0-.147.22h1.635a.42.42 0 0 1 .427.411.42.42 0 0 1-.428.412H2.457a.42.42 0 0 1-.428-.412c0-.51.17-.893.446-1.184.259-.275.592-.445.86-.574.043-.02.085-.04.124-.06.231-.11.4-.19.529-.293.12-.097.18-.193.18-.36 0-.148-.057-.23-.14-.289a.816.816 0 0 0-.448-.122 1.32 1.32 0 0 0-.818.289l-.005.005a.44.44 0 0 1-.602-.003Zm.94 5.885a.42.42 0 0 1 .427-.412c.294 0 .456-.08.537-.15a.303.303 0 0 0 .11-.246c-.006-.16-.158-.427-.647-.427-.352 0-.535.084-.618.137a.349.349 0 0 0-.076.062l-.003.004a.435.435 0 0 0 .01-.018v.001l-.002.002-.002.004-.003.006-.005.008.002-.003a.436.436 0 0 1-.563.165.405.405 0 0 1-.191-.552v-.002l.002-.003.003-.006.008-.013a.71.71 0 0 1 .087-.12c.058-.067.142-.146.259-.22.238-.153.59-.276 1.092-.276.88 0 1.477.556 1.502 1.22.012.303-.1.606-.339.84.238.232.351.535.34.838-.026.664-.622 1.22-1.503 1.22-.502 0-.854-.122-1.092-.275a1.19 1.19 0 0 1-.326-.308.71.71 0 0 1-.02-.033l-.008-.013-.003-.005-.001-.003v-.001l-.001-.001a.405.405 0 0 1 .19-.553.436.436 0 0 1 .564.165l.003.004c.01.01.033.035.076.063.083.053.266.137.618.137.489 0 .641-.268.648-.428a.303.303 0 0 0-.11-.245c-.082-.072-.244-.151-.538-.151a.42.42 0 0 1-.427-.412ZM7.5 3a.5.5 0 0 0 0 1h6a.5.5 0 0 0 0-1h-6Zm0 4a.5.5 0 0 0 0 1h6a.5.5 0 0 0 0-1h-6Zm0 4a.5.5 0 0 0 0 1h6a.5.5 0 0 0 0-1h-6Z",
     "list-selection": "M2 3.5a.5.5 0 0 1 .5-.5h8a.5.5 0 0 1 0 1h-8a.5.5 0 0 1-.5-.5Zm0 8a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5ZM2.5 7a.5.5 0 0 0 0 1h11a.5.5 0 0 0 0-1h-11Z",
+    "list-tree": "M2 3.5a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1H6v2h7.5a.5.5 0 0 1 0 1H6v2h7.5a.5.5 0 0 1 0 1H6v2h7.5a.5.5 0 0 1 0 1h-8a.5.5 0 0 1-.5-.5V4H2.5a.5.5 0 0 1-.5-.5Z",
     "list-unordered": "M2 4.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2ZM2 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm1 3.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM5.5 3a.5.5 0 0 0 0 1h9a.5.5 0 0 0 0-1h-9ZM5 8a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9A.5.5 0 0 1 5 8Zm.5 4a.5.5 0 0 0 0 1h9a.5.5 0 0 0 0-1h-9Z",
     "lock-small": "M11 7V5c0-1.654-1.346-3-3-3S5 3.346 5 5v2c-1.103 0-2 .897-2 2v3c0 1.103.897 2 2 2h6c1.103 0 2-.897 2-2V9c0-1.103-.897-2-2-2ZM6 5c0-1.103.897-2 2-2s2 .897 2 2v2H6V5Zm6 7c0 .551-.449 1-1 1H5c-.551 0-1-.449-1-1V9c0-.551.449-1 1-1h6c.551 0 1 .449 1 1v3Zm-3-2a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z",
     "magnet": "M8.587 2.028a5.941 5.941 0 0 0-4.623 1.531A6.013 6.013 0 0 0 1.999 8v5c0 .551.449 1 1 1h2c.551 0 1-.449 1-1V8a2 2 0 0 1 2.208-1.989c1.005.1 1.792 1.037 1.792 2.132V13c0 .551.449 1 1 1h2c.551 0 1-.449 1-1V8.236c0-3.192-2.376-5.919-5.412-6.208ZM3 13v-2h2v2H3Zm5.308-7.984a3.012 3.012 0 0 0-2.32.759A3.005 3.005 0 0 0 5 8v2H3V8c0-1.406.597-2.755 1.638-3.701a4.982 4.982 0 0 1 3.855-1.276C11.02 3.264 13 5.554 13 8.236V10h-2V8.143c0-1.603-1.183-2.976-2.692-3.127ZM11 13v-2h2v2h-2Z",
@@ -119,6 +124,7 @@
     "search": "M10.02 10.727a5.5 5.5 0 1 1 .707-.707l3.127 3.126a.5.5 0 0 1-.708.708l-3.127-3.127ZM11 6.5a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z",
     "settings": "M6 9.5A2 2 0 0 1 7.937 11H13.5a.5.5 0 0 1 .09.992L13.5 12l-5.563.001a2 2 0 0 1-3.874 0L2.5 12a.5.5 0 0 1-.09-.992L2.5 11h1.563A2 2 0 0 1 6 9.5Zm0 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm4-8A2 2 0 0 1 11.937 4H13.5a.5.5 0 0 1 .09.992L13.5 5l-1.563.001a2 2 0 0 1-3.874 0L2.5 5a.5.5 0 0 1-.09-.992L2.5 4h5.563A2 2 0 0 1 10 2.5Zm0 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z",
     "sort-precedence": "M4 1.5a.5.5 0 0 0-1 0v11.793l-1.146-1.146a.5.5 0 0 0-.707.707l2 2a.5.5 0 0 0 .707 0l2-2a.5.5 0 0 0-.707-.707L4 13.293V1.5ZM14 2H7c-.55 0-1 .45-1 1v2h1V3h7v5h-1v1h1c.55 0 1-.45 1-1V3c0-.55-.45-1-1-1ZM11 6H5v1h6v5H6.909c.056.159.09.327.09.501a1.5 1.5 0 0 1-.09.499h4.09a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1ZM10 10a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM5 8.995a1 1 0 1 1 0 .01v-.01ZM9 4c-.55 0-1 .45-1 1h2c0-.55-.45-1-1-1Z",
+    "smiley": "M6.25 7.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm-.114 1.917a.5.5 0 1 0-.745.667A3.493 3.493 0 0 0 8 11.5a3.493 3.493 0 0 0 2.609-1.166.5.5 0 0 0-.745-.667A2.492 2.492 0 0 1 8 10.5c-.74 0-1.405-.321-1.864-.833ZM10.5 7A.75.75 0 1 1 9 7a.75.75 0 0 1 1.5 0ZM14 8A6 6 0 1 0 2 8a6 6 0 0 0 12 0ZM3 8a5 5 0 1 1 10 0A5 5 0 0 1 3 8Z",
     "sparkle": "M5.465 9.83a.921.921 0 0 0 1.07 0 .98.98 0 0 0 .341-.46l.347-1.067c.085-.251.226-.48.413-.668.187-.186.415-.327.665-.41l1.086-.354a.923.923 0 0 0-.037-1.75l-1.069-.346a1.7 1.7 0 0 1-1.08-1.078l-.353-1.084a.917.917 0 0 0-.869-.61.92.92 0 0 0-.875.624l-.356 1.09A1.71 1.71 0 0 1 3.7 4.775l-1.084.351a.923.923 0 0 0 .013 1.745l1.067.347a1.712 1.712 0 0 1 1.081 1.083l.352 1.08c.063.181.181.338.337.449ZM4.007 6.264 3.152 6l.864-.28a2.721 2.721 0 0 0 1.045-.66c.292-.299.512-.66.644-1.056l.265-.859.28.862a2.706 2.706 0 0 0 1.718 1.715l.88.27-.86.28A2.7 2.7 0 0 0 6.27 7.986l-.265.857-.279-.859a2.7 2.7 0 0 0-1.719-1.72Zm6.527 7.587A.806.806 0 0 0 11 14a.813.813 0 0 0 .759-.55l.248-.761c.053-.159.143-.303.26-.421.118-.119.262-.208.42-.26l.772-.252a.8.8 0 0 0-.023-1.52l-.764-.25a1.075 1.075 0 0 1-.68-.678l-.252-.774a.8.8 0 0 0-1.518.011l-.247.762a1.073 1.073 0 0 1-.664.679l-.776.253a.8.8 0 0 0-.388 1.222c.099.14.239.244.4.3l.763.247a1.055 1.055 0 0 1 .68.683l.253.774a.8.8 0 0 0 .292.387Zm-.914-2.793L9.442 11l.184-.064a2.09 2.09 0 0 0 1.3-1.317l.058-.178.06.181a2.076 2.076 0 0 0 1.316 1.316l.195.064-.18.059a2.077 2.077 0 0 0-1.317 1.32l-.059.181-.058-.18a2.074 2.074 0 0 0-1.32-1.322Z",
     "split-horizontal": "M12.5 1h-9A2.503 2.503 0 0 0 1 3.5v9C1 13.878 2.122 15 3.5 15h9c1.378 0 2.5-1.122 2.5-2.5v-9C15 2.122 13.878 1 12.5 1ZM2 12.5v-9C2 2.673 2.673 2 3.5 2h4v12h-4c-.827 0-1.5-.673-1.5-1.5Zm12 0c0 .827-.673 1.5-1.5 1.5h-4V2h4c.827 0 1.5.673 1.5 1.5v9Z",
     "split-vertical": "M1 3.5v9C1 13.878 2.122 15 3.5 15h9c1.378 0 2.5-1.122 2.5-2.5v-9C15 2.122 13.878 1 12.5 1h-9A2.503 2.503 0 0 0 1 3.5ZM12.5 14h-9c-.827 0-1.5-.673-1.5-1.5v-4h12v4c0 .827-.673 1.5-1.5 1.5Zm0-12c.827 0 1.5.673 1.5 1.5v4H2v-4C2 2.673 2.673 2 3.5 2h9Z",
@@ -137,8 +143,10 @@
     "unlock": "<path d=\"M8 9a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z\"/><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M13 1c1.654 0 3 1.346 3 3v.5a.5.5 0 0 1-1 0V4c0-1.103-.897-2-2-2s-2 .897-2 2v2h1c1.103 0 2 .897 2 2v5c0 1.103-.897 2-2 2H4c-1.103 0-2-.897-2-2V8c0-1.103.897-2 2-2h6V4c0-1.654 1.346-3 3-3ZM4 7c-.551 0-1 .449-1 1v5c0 .551.449 1 1 1h8c.551 0 1-.449 1-1V8c0-.551-.449-1-1-1H4Z\"/>",
     "unmute": "M8.694 2.04A.5.5 0 0 1 9 2.5v11a.5.5 0 0 1-.85.357l-2.927-2.875H3.5a1.5 1.5 0 0 1-1.5-1.5v-2.99a1.5 1.5 0 0 1 1.5-1.5h1.724l2.927-2.85a.5.5 0 0 1 .543-.103ZM8 3.684 5.776 5.851a.5.5 0 0 1-.349.142H3.5a.5.5 0 0 0-.5.5v2.989a.5.5 0 0 0 .5.5h1.927a.5.5 0 0 1 .35.143L8 12.308V3.685Zm2.11 1.504a.5.5 0 0 1 .704-.08l.001.001.002.002.006.004.015.013.045.04a3.379 3.379 0 0 1 .547.682c.292.48.574 1.193.574 2.148 0 .954-.282 1.668-.573 2.148a3.388 3.388 0 0 1-.547.684l-.06.053-.009.007s-.447.243-.703-.078a.5.5 0 0 1 .075-.7l.001-.002v.001l.001-.001.018-.016a2.387 2.387 0 0 0 .369-.467c.21-.345.428-.882.428-1.63 0-.747-.219-1.283-.428-1.627a2.382 2.382 0 0 0-.369-.465.728.728 0 0 0-.018-.016h.001a.5.5 0 0 1-.08-.701Zm1.703-2.08a.5.5 0 1 0-.623.782l.011.01.052.045c.046.042.116.107.2.195.17.177.4.443.631.794.46.701.919 1.733.919 3.069a5.523 5.523 0 0 1-.918 3.065c-.23.35-.46.614-.63.79a3.922 3.922 0 0 1-.253.24l-.012.01a.5.5 0 0 0 .623.782l.032-.027.076-.065c.063-.057.15-.138.253-.245.205-.212.476-.525.746-.936a6.522 6.522 0 0 0 1.083-3.614 6.542 6.542 0 0 0-1.083-3.618 6.517 6.517 0 0 0-.746-.938 4.93 4.93 0 0 0-.328-.311l-.022-.019-.007-.006-.003-.002-.001-.001ZM10.189 5.89l-.001-.001h.001Z",
     "wand": "M13.5 1a.5.5 0 0 1 .5.5V2h.5a.5.5 0 0 1 0 1H14v.5a.5.5 0 0 1-1 0V3h-.5a.5.5 0 0 1 0-1h.5v-.5a.5.5 0 0 1 .5-.5Zm-10 2a.5.5 0 0 1 .5.5V4h.5a.5.5 0 1 1 0 1H4v.5a.5.5 0 1 1-1 0V5h-.5a.5.5 0 0 1 0-1H3v-.5a.5.5 0 0 1 .5-.5Zm9 9a.5.5 0 0 0 0-1H12v-.5a.5.5 0 0 0-1 0v.5h-.5a.5.5 0 0 0 0 1h.5v.5a.5.5 0 0 0 1 0V12h.5ZM8.73 4.563a1.914 1.914 0 0 1 2.707 2.708l-7.17 7.17a1.914 1.914 0 0 1-2.707-2.708l7.17-7.17Zm-.48 1.894L2.267 12.44a.914.914 0 0 0 1.293 1.293L9.543 7.75 8.25 6.457Zm2 .586.48-.48a.914.914 0 1 0-1.293-1.292l-.48.48 1.293 1.292Z",
+    "watch": "M12.5 6H12c0-.718-.39-1.373-1-1.725V2.5c0-.827-.673-1.5-1.5-1.5h-3C5.673 1 5 1.673 5 2.5v1.775C4.39 4.628 4 5.283 4 6v4c0 .718.39 1.373 1 1.725V13.5c0 .827.673 1.5 1.5 1.5h3c.827 0 1.5-.673 1.5-1.5v-1.775c.61-.353 1-1.008 1-1.725V9h.5a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 0-.5-.5ZM6 2.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5V4H6V2.5Zm4 11a.5.5 0 0 1-.5.5h-3a.5.5 0 0 1-.5-.5V12h4v1.5Zm1-3.5c0 .418-.269.795-.667.937-.12.042-.229.063-.333.063H6c-.104 0-.213-.021-.333-.063A1.001 1.001 0 0 1 5 10V6c0-.418.269-.795.667-.937C5.787 5.021 5.896 5 6 5h4c.104 0 .213.021.333.063.398.142.667.519.667.937v4Z",
     "word-wrap": "<path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M5 6.5V3.75c0-.985-.879-1.5-1.749-1.5-.888 0-1.261.303-1.354.396a.515.515 0 0 0-.014.719.483.483 0 0 0 .693.013c.012-.008.197-.128.674-.128.03 0 .75.006.75.5v.306A4.655 4.655 0 0 0 3.25 4c-1.313 0-2 .754-2 1.5s.687 1.5 2 1.5c.372 0 .661-.063.895-.149A.5.5 0 0 0 5 6.5ZM3.251 5c.372 0 .606.038.75.074v.737c-.093.074-.303.189-.75.189-.649 0-1-.258-1-.5s.351-.5 1-.5ZM8.001 7c1.103 0 2-1.009 2-2.25s-.897-2.25-2-2.25c-.366 0-.705.119-1 .313V1.5a.5.5 0 0 0-1 0v5a.5.5 0 0 0 .5.5c.217 0 .397-.14.466-.334.303.207.654.334 1.034.334Zm0-3.5c.552 0 1 .561 1 1.25S8.553 6 8.001 6s-1-.561-1-1.25.448-1.25 1-1.25ZM4.539 13.653c-.229.204-.84.323-1.209-.139A1.62 1.62 0 0 1 3 12.5c0-.388.118-.748.33-1.014.371-.464.981-.345 1.21-.139a.5.5 0 1 0 .669-.742c-.787-.71-1.976-.596-2.66.256A2.628 2.628 0 0 0 2 12.5c0 .614.195 1.196.549 1.639.381.474.896.736 1.451.736a1.79 1.79 0 0 0 1.208-.48.5.5 0 1 0-.669-.742Z\"/><path d=\"M12.5 4h-1a.5.5 0 0 0 0 1h1a.5.5 0 0 1 .5.5v5.999a.5.5 0 0 1-.5.5H8.707l1.146-1.146a.5.5 0 0 0-.707-.707l-2 2a.502.502 0 0 0 0 .708l2 2a.5.5 0 0 0 .707-.707l-1.146-1.146H12.5c.827 0 1.5-.673 1.5-1.5V5.5c0-.827-.673-1.5-1.5-1.5Z\"/>",
-    "zoom-in": "M6.5 4a.5.5 0 0 1 .5.5V6h1.5a.5.5 0 0 1 0 1H7v1.5a.5.5 0 0 1-1 0V7H4.5a.5.5 0 0 1 0-1H6V4.5a.5.5 0 0 1 .5-.5Zm0-3a5.5 5.5 0 0 1 4.227 9.02l3.127 3.127a.5.5 0 1 1-.707.707l-3.127-3.127A5.5 5.5 0 1 1 6.5 1Zm0 1a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"
+    "zoom-in": "M6.5 4a.5.5 0 0 1 .5.5V6h1.5a.5.5 0 0 1 0 1H7v1.5a.5.5 0 0 1-1 0V7H4.5a.5.5 0 0 1 0-1H6V4.5a.5.5 0 0 1 .5-.5Zm0-3a5.5 5.5 0 0 1 4.227 9.02l3.127 3.127a.5.5 0 1 1-.707.707l-3.127-3.127A5.5 5.5 0 1 1 6.5 1Zm0 1a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z",
+    "zoom-out": "M8.5 6a.5.5 0 0 1 0 1h-4a.5.5 0 0 1 0-1h4Zm-2-5a5.5 5.5 0 0 1 4.227 9.02l3.127 3.127a.5.5 0 1 1-.707.707l-3.127-3.127A5.5 5.5 0 1 1 6.5 1Zm0 1a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"
   };
   // Drawn in the codicons' style where none fits (text alignment, underline, a frame's grid, line styles,
   // scissors, headings and font size as letters).
@@ -156,10 +164,17 @@
     h2: "<text x=\"8\" y=\"11.6\" text-anchor=\"middle\" font-size=\"8.5\" font-weight=\"600\" font-family=\"var(--font-sans)\">H2</text>",
     h3: "<text x=\"8\" y=\"11.6\" text-anchor=\"middle\" font-size=\"8.5\" font-weight=\"600\" font-family=\"var(--font-sans)\">H3</text>",
     hCircle: "M1.5 7.5H9.5a0.5 0.5 0 0 1 0 1H1.5a0.5 0.5 0 0 1 0-1ZM9.5 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Zm1 0a1.5 1.5 0 1 1 3 0a1.5 1.5 0 1 1-3 0Z",
-    heading: "<text x=\"8\" y=\"11.6\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"600\" font-family=\"var(--font-sans)\">H</text>",
     justify: "M2 3H14a0.5 0.5 0 0 1 0 1H2a0.5 0.5 0 0 1 0-1ZM2 6H14a0.5 0.5 0 0 1 0 1H2a0.5 0.5 0 0 1 0-1ZM2 9H14a0.5 0.5 0 0 1 0 1H2a0.5 0.5 0 0 1 0-1ZM2 12H14a0.5 0.5 0 0 1 0 1H2a0.5 0.5 0 0 1 0-1Z",
+    // an element's place: left edges in line (turned: top), centres, right edges; equal gaps between
+    objL: "M2 2.5a.5.5 0 0 1 1 0V13.5a.5.5 0 0 1-1 0ZM4 4h8v3H4ZM4 9h5v3H4Z",
+    objC: "M7.5 1.5a.5.5 0 0 1 1 0V14.5a.5.5 0 0 1-1 0ZM3 4h10v3H3ZM5 9h6v3H5Z",
+    objR: "M13 2.5a.5.5 0 0 1 1 0V13.5a.5.5 0 0 1-1 0ZM4 4h8v3H4ZM7 9h5v3H7Z",
+    dots: "M2 8a1 1 0 1 0 2 0a1 1 0 1 0-2 0ZM7 8a1 1 0 1 0 2 0a1 1 0 1 0-2 0ZM12 8a1 1 0 1 0 2 0a1 1 0 1 0-2 0Z",
+    gaps: "M2 2.5a.5.5 0 0 1 1 0V13.5a.5.5 0 0 1-1 0ZM13 2.5a.5.5 0 0 1 1 0V13.5a.5.5 0 0 1-1 0ZM6 4h4v8H6Z",
     lineWidth: "M2 3H14a0.5 0.5 0 0 1 0 1H2a0.5 0.5 0 0 1 0-1ZM2 6.7H14a0.8 0.8 0 0 1 0 1.6H2a0.8 0.8 0 0 1 0-1.6ZM2 10.8H14a1.2 1.2 0 0 1 0 2.4H2a1.2 1.2 0 0 1 0-2.4Z",
     rect: "M2.5 2.5h11v11H2.5Zm1 1v9h9V3.5Z",
+    folder: "M2.5 3h3.3c.3 0 .5.1.7.3L7.7 4.5h5.8c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-11C1.7 13 1 12.3 1 11.5v-7C1 3.7 1.7 3 2.5 3ZM2.5 4c-.3 0-.5.2-.5.5v7c0 .3.2.5.5.5h11c.3 0 .5-.2.5-.5V6c0-.3-.2-.5-.5-.5H7.3L5.8 4Z",
+    elbow: "M2 3h6.5v8.5H11V9.5l3 2.5-3 2.5v-2H7.5V4H2Z",
     slide: "M1.5 3.5h13v9H1.5Zm1 1v7h11V4.5Z",
     solid: "M1.5 7.5H14.5a0.5 0.5 0 0 1 0 1H1.5a0.5 0.5 0 0 1 0-1Z",
     underline: "M4.5 2.5a.5.5 0 0 1 1 0V7a2.5 2.5 0 0 0 5 0V2.5a.5.5 0 0 1 1 0V7a3.5 3.5 0 0 1-7 0ZM3.5 13H12.5a0.5 0.5 0 0 1 0 1H3.5a0.5 0.5 0 0 1 0-1Z"
@@ -167,9 +182,9 @@
   // Each icon of the pages by its name: a codicon (or "*name", one drawn), with " r<deg>" turned or " flip" mirrored.
   // A type's own name (bd-, md-, sh-, doc-, ds-) not listed here is the kit's name after its prefix.
   var ICONS = {
-    refresh: "refresh", download: "download", data: "database", close: "close", play: "play", grid: "layout",
+    refresh: "refresh", download: "download", zip: "file-zip", eraser: "eraser", data: "database", close: "close", play: "play", grid: "layout",
     prev: "chevron-left", next: "chevron-right", notes: "note", more: "kebab-vertical",
-    panel: "layout-sidebar-right", braces: "json", sparkle: "sparkle", comment: "comment", plus: "add",
+    panel: "layout-sidebar-right", braces: "json", sparkle: "sparkle", smiley: "smiley", folder: "*folder", comment: "comment", plus: "add",
     check: "check", minus: "remove", undo: "discard", redo: "redo", trash: "trash", copy: "copy",
     front: "arrow-circle-up", back: "arrow-circle-down", alignL: "*alignL", alignC: "*alignC", alignR: "*alignR",
     justify: "*justify", bold: "bold", italic: "italic", underline: "*underline", strike: "strikethrough",
@@ -179,13 +194,13 @@
     chevDown: "chevron-down", pages: "files", cursor: "cursor", hand: "move", frame: "*frame", sticky: "note",
     oval: "circle-large", arrowUR: "arrow-right r-45", lineD: "remove r-45", table: "table", sliders: "settings",
     slide: "*slide", strip: "layout-panel", volume: "unmute", volumeOff: "mute", repeat: "arrow-swap",
-    restart: "debug-reverse-continue", upload: "cloud-upload", zoomIn: "zoom-in", fit: "screen-normal",
-    sortAsc: "arrow-up", sortDesc: "arrow-down", filter: "filter", eye: "eye", eyeOff: "eye-closed", link: "link",
+    restart: "debug-reverse-continue", timer: "watch", layers: "layers", upload: "cloud-upload", zoomIn: "zoom-in", zoomOut: "zoom-out", fit: "screen-normal",
+    sortAsc: "arrow-up", sortDesc: "arrow-down", filter: "filter", eye: "eye", eyeOff: "eye-closed", link: "link", eyedropper: "inspect",
     lock: "lock-small", unlock: "unlock", chart: "graph", rows: "split-vertical", cols: "split-horizontal",
     rowAdd: "keyboard-tab-below", colAdd: "keyboard-tab", rowAbove: "keyboard-tab-above",
     rowBelow: "keyboard-tab-below", colLeft: "keyboard-tab flip", colRight: "keyboard-tab", delRow: "diff-removed",
     delCol: "diff-removed r90", freeze: "pinned", merge: "combine", present: "play-circle", move: "move",
-    heading: "*heading", list: "list-unordered", quote: "quote", code: "code", divider: "horizontal-rule",
+    list: "list-unordered", quote: "quote", code: "code", divider: "horizontal-rule",
     font: "text-size", width: "arrow-both", tag: "tag", ruler: "symbol-ruler", section: "split-vertical",
     info: "info", error: "error", success: "pass", search: "search", calendar: "calendar", person: "person",
     gripper: "gripper", "bd-group": "group-by-ref-type", "bd-ungroup": "ungroup-by-ref-type",
@@ -196,7 +211,7 @@
     "md-scale": "arrow-both r-45", "md-dims": "arrow-both", "md-fitAll": "screen-full", "md-fitSel": "inspect",
     "md-persp": "device-camera", "md-ortho": "*rect", "md-magnet": "magnet", "md-target": "target",
     "sh-wrap": "word-wrap", "sh-bucket": "paintcan", "sh-fcolor": "symbol-color", "sh-sort": "sort-precedence",
-    "sh-rows": "diff-added", "sh-num": "symbol-numeric", "sh-eraser": "eraser", "sh-dropdown": "list-selection",
+    "sh-rows": "diff-added", "sh-num": "symbol-numeric", "sh-dropdown": "list-selection",
     "sh-checkbox": "checklist", "sh-unmerge": "split-horizontal", "sh-rules": "checklist", "sh-date": "calendar",
     "sh-replace": "replace", "sh-decLess": "arrow-small-left", "sh-decMore": "arrow-small-right",
     "sh-cur": "credit-card", "sh-pct": "percentage", "sh-rowDel": "diff-removed", "sh-colDel": "diff-removed r90",
@@ -206,12 +221,15 @@
     "doc-bullets": "list-unordered", "doc-checklist": "checklist", "doc-date": "calendar",
     "doc-numbers": "list-ordered", "doc-formula": "symbol-operator", "doc-mention": "mention",
     "doc-hermes": "sparkle", "doc-tab": "browser", "doc-header": "layout-menubar", "doc-duplicate": "copy",
-    "doc-up": "arrow-up", "doc-down": "arrow-down", "doc-turn": "arrow-swap", "doc-caret": "chevron-right",
+    "doc-up": "arrow-up", "doc-down": "arrow-down", "doc-turn": "arrow-swap", "doc-caret": "chevron-right", "doc-toc": "list-tree",
     "ds-overview": "home", "ds-md": "markdown", "ds-colors": "symbol-color", "ds-type": "text-size",
     "ds-spacing": "symbol-ruler", "ds-radius": "circle-large", "ds-shadow": "layers",
     "ds-family": "settings", "ds-components": "extensions", "ds-assets": "file-media", "ds-files": "files",
-    slRect: "*rect", slRounded: "debug-stop", slDiamond: "debug-breakpoint-log-unverified", slArrowR: "arrow-right",
-    slArrowL: "arrow-left", slArrowU: "arrow-up", slArrowD: "arrow-down"
+    slConnector: "*elbow", slRect: "*rect", slRounded: "debug-stop", slDiamond: "debug-breakpoint-log-unverified", slArrowR: "arrow-right",
+    slArrowL: "arrow-left", slArrowU: "arrow-up", slArrowD: "arrow-down",
+    alignLeft: "*objL", alignHCenter: "*objC", alignRight: "*objR", alignTop: "*objL r90", alignVCenter: "*objC r90",
+    alignBottom: "*objR r90", distributeH: "*gaps", distributeV: "*gaps r90",
+    lineSolid: "*solid", lineDashed: "*dash", lineDotted: "*dots", capRound: "circle-large", capSquare: "*rect"
   };
 
   var TURN = { flip: "matrix(-1 0 0 1 16 0)" };
@@ -268,6 +286,64 @@
     };
     window.addEventListener("click", swallow, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
   }
+  /** A press (e) on el held as a drag: move(ev) as it goes, then end(ev) once, however it ends: released; released
+   *  where this page never hears of it (over Hermes' sidebar: the next move comes with no button down, R6-2);
+   *  cancelled; the capture or the window's focus lost. end gets the release, else the last move with the button down.
+   *  el takes the pointer's capture, and with it the click that follows; null: none does. */
+  function holdPress(el, e, move, end) {
+    var last = e, ends = ["pointerup", "pointercancel", "lostpointercapture", "blur"];
+    if (el) try { el.setPointerCapture(e.pointerId); } catch (x) {}
+    function onMove(ev) { if (!ev.buttons) { stop(ev); return; } last = ev; move(ev); }
+    function stop(ev) {
+      window.removeEventListener("pointermove", onMove);
+      ends.forEach(function (t) { window.removeEventListener(t, stop); });
+      end(ev.type === "pointerup" ? ev : last);
+    }
+    window.addEventListener("pointermove", onMove);
+    ends.forEach(function (t) { window.addEventListener(t, stop); });
+  }
+  /** Whether what opens now on anchor was asked for from the keyboard. A press on a button the keys reached before
+   *  still shows its ring: the event that opened it says it was a press. Asked before the focus moves. */
+  function openedByKeys(anchor) {
+    var opening = window.event;
+    var byPress = !!opening && (/^(mouse|pointer)(down|up)$/.test(opening.type) || (opening.type === "click" && opening.detail > 0)); // Enter's click: detail 0
+    try { return !byPress && !!(anchor.matches && anchor.matches(":focus-visible")); } catch (e) { return false; }
+  }
+  /** What anchor opened is closed: the focus back on it, with its ring only when the keyboard opened it (keyed:
+   *  openedByKeys then); one a press opened never rings (bridge.js). */
+  function focusBack(anchor, keyed) {
+    if (!anchor.focus) return;
+    // still focused by that press, the key that closes it would ring it: only a new focus takes the ring off
+    if (!keyed && document.activeElement === anchor) anchor.blur();
+    anchor.focus(keyed ? undefined : { focusVisible: false });
+  }
+  var CONTROLS = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]";
+  /** A panel's controls drawn again (draw), the keyboard left on the one it was on: found by its name (the nth, where
+   *  several share one), or by its place when its own press renamed it, or the one before it when that took it away (a
+   *  row's Reset). */
+  function keepFocus(panel, draw) {
+    function controls() { return Array.prototype.slice.call(panel.querySelectorAll(CONTROLS)); }
+    function nameOf(c) { return c.localName + " " + (c.getAttribute("aria-label") || (c.labels && c.labels[0] || c).textContent); }
+    var before = controls(), at = before.indexOf(document.activeElement);
+    if (at < 0) { draw(); return; }
+    var ringed = before[at].matches(":focus-visible"), name = nameOf(before[at]);
+    function named(c) { return nameOf(c) === name; }
+    var nth = before.slice(0, at).filter(named).length;
+    draw();
+    var now = controls(), again = now.filter(named)[nth] || now[Math.max(0, now.length === before.length ? at : at - 1)];
+    if (again) focusBack(again, ringed);
+  }
+  /** Tab pressed (e) while box, a dialog over the page, is open: it goes round inside it, also from outside it (a press on
+   *  its plain ground leaves the focus nowhere). */
+  function tabInside(box, e) {
+    if (e.key !== "Tab") return;
+    var stops = Array.prototype.filter.call(box.querySelectorAll(CONTROLS + ", [tabindex='0']"), function (el) { return el.getClientRects().length > 0; });
+    var at = stops.indexOf(document.activeElement);
+    if (at > 0 && at < stops.length - 1) return;
+    if (at >= 0 && at === (e.shiftKey ? stops.length - 1 : 0) && stops.length > 1) return;
+    e.preventDefault();
+    if (stops.length) stops[e.shiftKey ? stops.length - 1 : 0].focus();
+  }
   var openMenu = null, menuAnchor = null;
   /** A dropdown under anchor. Clicking anchor again closes it (it never closes and reopens);
    *  a scroll or a resize closes it too, so it never drifts away from its button. onClose(): once it is gone,
@@ -280,32 +356,87 @@
     }
     // The menu of a control that acts while a comment is picked (bridge.js data-comment-use: a design's Play) acts too.
     var use = !!(anchor.closest && anchor.closest("[data-comment-use]"));
-    var m = h("div", { "class": "kit-menu", role: "menu", "data-comment-off": "", "data-comment-use": use });
+    // The open menus, the first under anchor, each next one a submenu flying out beside its item in the one before.
+    var stack = [];
     // As Hermes' menus: an item's icon leads (icon: a kit icon's name; when any item has one, every item keeps
     // the slot, so the labels line up), the picked one (on: true) ends with a check, sep: true is a divider
-    // (never first, last or twice in a row), disabled: true greys it.
-    items = items.filter(Boolean).filter(function (it, i, a) {
-      if (!it.sep) return true;
-      var prev = a.slice(0, i).filter(function (x) { return !x.hint; }).pop(), next = a.slice(i + 1).filter(function (x) { return !x.hint; })[0];
-      return prev && !prev.sep && next && !next.sep;
-    });
-    var slot = items.some(function (it) { return it.icon; });
-    items.forEach(function (it) {
-      if (it.hint) return m.appendChild(h("div", { "class": "kit-hint", text: it.hint }));
-      if (it.sep) return m.appendChild(h("div", { "class": "kit-sep", role: "separator" }));
-      var b = h("button", { type: "button", role: it.on != null ? "menuitemcheckbox" : "menuitem", "aria-checked": it.on != null ? String(!!it.on) : null,
-        disabled: !!it.disabled, onclick: function () { close(); it.onClick(); } });
-      if (slot) b.appendChild(h("span", { "class": "kit-mi", html: it.icon ? icon(it.icon) : "" }));
-      b.appendChild(h("span", { "class": "kit-ml", text: it.label }));
-      if (it.on) b.appendChild(h("span", { "class": "kit-mi is-on", html: icon("check") }));
-      m.appendChild(b);
-    });
+    // (never first, last or twice in a row), disabled: true greys it, keys: its shortcut (muted, at the right),
+    // danger: true draws it red (a trash icon always is: Delete), items: [...] its submenu (opened by a hover, a click, → or Enter; ← or Esc closes it, the parent stays).
+    function list(items, level) {
+      var el = h("div", { "class": "kit-menu" + (level ? " is-sub" : ""), role: "menu", "data-comment-off": "", "data-comment-use": use });
+      items = items.filter(Boolean).filter(function (it, i, a) {
+        if (!it.sep) return true;
+        var prev = a.slice(0, i).filter(function (x) { return !x.hint; }).pop(), next = a.slice(i + 1).filter(function (x) { return !x.hint; })[0];
+        return prev && !prev.sep && next && !next.sep;
+      });
+      var slot = items.some(function (it) { return it.icon; });
+      items.forEach(function (it) {
+        if (it.hint) return el.appendChild(h("div", { "class": "kit-hint", text: it.hint }));
+        if (it.sep) return el.appendChild(h("div", { "class": "kit-sep", role: "separator" }));
+        if (it.step) return el.appendChild(stepRow(it, slot));
+        var b = h("button", { type: "button", role: it.on != null ? "menuitemcheckbox" : "menuitem", "aria-checked": it.on != null ? String(!!it.on) : null,
+          disabled: !!it.disabled, "aria-haspopup": it.items ? "menu" : null, "aria-expanded": it.items ? "false" : null });
+        if (it.danger || it.icon === "trash") b.className = "is-danger";
+        if (slot) b.appendChild(h("span", { "class": "kit-mi", html: it.icon ? icon(it.icon) : "" }));
+        b.appendChild(h("span", { "class": "kit-ml", text: it.label }));
+        if (it.keys || it.items) b.appendChild(h("span", { "class": "kit-mk", text: it.items ? "›" : it.keys })); // its shortcut, muted at the right
+        if (it.on) b.appendChild(h("span", { "class": "kit-mi is-on", html: icon("check") }));
+        b.addEventListener("click", function () {
+          if (it.items) return openSub(b, it.items, level, true);
+          close(); it.onClick();
+        });
+        // pointing at an item opens its submenu, or closes the one another item opened
+        b.addEventListener("pointerenter", function () { if (it.items && !it.disabled) openSub(b, it.items, level, false); else closeFrom(level + 1); });
+        el.appendChild(b);
+      });
+      return el;
+    }
+    // "Zoom  − 100% +": {label, icon, value: function giving the text, step: function (-1 | 1)}; the menu stays open.
+    function stepRow(it, slot) {
+      var value = h("span", { "class": "kit-step-n", "aria-live": "polite", text: it.value() });
+      function stepBtn(sign, by) {
+        var b = h("button", { type: "button", role: "menuitem", "aria-label": it.label + " " + sign, text: sign });
+        b.addEventListener("click", function () { it.step(by); value.textContent = it.value(); });
+        return b;
+      }
+      return h("div", { "class": "kit-step", role: "group", "aria-label": it.label }, (slot ? [h("span", { "class": "kit-mi", html: it.icon ? icon(it.icon) : "" })] : []).concat(
+        [h("span", { "class": "kit-ml", text: it.label }), stepBtn("\u2212", -1), value, stepBtn("+", 1)]));
+    }
+    function closeFrom(level) {
+      while (stack.length > level) {
+        var s = stack.pop();
+        s.remove();
+        if (s.opener) s.opener.setAttribute("aria-expanded", "false");
+      }
+    }
+    function openSub(opener, items, level, focusFirst) {
+      var open = stack[level + 1];
+      if (!open || open.opener !== opener) {
+        closeFrom(level + 1);
+        open = list(items, level + 1);
+        open.opener = opener;
+        document.body.appendChild(open);
+        stack.push(open);
+        opener.setAttribute("aria-expanded", "true");
+        // beside its item, on the side with room (the left when the right has none), its top level with the item
+        var r = opener.getBoundingClientRect(), pr = stack[level].getBoundingClientRect(), w = open.offsetWidth;
+        open.style.maxHeight = (innerHeight - 16) + "px"; open.style.overflowY = "auto";
+        var left = pr.right + 2 + w <= innerWidth - 8 ? pr.right + 2 : pr.left - 2 - w;
+        open.style.left = Math.max(8, left) + "px";
+        open.style.top = Math.max(8, Math.min(r.top - 5, innerHeight - open.offsetHeight - 8)) + "px";
+      }
+      if (focusFirst) { var first = open.querySelector("button:not(:disabled)"); if (first) first.focus({ preventScroll: true }); }
+    }
+    var m = list(items, 0);
+    stack.push(m);
     document.body.appendChild(m);
     var r = anchor.getBoundingClientRect();
-    // Under its opener (above it when there is more room there), as tall as its items within the window; a menu
-    // taller than that scrolls, cut between two rows (never through one, never on a divider).
+    // Under its opener (above it when there is more room there), as tall as its items within the window; one opened
+    // at a point (a right click) with no room on either side goes up beside it as far as it needs. A menu taller
+    // than that scrolls, cut between two rows (never through one, never on a divider).
     var full = m.offsetHeight, room = innerHeight - 8 - (r.bottom + 4), up = r.top - 4 - 8;
-    var below = full <= room || room >= up, avail = Math.max(80, below ? room : up);
+    var shifted = full > room && full > up && r.width <= 1 && r.height <= 1;
+    var below = full <= room || room >= up, avail = shifted ? innerHeight - 16 : Math.max(80, below ? room : up);
     if (full > avail) {
       var cut = 0;
       Array.prototype.forEach.call(m.children, function (c) {
@@ -317,67 +448,185 @@
       m.style.overflowY = "auto";
     }
     var mh = m.offsetHeight;
-    m.style.top = Math.max(8, below ? r.bottom + 4 : r.top - 4 - mh) + "px";
+    m.style.top = Math.max(8, shifted ? innerHeight - 8 - mh : below ? r.bottom + 4 : r.top - 4 - mh) + "px";
     m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
+    function inside(t) { return stack.some(function (s) { return s.contains(t); }); }
     function close() {
-      m.remove(); openMenu = null; menuAnchor = null;
+      closeFrom(0); openMenu = null; menuAnchor = null;
       document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", close); window.removeEventListener("click", outClick, true);
       if (onClose) { var f = onClose; onClose = null; f(); }
     }
-    function onScroll(e) { if (!m.contains(e.target)) close(); } // the page scrolling closes it; the menu's own list scrolling does not
+    function onScroll(e) { if (!inside(e.target)) close(); } // the page scrolling closes it; a menu's own list scrolling does not
     // A press outside only closes it (swallowPress).
     function out(e) {
-      if (m.contains(e.target) || (anchor.contains && anchor.contains(e.target))) return;
+      if (inside(e.target) || (anchor.contains && anchor.contains(e.target))) return;
       swallowPress(e);
       close();
     }
     // While a comment is picked the press outside never comes here (bridge.js swallows it): its click only closes the
     // menu, before the pick sees it.
     function outClick(e) {
-      if (m.contains(e.target) || (anchor.contains && anchor.contains(e.target))) return;
+      if (inside(e.target) || (anchor.contains && anchor.contains(e.target))) return;
       e.preventDefault(); e.stopImmediatePropagation();
       close();
     }
-    // Esc closes it (the focus back on its button); the arrows walk its items
+    // Esc closes the innermost menu (the focus back on its item, or on the button); the arrows walk its items,
+    // → opens the focused item's submenu, ← closes the submenu it is in.
     function onKey(e) {
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); if (anchor.focus) anchor.focus(); return; }
+      var level = stack.length - 1;
+      // the menu the focus is in; Esc: the innermost, also one a hover opened (the focus still in its parent)
+      while (e.key !== "Escape" && level > 0 && !stack[level].contains(document.activeElement)) level--;
+      var here = stack[level], focused = here.contains(document.activeElement) ? document.activeElement : null;
+      var back = e.key === "Escape" || (e.key === "ArrowLeft" && level > 0);
+      if (back) {
+        e.preventDefault(); e.stopPropagation();
+        if (level === 0) { close(); focusBack(anchor, keyed); return; }
+        var opener = stack[level].opener;
+        closeFrom(level); opener.focus();
+        return;
+      }
+      if (e.key === "ArrowRight" && focused && focused.getAttribute("aria-haspopup") === "menu") { e.preventDefault(); e.stopPropagation(); focused.click(); return; }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-      var bs = Array.prototype.slice.call(m.querySelectorAll("button:not(:disabled)")), i = bs.indexOf(document.activeElement);
+      var bs = Array.prototype.slice.call(here.querySelectorAll("button:not(:disabled)")), i = bs.indexOf(focused);
       if (!bs.length) return;
-      e.preventDefault();
+      e.preventDefault(); e.stopPropagation();
       bs[i < 0 ? (e.key === "ArrowDown" ? 0 : bs.length - 1) : (i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus();
     }
-    setTimeout(function () { document.addEventListener("pointerdown", out, true); document.addEventListener("keydown", onKey, true); window.addEventListener("scroll", onScroll, true); window.addEventListener("resize", close); if (use) window.addEventListener("click", outClick, true); }, 0);
+    // The keys from now (an arrow pressed at once never scrolls the page), the press and click after this one's.
+    document.addEventListener("keydown", onKey, true);
+    setTimeout(function () { document.addEventListener("pointerdown", out, true); window.addEventListener("scroll", onScroll, true); window.addEventListener("resize", close); if (use) window.addEventListener("click", outClick, true); }, 0);
+    // Opened from the keyboard (Enter or Space on its button): the first item takes the focus, as Hermes' menus do.
+    var keyed = openedByKeys(anchor);
+    if (keyed) { var first = m.querySelector("button:not(:disabled)"); if (first) first.focus({ preventScroll: true }); }
     m.close = close;
     openMenu = m; menuAnchor = anchor;
+  }
+
+  /** A searchable dropdown: a button showing the value; pressed (or typed on), a popover of a search field over a
+   *  listbox, grouped. The arrows walk the matches, Enter picks, Escape closes it (the focus back on the button), a
+   *  press outside closes it. opts: { label, value, groups: [{ title, items: [{ value, label, note, style }] }],
+   *  search (its placeholder), empty (no match), text(value) (the button's words), onPick(value), disabled }.
+   *  Returns the button; button.setValue(v) shows another value. */
+  var comboSeq = 0;
+  function combobox(opts) {
+    var listId = "kit-combo-" + (++comboSeq), value = opts.value, pop = null, active = -1, keyed = false;
+    var btn = h("button", { type: "button", "class": "kit-combo-btn", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": opts.label, disabled: !!opts.disabled });
+    function allItems() { var out = []; opts.groups.forEach(function (g) { out = out.concat(g.items); }); return out; }
+    function show() {
+      var it = allItems().filter(function (i) { return i.value === value; })[0];
+      btn.innerHTML = "<span>" + esc(opts.text ? opts.text(value, it) : it ? it.label : value || "") + "</span>" + icon("caretDown");
+      btn.firstChild.style.cssText = it && it.style || "";
+    }
+    btn.setValue = function (v) { value = v; show(); };
+    function close(back) {
+      if (!pop) return;
+      pop.remove(); pop = null; btn.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside, true);
+      if (back) focusBack(btn, keyed);
+    }
+    function outside(e) { if (pop && !pop.contains(e.target) && !btn.contains(e.target)) close(false); }
+    function open(typed) {
+      if (pop) return close(true);
+      keyed = openedByKeys(btn);
+      var search = h("input", { type: "search", "class": "kit-combo-search", placeholder: opts.search, "aria-label": opts.search || opts.label, spellcheck: "false",
+        role: "combobox", "aria-controls": listId, "aria-expanded": "true", "aria-autocomplete": "list", value: typed || "" });
+      var list = h("div", { "class": "kit-combo-list", role: "listbox", id: listId, "aria-label": opts.label });
+      pop = h("div", { "class": "kit-combo-pop", "data-comment-off": "" }, [search, list]);
+      function options() { return Array.prototype.slice.call(list.querySelectorAll("[role=option]")); }
+      function setActive(i) {
+        var os = options();
+        active = os.length ? (i + os.length) % os.length : -1;
+        os.forEach(function (o, n) { o.classList.toggle("is-active", n === active); });
+        if (active >= 0) { search.setAttribute("aria-activedescendant", os[active].id); os[active].scrollIntoView({ block: "nearest" }); }
+        else search.removeAttribute("aria-activedescendant");
+      }
+      function draw() {
+        var q = search.value.trim().toLowerCase(), kids = [], n = 0, current = -1;
+        opts.groups.forEach(function (g) {
+          var hits = g.items.filter(function (i) { return !q || String(i.label).toLowerCase().indexOf(q) >= 0; });
+          if (!hits.length) return;
+          if (g.title) kids.push(h("div", { "class": "kit-combo-h", text: g.title }));
+          hits.forEach(function (i) {
+            var on = i.value === value, id = listId + "-" + (n++);
+            if (on) current = n - 1;
+            kids.push(h("button", { type: "button", role: "option", id: id, tabindex: "-1", "aria-selected": String(on), "class": "kit-combo-i",
+              onclick: function () { value = i.value; show(); close(true); opts.onPick(i.value); } },
+              [h("span", { text: i.label, style: i.style || null }), i.note ? h("span", { "class": "kit-combo-note", text: i.note }) : null, on ? h("span", { html: icon("check") }) : null]));
+          });
+        });
+        if (!n) kids.push(h("div", { "class": "kit-combo-empty", text: opts.empty || "" }));
+        list.replaceChildren.apply(list, kids);
+        setActive(q ? 0 : Math.max(0, current));
+      }
+      search.addEventListener("input", draw);
+      pop.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); setActive(active + (e.key === "ArrowDown" ? 1 : -1)); }
+        else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); var o = options()[active]; if (o) o.click(); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
+        else if (e.key === "Tab") close(false);
+        else e.stopPropagation(); // typing searches, never a page shortcut
+      });
+      document.body.appendChild(pop);
+      draw();
+      var r = btn.getBoundingClientRect(), ph = pop.offsetHeight, pw = Math.max(pop.offsetWidth, r.width);
+      pop.style.width = pw + "px";
+      pop.style.top = (r.bottom + 4 + ph <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - ph)) + "px";
+      pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pw - 8)) + "px";
+      btn.setAttribute("aria-expanded", "true");
+      setTimeout(function () { document.addEventListener("pointerdown", outside, true); }, 0);
+      search.focus();
+    }
+    btn.addEventListener("click", function () { open(""); });
+    // type-ahead: a letter typed on the button opens the list searched for it
+    btn.addEventListener("keydown", function (e) {
+      var plain = e.getModifierState("AltGraph") || (!e.ctrlKey && !e.metaKey && !e.altKey); // AltGr writes a character
+      if (e.key.length === 1 && e.key !== " " && plain) { e.preventDefault(); e.stopPropagation(); open(e.key); }
+      else if (e.key === "ArrowDown" && !pop) { e.preventDefault(); e.stopPropagation(); open(""); }
+    });
+    show();
+    return btn;
   }
 
   var toastTimer = null;
   /** A short note to the person. Hosted, Hermes shows it as its own toast (hermes.notify); a host that does not
    *  know that op, or none at all (the browser viewer, a page opened on its own), gets the page's own, drawn
-   *  like Hermes' one. kind: "info" (default), "success" or "error". Never on a card. */
-  function toast(msg, ms, kind) {
+   *  like Hermes' one. kind: "info" (default), "success" or "error". action {label, run}: one button on it
+   *  (Undo), always the page's own toast (the host's has none). Never on a card. A page that keeps its toasts by
+   *  its own toolbar (toastsAtTop()) shows every one itself, at its top right. */
+  var toastsTop = false;
+  function toastsAtTop() { toastsTop = true; }
+  /** "Deleted · Undo": undoes the page's newest step, so the page calls undoToastGone() at every other step it takes. */
+  function undoToast(msg, label, undo) {
+    toast(msg, 0, "info", { label: label, run: undo });
+    var shown = document.querySelector(".kit-toast");
+    if (shown) shown.classList.add("kit-toast-undo");
+  }
+  function undoToastGone() { var shown = document.querySelector(".kit-toast-undo"); if (shown) shown.remove(); }
+  function toast(msg, ms, kind, action) {
     var text = String(msg == null ? "" : msg);
     if (!text || content.thumb) return;
     kind = kind === "error" || kind === "success" ? kind : "info";
     var hm = window.hermes;
-    if (hm && typeof hm.notify === "function") {
+    if (!action && !toastsTop && hm && typeof hm.notify === "function") {
       hm.notify(text, kind, ms > 0 ? ms : null).then(function (r) { if (!(r && r.ok)) own(); }, own);
     } else own();
     function own() {
       if (!document.body) return;
       var old = document.querySelector(".kit-toast");
       if (old) old.remove();
-      var t = h("div", { "class": "kit-toast is-" + kind, role: kind === "error" ? "alert" : "status",
+      var t = h("div", { "class": "kit-toast is-" + kind + (toastsTop ? " kit-toast-top" : ""), role: kind === "error" ? "alert" : "status",
         html: icon(kind === "error" ? "error" : kind === "success" ? "success" : "info") });
       t.appendChild(h("span", { text: text }));
+      if (action) t.appendChild(h("button", { type: "button", "class": "kit-toast-act", text: action.label,
+        onclick: function () { clearTimeout(toastTimer); t.remove(); action.run(); } }));
       var x = h("button", { type: "button", "aria-label": T0.close, title: T0.close, html: icon("close") });
       x.addEventListener("click", function () { clearTimeout(toastTimer); t.remove(); });
       t.appendChild(x);
       document.body.appendChild(t);
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(function () { t.remove(); }, ms > 0 ? ms : kind === "error" ? 8000 : 2600);
+      // one with an action (Undo) stays until it is used, closed or replaced
+      if (!action) toastTimer = setTimeout(function () { t.remove(); }, ms > 0 ? ms : kind === "error" ? 8000 : 2600);
     }
   }
 
@@ -412,6 +661,24 @@
     }
   }
 
+  /** Copy text: the clipboard API, or (a frame that may not use it) a selected field and the copy command.
+   *  Resolves once copied, rejects when neither could. */
+  function copy(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).catch(function () { return copyByCommand(text); });
+    return copyByCommand(text);
+  }
+  function copyByCommand(text) {
+    var area = h("textarea", { style: "position:fixed;left:-9999px;top:0", "aria-hidden": "true" }), back = document.activeElement;
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    var copied = false;
+    try { copied = document.execCommand("copy"); } catch (e) {}
+    area.remove();
+    if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
+    return copied ? Promise.resolve() : Promise.reject(new Error("copy failed"));
+  }
+
   /** A data: URI or text file of the artifact as text. */
   function fileText(path) {
     var v = content.files[path];
@@ -440,12 +707,43 @@
   // Theme from the host (Hermes Desktop sends its light/dark mode once the bridge connects).
   var COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%/]+\)|color\(srgb[\d\s.,%/-]+\)|hsla?\([\d\s.,%/deg]+\))$/i;
   var host = null, themeListeners = [];
+  var pixel = null;
+  /** Any CSS colour in OKLab, where distance is how far apart two colours look. */
+  function oklab(color) {
+    pixel.clearRect(0, 0, 1, 1); pixel.fillStyle = color; pixel.fillRect(0, 0, 1, 1);
+    var rgb = [].slice.call(pixel.getImageData(0, 0, 1, 1).data, 0, 3).map(function (x) { x /= 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    var l = Math.cbrt(0.4122214708 * rgb[0] + 0.5363325363 * rgb[1] + 0.0514459929 * rgb[2]);
+    var m = Math.cbrt(0.2119034982 * rgb[0] + 0.6806995451 * rgb[1] + 0.1073969566 * rgb[2]);
+    var s = Math.cbrt(0.0883024619 * rgb[0] + 0.2817188376 * rgb[1] + 0.6299787005 * rgb[2]);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  }
+  /** The default series colours (kit.css) after the host's accent: in their order, but one that looks like a colour before
+   *  it waits, so the first four can be told apart and no two neighbours look alike. */
+  function chartColors(accent) {
+    pixel = pixel || document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    if (!pixel) return [accent];
+    var root = document.documentElement, own = getComputedStyle(root), left = [], taken = [{ color: accent, lab: oklab(accent) }];
+    for (var i = 1; i <= 8; i++) {
+      root.style.removeProperty("--chart-" + i); // the one put here for the last theme
+      left.push(own.getPropertyValue("--chart-" + i).trim());
+    }
+    left = left.map(function (color) { return { color: color, lab: oklab(color) }; });
+    function apart(a, b) { return Math.hypot(a.lab[0] - b.lab[0], a.lab[1] - b.lab[1], a.lab[2] - b.lab[2]); }
+    function nearest(one) { return Math.min.apply(null, taken.map(function (other) { return apart(one, other); })); }
+    while (taken.length < 8) {
+      var fits = left.filter(function (one) { return taken.length < 4 ? nearest(one) >= 0.15 : nearest(one) >= 0.1 && apart(one, taken[taken.length - 1]) >= 0.15; })[0];
+      var next = fits || left.slice().sort(function (a, b) { return nearest(b) - nearest(a); })[0];
+      taken.push(next); left.splice(left.indexOf(next), 1);
+    }
+    return taken.map(function (one) { return one.color; });
+  }
   function applyTheme(v) {
     var st = document.documentElement.style, ok = function (c) { return typeof c === "string" && COLOR.test(c.trim()); };
     var set = function (name, val) { if (ok(val)) st.setProperty(name, val); };
     set("--color-bg", v.bg); set("--color-panel", v.panel); set("--color-fg", v.fg); set("--color-fg-secondary", v.fg2);
     set("--color-fg-muted", v.muted); set("--color-border-line", v.line); set("--color-border-strong", v.strong);
     set("--color-hover", v.hover);
+    set("--color-card", v.card); set("--color-input", v.input); set("--color-selection", v.selection);
     set("--color-bad", v.bad); set("--color-ok", v.ok); set("--color-warn", v.warn);
     if (ok(v.elevated)) st.setProperty("--color-elevated", v.elevated);
     var px = function (r) { return typeof r === "string" && /^[\d.]+px$/.test(r); };
@@ -453,9 +751,10 @@
     set("--color-action-hover", v.actionHover); set("--color-active", v.active);
     if (ok(v.accent)) {
       st.setProperty("--color-accent", v.accent);
-      st.setProperty("--chart-1", v.accent);
+      chartColors(v.accent).forEach(function (color, i) { st.setProperty("--chart-" + (i + 1), color); });
       st.setProperty("--color-accent-soft", "color-mix(in srgb, " + v.accent + " 14%, transparent)");
     }
+    set("--color-accent-fg", v.accentFg);
     if (typeof v.font === "string" && /^[\w\s"',.-]{1,400}$/.test(v.font)) { st.setProperty("--font-sans", v.font); st.setProperty("--font-display", v.font); }
     if (typeof v.mono === "string" && /^[\w\s"',.-]{1,400}$/.test(v.mono)) st.setProperty("--font-mono", v.mono);
     if (typeof v.radius === "string" && /^[\d.]+(px|rem)$/.test(v.radius)) st.setProperty("--radius", v.radius);
@@ -530,14 +829,14 @@
 
   /** The first real render is on screen. For thumbnails: fonts, images, two frames, then data-thumb-ready.
    *  For the host (a runtime that set window.__hermesDefer = true): hermes.ready(), once, after the fonts
-   *  and pictures or 1.5 s, whichever comes first (the bridge adds its two frames). */
+   *  and pictures or `limit` ms (1500), whichever comes first (the bridge adds its two frames). */
   var hostReadyAsked = false;
-  function ready() {
+  function ready(limit) {
     var imgs = Array.prototype.slice.call(document.images).map(function (i) { return i.decode ? i.decode().catch(function () {}) : 0; });
     var settled = Promise.all([document.fonts ? document.fonts.ready : 0].concat(imgs));
     if (!hostReadyAsked && window.hermes && typeof window.hermes.ready === "function") {
       hostReadyAsked = true;
-      Promise.race([settled.catch(function () {}), new Promise(function (r) { setTimeout(r, 1500); })])
+      Promise.race([settled.catch(function () {}), new Promise(function (r) { setTimeout(r, limit || 1500); })])
         .then(function () { try { window.hermes.ready(); } catch (e) {} });
     }
     return settled.then(function () {
@@ -547,18 +846,42 @@
     });
   }
 
+  var exportRuns = null; // export id -> what makes it
   /** Offer exports in the host's toolbar. Resolves true when the host took them; false when the page
    *  should show its own Export button (preview, browser viewer, an older host). */
   function exports(list) {
-    var handlers = {};
-    list.forEach(function (x) { handlers[x.id] = x.run; });
+    var told = !!exportRuns;
+    exportRuns = {}; // a list told again takes the place of the one before
+    list.forEach(function (x) { exportRuns[x.id] = x.run; });
     if (!window.hermes || !window.hermes.chrome) return Promise.resolve(false);
-    window.hermes.on("export", function (d) { var f = d && handlers[d.id]; if (f) f(); });
+    if (!told) window.hermes.on("export", function (d) { var f = d && exportRuns[d.id]; if (f) f(); });
     return Promise.race([
-      window.hermes.chrome({ exports: list.map(function (x) { return { id: x.id, label: x.label }; }) })
+      window.hermes.chrome({ exports: list.map(function (x) { return { id: x.id, label: x.label, group: x.group }; }) })
         .then(function (r) { return !!(r && r.ok); }, function () { return false; }),
       new Promise(function (r) { setTimeout(function () { r(false); }, 4000); })
     ]);
+  }
+
+  /** The one comment control of a page, for its top row: Comment (picks a part) and a chevron with Show all comments
+   *  and Hide comments on the page. The host's header then leaves its own out. null where nobody can comment. */
+  function commentControl() {
+    if (content.thumb || !window.hermes || !window.hermes.showComments || !window.hermes.chrome) return null;
+    var count = 0, hidden = false, picking = false;
+    var comment = button("", "comment", function () { window.hermes.pick(!picking); }, T0.comment);
+    comment.setAttribute("aria-pressed", "false");
+    window.hermes.on("comment-mode", function (d) { picking = !!(d && d.on); comment.setAttribute("aria-pressed", String(picking)); });
+    window.hermes.on("pins", function (items) { count = (items || []).length; });
+    window.hermes.on("pins-hidden", function (d) { hidden = !!(d && d.on); });
+    window.hermes.chrome({ comments: true }).catch(function () {});
+    var more = button("", "caretDown", function () {
+      if (picking) window.hermes.pick(false);
+      menu(more, [{ icon: "comment", label: T0.showComments + (count ? " (" + count + ")" : ""), onClick: function () { window.hermes.showComments(); } },
+        { label: T0.hidePins, on: hidden, onClick: function () { window.hermes.hidePins(!hidden); } }]);
+    }, T0.comments);
+    more.classList.add("kit-comment-more");
+    more.setAttribute("aria-haspopup", "menu");
+    // data-comment-use: pressed while picking they end it, and are not picked themselves
+    return h("span", { "class": "kit-comment", "data-comment-use": "" }, [comment, more]);
   }
 
   /** Tell the host where the user is in the page (it goes along with their next chat message).
@@ -733,6 +1056,29 @@
   }
   function noFill(input, value) { input.classList.toggle("kit-nofill", isClear(value)); return input; }
 
-  window.kit = { locale: locale, isClear: isClear, noFill: noFill, onResize: onResize, date: date, num: num, parseNum: parseNum, status: status, textLines: textLines, pdfText: pdfText, view: view, inView: inView, hostTheme: hostTheme, hermesWork: hermesWork, exports: exports, content: content, h: h, icon: icon, button: button, labelled: labelled, menu: menu, swallowPress: swallowPress, toast: toast,
-    download: download, fileText: fileText, fileUrl: fileUrl, json: json, esc: esc, slug: slug, ready: ready, degraded: degraded };
+  // ---- addresses in HTML and SVG somebody else wrote (an agent, a paste, a template)
+  /** What an address points to, as the browser reads it (it drops tabs, line ends and leading control characters): its
+   *  scheme ("https:"), "#" for a place in the same document, "" for a path. */
+  function addressKind(address) {
+    var text = String(address == null ? "" : address);
+    if (/^[\s\x00-\x1f]*#/.test(text)) return "#";
+    try { return new URL(text).protocol; } catch (e) { return ""; }
+  }
+  var LINK_KINDS = ["http:", "https:", "mailto:", "#"];
+  function safeLink(address) { return LINK_KINDS.indexOf(addressKind(address)) >= 0; }
+  /** Whether an attribute may not stay on a shown element: a handler, a link to anything but LINK_KINDS,
+   *  a picture or medium from anything but a file, the web or its own data. */
+  function unsafeAttribute(el, name, value) {
+    name = name.toLowerCase();
+    if (/^on|^(srcdoc|ping)$/.test(name)) return true;
+    if (name === "attributename") return /href\s*$/i.test(value); // an SVG animation that would write the link
+    if (!/^(href|xlink:href|action|formaction|src|poster|background|data)$/.test(name)) return false;
+    var kind = addressKind(value);
+    if (/^(src|poster|background)$/.test(name) || (/href$/.test(name) && /^(image|feimage)$/i.test(el.localName)))
+      return ["", "#", "http:", "https:", "blob:"].indexOf(kind) < 0 && !/^\s*data:(image|audio|video)\//i.test(value);
+    return LINK_KINDS.indexOf(kind) < 0;
+  }
+
+  window.kit = { commentControl: commentControl, addressKind: addressKind, safeLink: safeLink, unsafeAttribute: unsafeAttribute, locale: locale, isClear: isClear, noFill: noFill, onResize: onResize, date: date, num: num, parseNum: parseNum, status: status, textLines: textLines, pdfText: pdfText, view: view, inView: inView, hostTheme: hostTheme, hermesWork: hermesWork, exports: exports, content: content, h: h, icon: icon, button: button, labelled: labelled, menu: menu, combobox: combobox, swallowPress: swallowPress, holdPress: holdPress, openedByKeys: openedByKeys, focusBack: focusBack, keepFocus: keepFocus, tabInside: tabInside, toast: toast, undoToast: undoToast, undoToastGone: undoToastGone, toastsAtTop: toastsAtTop,
+    download: download, copy: copy, fileText: fileText, fileUrl: fileUrl, json: json, esc: esc, slug: slug, ready: ready, degraded: degraded };
 })();

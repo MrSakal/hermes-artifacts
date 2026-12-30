@@ -26,11 +26,14 @@
   var L = /^hu\b/i.test(kit.content.lang || navigator.language || "") ? "hu" : "en";
   var T = pickLang({
     en: { noHost: "Not connected to Hermes: live data and saving are unavailable.", sources: "Sources",
-      exp: "Export", snap: "Snapshot (HTML)", json: "Data and page (JSON)", file: "File",
+      exp: "Export", snap: "Snapshot (HTML)", json: "Data and page (JSON)", file: "File", pdf: "PDF, one long page", png: "Picture (PNG)", zip: "Every source (ZIP of CSVs)",
+      exporting: "Exporting…", tooLong: "The page is too long for a sharp picture: this one is reduced. The PDF is sharp.", noLib: "This export needs Hermes Desktop",
+      kNextTile: "Next / previous tile", kEditTile: "Type over the words, or open the source", kMove: "Move the tile", kValues: "A chart’s values",
+      kSort: "Sort by the column, filter by the chart’s value", find: "Find",
       failed: "Failed to load", none: "Nothing on this dashboard yet.",
       bad: "dashboard.json is missing or not valid JSON.", stopped: "This page's code stopped", stale: "Out of date",
       preview: "Result", formula: "Formula",
-      saved: "Downloaded", notmarked: "Nothing on the page links here", rowsN: "rows",
+      saved: "Downloaded", savedNow: "Saved", notmarked: "Nothing on the page links here", rowsN: "rows",
       noBridge: "Live data needs Hermes Desktop",
       askTitle: "This dashboard gets its numbers live", askBody: "It runs these queries through Hermes each time it opens or refreshes:",
       allow: "Allow", decline: "Not now", declined: "Live data was not allowed", waiting: "Waiting for approval",
@@ -43,12 +46,12 @@
       howAllow: "Show the command",
       affected: "Waiting", signIn: "Sign in", openConnectors: "Open connectors", retry: "Try again",
       editQuery: "Edit query", editHint: "The call's arguments as JSON. Saving makes a new version and runs the changed query.",
-      save: "Save", cancel: "Cancel", saving: "Saving…", badJson: "Not valid JSON", conflict: "Changed meanwhile: reload first", querySaved: "Query saved",
+      save: "Save", cancel: "Cancel", saving: "Saving…", badJson: "Not valid JSON", conflict: "Changed meanwhile: reload first", loadNewer: "Load the new version", newerQuery: "Hermes changed this query after you began to edit it. Its query now:", useNewer: "Use the new query", keepMine: "Keep my edit", querySaved: "Query saved", askAgain: "Ask me again",
       test: "Test", testing: "Running the test…", testOk: "Test ran: {n} rows in {ms} ms. Nothing is saved until you press Save.",
       testStale: "Edited since the test: test again before saving.", history: "History", historyHint: "Pick one to put it in the editor. Nothing changes until you save.",
       historyNone: "No earlier versions yet.", restored: "Earlier version in the editor. Nothing changes until you save.", you: "You", current: "current", cut: "Rows missing: the answer stopped short of all its rows.",
       hAuto: "Versions are saved automatically as the dashboard is edited.", hNone: "Earlier versions of this dashboard will appear here.",
-      hCantRead: "History can’t be read right now. Try again.", loading: "Loading…", hCurrent: "current version", hCreated: "Created the page",
+      hCantRead: "History can’t be read right now. Try again.", loading: "Loading…", hCurrent: "current version", hCreated: "Created the page", hKept: "Your edit, kept beside a newer version", hAgain: "{when} again, after your kept edit",
       hRestored: "Restored the {when} version", hNoChange: "No changes", hAdded: "Added {name}", hRemoved: "Removed {name}", hEditedX: "Edited {name}",
       hEditedPage: "Edited the page", hEditedFilters: "Edited the filters", hEditedTitle: "Edited the title", hEditedLook: "Edited the look",
       hEditedSources: "Edited {n} sources", hEditedFiles: "Edited {n} files", hThePage: "the page", hNSources: "{n} sources", hTheFilters: "the filters",
@@ -56,23 +59,20 @@
       backToHistory: "Back to History", hIsNow: "This is the dashboard as it is now.", hRestore: "Restore", hRestoredToast: "Restored.",
       hRestoreHint: "Restore makes this the dashboard again, as a new version; the versions after it stay in History.",
       hKAdded: "added", hKRemoved: "removed", hKEdited: "edited", hTooMuch: "Too much changed to show line by line.",
-      hEarlier: "Showing an earlier version with today’s data.", hBackLatest: "Back to latest", fullScreen: "Full screen", exitFull: "Exit full screen",
-      askAbout: "Ask Hermes", aboutSel: "About this on the dashboard", staged: "Added to your message to Hermes. Send it when you’re ready.",
-      testIt: "Test without saving", testResult: "Test result", replaceFile: "Replace with a file…", chooseFile: "Choose a .csv, .tsv or .json file.",
-      fileNoRows: "The file has no rows this dashboard can read.", fileReady: "{name}: {n} rows. Save puts it in place of {old}.", saveFile: "Save",
-      fileSaved: "File replaced.", fileTooBig: "The file is too large to attach. Choose a smaller one.",
-      editPage: "Edit the page",
-      look: "Look", lookCustom: "custom", lookDefault: "default", lookChange: "Change",
+      hEarlier: "Showing an earlier version with today’s data.", fullScreen: "Full screen",
+      staged: "Added to your message to Hermes. Send it when you’re ready.",
+      testIt: "Test without saving", testResult: "Test result", replaceFile: "Replace with a file…", chooseFile: "Choose a .csv, .tsv or .json file.", fileStays: "This file can't be replaced here: only a .csv, .tsv or .json in the data folder can.",
+      fileNoRows: "The file has no rows this dashboard can read.", fileReady: "{name}: {n} rows. Save puts it in place of {old}.",
+      fileTooBig: "The file is too large to attach. Choose a smaller one.",
+      lookCustom: "Custom look", lookDefault: "Default look", lookChange: "Change the design system", adjusted: "Adjusted", style: "Style", resetAll: "Reset all",
+      props: "Properties",
+      asRecorded: "As recorded", chartColors: "Chart colors", fontDefault: "Default", fontSerif: "Serif", fontMono: "Monospace",
+      textSize: "Text size", sizeSmall: "Small", sizeDefault: "Default", sizeLarge: "Large",
+      loadNew: "Load new data", refreshOff: "Only by hand", refreshOpen: "On each open", refresh5m: "Every 5 minutes", refresh1h: "Every hour",
       lookMsg: "[dashboard look] The user wants to change this dashboard's look (dashboard.json \"look\"; now: {now}). List the design systems (ha_list type=design-system), offer them and the default look, ask which, then record the chosen one as ha_guide type=dashboard topic=look says.",
-      editAsk: "Edit",
       undo: "Undo", redo: "Redo",
-      editorMode: "Editor mode", editEvery: "Every change saves automatically.", editSaving: "Saving…", editSaved: "Saved automatically",
-      editFailed: "Autosave failed — retrying.", editConflict: "This dashboard changed meanwhile: press Done, then edit again.",
-      editDone: "Done editing", editWritten: "The page writes this, so it can’t be edited. You can delete its card, or ask Hermes to change it.",
-      editEarlier: "Move card earlier", editLater: "Move card later", editDelete: "Delete card", editDeleted: "Card deleted. Undo brings it back.",
-      editFirst: "It is first already.", editLast: "It is last already.", editNothingUndo: "Nothing to undo", editNothingRedo: "Nothing to redo",
-      editLatestFirst: "Go back to the latest version to edit.", editNeedsPage: "This dashboard is drawn from its layout. Asked Hermes to make it editable by hand.",
-      editAskMsg: "Rewrite this dashboard’s page so it can be edited by hand: an index.html whose words are in the HTML and whose figures and charts are dash.draw drawings (read the dashboard guide’s “Editing by hand” section). Keep what it shows and how it looks.",
+      notRefreshed: "Some sources didn’t refresh: their last numbers are shown.", askUpdate: "Ask Hermes to update", staleMsg: "These sources on this dashboard are out of date: {list}. Update them.",
+      notExported: "Not exported: {s}. {why}", noAnswer: "It gave no answer in two minutes.", inCircle: "Its formulas read each other, so none of them has a result.", allowFirst: "Allow its query on the dashboard first.",
       didntLoad: "Didn’t load", didntRun: "Didn’t run", unusedTag: "Unused", whyNot: "Why didn’t this load?", whyNotRun: "Why didn’t this run?",
       errorSaid: "What the error said", copyError: "Copy the error", askFix: "Ask Hermes to fix", retryAll: "Retry all",
       someFailed: "Some sources failed to load.", someStale: "Some saved numbers are stale.", seeSources: "See sources", askWhy: "Ask Hermes why",
@@ -80,13 +80,30 @@
       fixMsg: "This dashboard's source “{t}” ({id}) didn’t load. What it said: {m}. Find out why and fix it.",
       whyMsg: "These sources on this dashboard didn’t load: {list}. Find out why and fix what you can.", loaderSpent: "The loader ran for fifteen minutes, so no further call is made.",
       close: "Close", justNow: "Just now", copy: "Copy", copied: "Copied", expand: "Expand", downloadCsv: "Download CSV",
-      showMore: "Show more", showLess: "Show less", transform: "Transform", row1: "row", noSources: "This dashboard has no sources.", noArgs: "No arguments." },
+      showMore: "Show more", showLess: "Show less", transform: "Transform", row1: "row", noSources: "This dashboard has no sources.", noArgs: "No arguments.",
+      records: "Records", calculations: "Calculations", view: "View", hideTools: "Hide bottom toolbar", aboutSources: "About sources", comment: "Comment", pointer: "Pointer: use the dashboard", edit: "Edit", modes: "Mode", selection: "Selection",
+      addTile: "Add tile", kpi: "Figure", chart: "Chart", table: "Table", filter: "Filter", card: "Card", header: "Header", addNoData: "The other tiles need a source: ask Hermes for data",
+      newText: "New text", startHint: "Nothing on this dashboard yet. Add a tile, or ask Hermes for one.",
+      earlier: "Move earlier", later: "Move later", duplicate: "Duplicate", half: "Half", full: "Full", selectRow: "Select the row", del: "Delete", deleted: "Deleted", tileMenu: "Move, copy, delete (drag to move)",
+      byPage: "The page’s code writes this: ask Hermes to change it.", wholePage: "The whole dashboard", notSaved: "Not saved",
+      oldVersion: "Earlier version: only to look at",
+      noNumbers: "This source has no column of numbers to work with.", notNumbers: "Left out, not numbers: {s}", system: "Design system", pageColor: "Page color", groundNo: "Too dark or too light a page color for this theme",
+      corners: "Corners", title: "Title", subtitle: "Subtitle", note: "Note", label: "Label", unit: "Unit", kind: "Kind", dataOf: "Data", source: "Source", field: "Field", xAxis: "X", xLabels: "X labels", yAxis: "Y",
+      series: "Series", addSeries: "Add a series", agg: "Summary", aggNone: "None: each row", sort: "Sort", asGiven: "As in the source", limit: "Rows", allRows: "All", format: "Format", values: "Values", auto: "Automatic",
+      search: "Search box", columns: "Columns", addColumn: "Add a column", addFilter: "Add a filter", resetButton: "Reset button", inRow: "In this row", textHint: "Type over the text on the page.",
+      kinds: { bar: "Bars", line: "Line", area: "Area", hbar: "Horizontal bars", donut: "Donut" },
+      aggs: { sum: "Sum", avg: "Average", min: "Smallest", max: "Largest", count: "Count of rows", countDistinct: "Count of different values", first: "First", last: "Last" },
+      formats: { int: "Whole number", number: "Number", "number:2": "Two decimals", compact: "Short (1.2K)", percent: "Percent (0–1)", percent100: "Percent (0–100)", "currency:EUR": "Euro", "currency:USD": "US dollar",
+        "currency:HUF": "Forint", date: "Date", month: "Month", datetime: "Date and time", text: "As it is" } },
     hu: { noHost: "Nincs kapcsolat a Hermesszel: az élő adatok és a mentés nem érhetők el.", sources: "Források",
-      exp: "Exportálás", snap: "Pillanatkép (HTML)", json: "Adatok és oldal (JSON)", file: "Fájl",
+      exp: "Exportálás", snap: "Pillanatkép (HTML)", json: "Adatok és oldal (JSON)", file: "Fájl", pdf: "PDF, egy hosszú oldal", png: "Kép (PNG)", zip: "Minden forrás (CSV-k ZIP-ben)",
+      exporting: "Exportálás…", tooLong: "Az oldal túl hosszú éles képhez: ez kicsinyített. A PDF éles.", noLib: "Ehhez az exporthoz a Hermes Desktop kell",
+      kNextTile: "Következő / előző csempe", kEditTile: "Szöveg átírása vagy a forrás megnyitása", kMove: "Csempe mozgatása", kValues: "Egy diagram értékei",
+      kSort: "Rendezés az oszlop, szűrés a diagram értéke szerint", find: "Keresés",
       failed: "Nem töltött be", none: "Ezen a dashboardon még nincs semmi.",
       bad: "A dashboard.json hiányzik, vagy nem érvényes JSON.", stopped: "Az oldal kódja leállt", stale: "Elavult",
       preview: "Eredmény", formula: "Képlet",
-      saved: "Letöltve", notmarked: "Az oldalon semmi nem hivatkozik rá", rowsN: "sor",
+      saved: "Letöltve", savedNow: "Mentve", notmarked: "Az oldalon semmi nem hivatkozik rá", rowsN: "sor",
       noBridge: "Az élő adathoz a Hermes Desktop kell",
       askTitle: "Ez a dashboard élőben kéri le a számait", askBody: "Megnyitáskor és frissítéskor ezeket a lekérdezéseket futtatja a Hermesen keresztül:",
       allow: "Engedélyezés", decline: "Most nem", declined: "Az élő adat nincs engedélyezve", waiting: "Jóváhagyásra vár",
@@ -99,12 +116,12 @@
       howAllow: "Parancs megjelenítése",
       affected: "Erre vár", signIn: "Bejelentkezés", openConnectors: "Kapcsolatok megnyitása", retry: "Újrapróbálás",
       editQuery: "Lekérdezés szerkesztése", editHint: "A hívás argumentumai JSON-ként. A mentés új verziót készít, és lefuttatja a módosított lekérdezést.",
-      save: "Mentés", cancel: "Mégse", saving: "Mentés…", badJson: "Nem érvényes JSON", conflict: "Közben megváltozott: előbb töltsd újra", querySaved: "Lekérdezés elmentve",
+      save: "Mentés", cancel: "Mégse", saving: "Mentés…", badJson: "Nem érvényes JSON", conflict: "Közben megváltozott: előbb töltsd újra", loadNewer: "Az új verzió betöltése", newerQuery: "A Hermes módosította ezt a lekérdezést, mióta szerkeszteni kezdted. Most ez:", useNewer: "Az új lekérdezés kell", keepMine: "Az enyém marad", querySaved: "Lekérdezés elmentve", askAgain: "Kérdezd meg újra", loaderSpent: "A betöltő tizenöt perce fut, ezért több hívást nem indít.",
       test: "Teszt", testing: "Teszt fut…", testOk: "A teszt lefutott: {n} sor, {ms} ms. Mentésig semmi nem változik.",
       testStale: "A teszt óta módosítottad: mentés előtt teszteld újra.", history: "Előzmények", historyHint: "Válassz egyet, és bekerül a szerkesztőbe. Mentésig semmi nem változik.",
       historyNone: "Még nincs korábbi változat.", restored: "Korábbi változat a szerkesztőben. Mentésig semmi nem változik.", you: "Te", current: "jelenlegi", cut: "Hiányzó sorok: a válasz nem adta vissza az összes sort.",
       hAuto: "A verziók maguktól mentődnek, ahogy a dashboard változik.", hNone: "A dashboard korábbi verziói itt jelennek meg.",
-      hCantRead: "Az előzmények most nem olvashatók. Próbáld újra.", loading: "Betöltés…", hCurrent: "jelenlegi verzió", hCreated: "Létrehozta az oldalt",
+      hCantRead: "Az előzmények most nem olvashatók. Próbáld újra.", loading: "Betöltés…", hCurrent: "jelenlegi verzió", hCreated: "Létrehozta az oldalt", hKept: "A szerkesztésed egy újabb verzió mellett", hAgain: "Ismét a korábbi ({when}), a szerkesztésed után",
       hRestored: "Visszaállította a(z) {when} verziót", hNoChange: "Nincs változás", hAdded: "Hozzáadta: {name}", hRemoved: "Eltávolította: {name}", hEditedX: "Módosította: {name}",
       hEditedPage: "Módosította az oldalt", hEditedFilters: "Módosította a szűrőket", hEditedTitle: "Módosította a címet", hEditedLook: "Módosította a megjelenést",
       hEditedSources: "{n} forrást módosított", hEditedFiles: "{n} fájlt módosított", hThePage: "az oldalt", hNSources: "{n} forrást", hTheFilters: "a szűrőket",
@@ -112,30 +129,45 @@
       backToHistory: "Vissza az Előzményekhez", hIsNow: "Ez a dashboard jelenlegi állapota.", hRestore: "Visszaállítás", hRestoredToast: "Visszaállítva.",
       hRestoreHint: "A visszaállítás új verzióként ezt teszi újra a dashboarddá; az utána jövő verziók megmaradnak az Előzményekben.",
       hKAdded: "hozzáadva", hKRemoved: "eltávolítva", hKEdited: "módosítva", hTooMuch: "Túl sok változott ahhoz, hogy soronként mutassa.",
-      hEarlier: "Egy korábbi verziót látsz, a mai adatokkal.", hBackLatest: "Vissza a legújabbra", fullScreen: "Teljes képernyő", exitFull: "Kilépés a teljes képernyőből",
-      askAbout: "Kérdezd a Hermest", staged: "Beírva a Hermesnek szóló üzenetedbe. Küldd el, amikor kész vagy.",
-      testIt: "Teszt mentés nélkül", testResult: "A teszt eredménye", replaceFile: "Csere egy fájlra…", chooseFile: "Válassz egy .csv, .tsv vagy .json fájlt.",
-      fileNoRows: "A fájlban nincs olyan sor, amit a dashboard el tud olvasni.", fileReady: "{name}: {n} sor. A Mentés a(z) {old} helyére teszi.", saveFile: "Mentés",
-      fileSaved: "Fájl lecserélve.", fileTooBig: "A fájl túl nagy a csatoláshoz. Válassz kisebbet.",
-      editPage: "Az oldal szerkesztése",
-      look: "Kinézet", lookCustom: "egyedi", lookDefault: "alapértelmezett", lookChange: "Módosítás",
-      editAsk: "Szerkesztés",
+      hEarlier: "Egy korábbi verziót látsz, a mai adatokkal.", fullScreen: "Teljes képernyő",
+      staged: "Beírva a Hermesnek szóló üzenetedbe. Küldd el, amikor kész vagy.",
+      testIt: "Teszt mentés nélkül", testResult: "A teszt eredménye", replaceFile: "Csere egy fájlra…", chooseFile: "Válassz egy .csv, .tsv vagy .json fájlt.", fileStays: "Ez a fájl itt nem cserélhető: csak a data mappa .csv, .tsv és .json fájljai.",
+      fileNoRows: "A fájlban nincs olyan sor, amit a dashboard el tud olvasni.", fileReady: "{name}: {n} sor. A Mentés a(z) {old} helyére teszi.",
+      fileTooBig: "A fájl túl nagy a csatoláshoz. Válassz kisebbet.",
+      lookCustom: "Egyedi kinézet", lookDefault: "Alapértelmezett kinézet", lookChange: "A dizájnrendszer cseréje", adjusted: "Módosítva", style: "Stílus", resetAll: "Mind vissza",
+      props: "Tulajdonságok",
+      asRecorded: "Ahogy rögzítve", chartColors: "Diagramszínek", fontDefault: "Alapértelmezett", fontSerif: "Talpas", fontMono: "Rögzített szélességű",
+      textSize: "Szövegméret", sizeSmall: "Kicsi", sizeDefault: "Alapértelmezett", sizeLarge: "Nagy",
+      loadNew: "Új adatok betöltése", refreshOff: "Csak kézzel", refreshOpen: "Minden megnyitáskor", refresh5m: "5 percenként", refresh1h: "Óránként",
       undo: "Visszavonás", redo: "Újra",
-      editorMode: "Szerkesztő mód", editEvery: "Minden változás magától mentődik.", editSaving: "Mentés…", editSaved: "Automatikusan mentve",
-      editFailed: "Az automatikus mentés nem sikerült — újrapróbálja.", editConflict: "A dashboard közben megváltozott: nyomd meg a Kész gombot, és szerkeszd újra.",
-      editDone: "Kész", editWritten: "Ezt az oldal kódja írja, ezért kézzel nem szerkeszthető. A kártyáját törölheted, vagy megkérheted a Hermest, hogy módosítsa.",
-      editEarlier: "Kártya feljebb", editLater: "Kártya lejjebb", editDelete: "Kártya törlése", editDeleted: "Kártya törölve. A Visszavonás visszahozza.",
-      editFirst: "Ez már az első.", editLast: "Ez már az utolsó.", editNothingUndo: "Nincs mit visszavonni", editNothingRedo: "Nincs mit újra megcsinálni",
-      editLatestFirst: "A szerkesztéshez menj vissza a legújabb verzióra.", editNeedsPage: "Ez a dashboard az elrendezéséből rajzolódik. Megkértem a Hermest, hogy tegye kézzel szerkeszthetővé.",
+      notRefreshed: "Néhány forrás nem frissült: az utolsó számai látszanak.", askUpdate: "Kérd meg a Hermest, hogy frissítse",
+      notExported: "Nem exportálható: {s}. {why}", noAnswer: "Két percen belül nem válaszolt.", inCircle: "A képletei egymást olvassák, így egyiknek sincs eredménye.", allowFirst: "Előbb engedélyezd a lekérdezését a dashboardon.",
       didntLoad: "Nem töltött be", didntRun: "Nem futott le", unusedTag: "Nem használt", whyNot: "Miért nem töltött be?", whyNotRun: "Miért nem futott le?",
       errorSaid: "Amit a hiba mondott", copyError: "A hiba másolása", askFix: "Kérd meg a Hermest, hogy javítsa", retryAll: "Mind újra",
       someFailed: "Néhány forrás nem töltött be.", someStale: "Néhány mentett szám elavult.", seeSources: "Források", askWhy: "Kérdezd meg a Hermest, miért",
       backTo: "Vissza ide: {s}", hint: "Kattints egy számra vagy diagramra, hogy lásd a forrását.", nothingUses: "Ezen a dashboardon semmi nem használja ezt a forrást.",
       close: "Bezárás", justNow: "Épp most", copy: "Másolás", copied: "Kimásolva", expand: "Nagyítás", downloadCsv: "Letöltés CSV-ben",
-      showMore: "Több", showLess: "Kevesebb", transform: "Átalakítás", row1: "sor", noSources: "Ennek a dashboardnak nincs forrása.", noArgs: "Nincs argumentum." }
+      showMore: "Több", showLess: "Kevesebb", transform: "Átalakítás", row1: "sor", noSources: "Ennek a dashboardnak nincs forrása.", noArgs: "Nincs argumentum.",
+      records: "Rekordok", calculations: "Számítások", view: "Nézet", hideTools: "Alsó eszköztár elrejtése", aboutSources: "A forrásokról", comment: "Megjegyzés", pointer: "Mutató: a dashboard használata", edit: "Szerkesztés", modes: "Mód", selection: "Kijelölés",
+      addTile: "Csempe hozzáadása", kpi: "Mutatószám", chart: "Diagram", table: "Táblázat", filter: "Szűrő", card: "Kártya", header: "Fejléc", addNoData: "A többi csempéhez forrás kell: kérj adatot a Hermestől",
+      newText: "Új szöveg", startHint: "Ezen a dashboardon még nincs semmi. Adj hozzá egy csempét, vagy kérj egyet a Hermestől.",
+      earlier: "Előrébb", later: "Hátrébb", duplicate: "Megkettőzés", half: "Fél", full: "Teljes", selectRow: "A sor kijelölése", del: "Törlés", deleted: "Törölve", tileMenu: "Mozgatás, másolás, törlés (húzva mozgatható)",
+      byPage: "Ezt az oldal kódja írja: a módosításához kérd meg a Hermest.", wholePage: "Az egész dashboard", notSaved: "Nincs elmentve",
+      oldVersion: "Korábbi verzió: csak megnézhető",
+      noNumbers: "Ennek a forrásnak nincs számokból álló oszlopa.", notNumbers: "Kimaradt, mert nem szám: {s}", system: "Dizájnrendszer", pageColor: "Oldalszín", groundNo: "Ehhez a témához túl sötét vagy túl világos oldalszín",
+      corners: "Sarkok", title: "Cím", subtitle: "Alcím", note: "Megjegyzés", label: "Felirat", unit: "Mértékegység", kind: "Fajta", dataOf: "Adatok", source: "Forrás", field: "Mező", xAxis: "X", xLabels: "X feliratok", yAxis: "Y",
+      series: "Adatsor", addSeries: "Adatsor hozzáadása", agg: "Összesítés", aggNone: "Nincs: minden sor", sort: "Rendezés", asGiven: "Ahogy a forrásban", limit: "Sorok", allRows: "Mind", format: "Formátum", values: "Értékek", auto: "Automatikus",
+      search: "Keresőmező", columns: "Oszlopok", addColumn: "Oszlop hozzáadása", addFilter: "Szűrő hozzáadása", resetButton: "Alaphelyzet gomb", inRow: "Ebben a sorban", textHint: "A szöveget az oldalon írhatod át.",
+      kinds: { bar: "Oszlop", line: "Vonal", area: "Terület", hbar: "Vízszintes oszlop", donut: "Gyűrű" },
+      aggs: { sum: "Összeg", avg: "Átlag", min: "Legkisebb", max: "Legnagyobb", count: "Sorok száma", countDistinct: "Különböző értékek száma", first: "Első", last: "Utolsó" },
+      formats: { int: "Egész szám", number: "Szám", "number:2": "Két tizedes", compact: "Rövid (1,2 E)", percent: "Százalék (0–1)", percent100: "Százalék (0–100)", "currency:EUR": "Euró", "currency:USD": "USA-dollár",
+        "currency:HUF": "Forint", date: "Dátum", month: "Hónap", datetime: "Dátum és idő", text: "Ahogy van" } }
   }, L);
   kit.degraded(T.noHost); // no host: said once; the page still shows what it has
   window.__hermesEval = Object.assign(window.__hermesEval || {}, { "dash-page/": { strip: true, lines: 2 } }); // the version's script files: errors at their path and line
+
+  var WORDS = Object.assign({}, window.kitCard.words.en, window.kitCard.words[L]), LOGIC = window.dashLogic;
+  var editable = !C.thumb && !!spec && !!(window.hermes && window.hermes.save); // by hand, once it is the latest version
 
   // ------------------------------------------------------------------ data
   var datasets = (spec && spec.datasets) || {};
@@ -147,6 +179,10 @@
   function parseDelimited(text, sep) {
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
     var rows = [], row = [], cell = "", q = false, i = 0, c;
+    if (text.indexOf('"') < 0) { // no quoted cell: whole lines at a time, many times faster on a large file
+      text.split(/\r\n|\r|\n/).forEach(function (line) { if (line !== "") rows.push(line.split(sep)); });
+      i = text.length;
+    }
     for (; i < text.length; i++) {
       c = text[i];
       if (q) {
@@ -201,6 +237,10 @@
       job().then(function () { liveActive--; pump(); });
     }
   }
+  /** The filters' values a stored call takes now. */
+  function askedWith(id) { return JSON.stringify(Object.keys(paramNames(datasets[id].source.args || {})).map(function (name) { return params[name]; })); }
+  /** Whether a source has numbers to show: its answer, or after a failed run the last one for the same filter values. */
+  function hasNumbers(id) { var st = live[id]; return st.status === "ok" || (!!st.stale && st.asked === askedWith(id)); }
   /** mode "live": run the query (open, refresh, filter change). mode "cached": the last answer if
    *  there is one (thumbnails, and the instant paint on open), else a live run. */
   function loadLive(id, mode) {
@@ -208,21 +248,25 @@
     if (!window.hermes || !window.hermes.dataset) { st.status = "error"; st.message = T.noBridge; return; }
     if (st.running) { st.again = true; return; }
     st.running = true;
-    if (st.status === "ok") st.refreshing = true; else if (st.status !== "approval") st.status = "loading";
+    st.refreshing = hasNumbers(id);
+    if (st.status !== "ok" && st.status !== "approval") st.status = "loading";
     liveQueue.push(function () {
-      return window.hermes.dataset.run(id, params, false, C.version, mode === "cached" ? "cached" : "live").then(function (r) {
-        var keep = st.status === "ok" ? { rows: st.rows, columns: st.columns, answer: st.answer } : {};
+      var asked = askedWith(id);
+      return window.hermes.dataset.run(id, params, false, C.version, mode === "cached" ? "cached" : "live").catch(function (e) {
+        return { status: "error", message: String(e && e.message || e) };
+      }).then(function (r) {
+        var last = st.status === "ok" || st.stale ? { rows: st.rows, columns: st.columns, answer: st.answer, meta: st.meta, at: st.at, args: st.args, cached: st.cached,
+          revalidated: st.revalidated, asked: st.asked, stale: true } : null;
         Object.keys(st).forEach(function (k) { if (k !== "running" && k !== "again") delete st[k]; });
-        Object.assign(st, r || {});
-        if (st.status !== "ok" && keep.rows && st.status !== "approval") Object.assign(st, { stale: keep });
-      }).catch(function (e) {
-        st.status = "error"; st.message = String(e && e.message || e);
+        Object.assign(st, { status: "error", asked: asked }, r);
+        if (st.status !== "ok" && st.status !== "approval" && last && last.asked === asked) Object.assign(st, last);
       }).then(function () {
         st.running = false; st.refreshing = false;
         gen++; redraw(); banner();
         if (st.again) { st.again = false; loadLive(id); return; }
         // Opened from the last answer: now the live run, keeping those numbers on screen meanwhile.
-        if (st.cached && st.status === "ok" && !C.thumb && !st.revalidated) { st.revalidated = true; loadLive(id); }
+        // Not when the dashboard is set to load new data only by hand ("refresh": "off").
+        if (st.cached && st.status === "ok" && !C.thumb && !st.revalidated && (spec && spec.refresh) !== "off") { st.revalidated = true; loadLive(id); }
       });
     });
     pump();
@@ -240,18 +284,14 @@
   function liveResult(id) {
     var st = live[id];
     if (!st) { loadLive(id, "cached"); st = live[id]; } // instant paint; live follows (thumbnails stop there)
-    if (st.status === "ok") {
+    if (hasNumbers(id)) {
       var t = st.rows ? { columns: st.columns || [], rows: st.rows } : asTable(st.answer);
-      return Object.assign({ status: "ok", meta: st.meta || [] }, t);
+      return Object.assign({ status: "ok", stale: !!st.stale, meta: st.meta || [] }, t);
     }
     if (st.status === "loading") return { status: "loading" };
     if (st.status === "approval") return { status: "connect", message: T.waiting };
     if (st.status === "declined") return { status: "declined", message: T.declined };
-    if (st.status === "reauth" || st.status === "absent" || st.status === "off" || st.status === "denied") {
-      // Keep the last numbers on screen (dimmed) while the connector is out; say why in the banner.
-      if (st.stale && st.stale.rows) return Object.assign({ status: "ok", stale: true }, { columns: st.stale.columns || [], rows: st.stale.rows });
-      return { status: st.status, message: st.message };
-    }
+    if (/^(reauth|absent|off|denied)$/.test(st.status)) return { status: st.status, message: st.message };
     return { status: "error", message: st.message || st.status };
   }
 
@@ -278,16 +318,17 @@
   var still = {}; // id -> {input, d, path, format, r}: a static source as last read
   function compute(id) {
     if (calcs[id]) {
-      var c = calcs[id], args = [];
+      var c = calcs[id], args = [], old = false;
       for (var i = 0; i < c.inputs.length; i++) {
         var r = get(c.inputs[i]);
         if (r.status !== "ok") return { status: r.status === "error" ? "error" : r.status, message: "input " + c.inputs[i] + ": " + (r.message || r.status) };
+        old = old || !!r.stale;
         args.push(r.value !== undefined && !(r.rows || []).length ? r.value : (r.rows || []).map(function (o) { return Object.assign({}, o); }));
       }
       try {
         var out = c.fn.apply(null, args);
         var t = Array.isArray(out) ? asTable(out) : { columns: [], rows: [], value: out };
-        return Object.assign({ status: "ok", calc: true }, t);
+        return Object.assign({ status: "ok", calc: true, stale: old }, t);
       } catch (e) { return { status: "error", message: String(e && e.message || e) }; }
     }
     // A file or inline source gives the same rows until its text changes: read and reshaped once, not
@@ -296,12 +337,13 @@
     var input = d && !isLive(d) && !loaders[id] ? (s.kind === "file" ? kit.fileText(s.path) : s.kind === "rows" ? s.rows : undefined) : undefined;
     var memo = still[id];
     if (input !== undefined && memo && memo.input === input && memo.d === d && memo.path === s.path && memo.format === s.format) return memo.r;
-    var raw = loadRaw(id);
+    var raw = loadRaw(id), stale = !!raw.stale;
     if (raw.status === "ok" && d && (d.rowsAt || d.fields || d.types)) {
       try { raw = reshape(d, raw, live[id] && live[id].answer); }
       catch (e) { raw = { status: "error", message: String(e && e.message || e) }; }
     }
     if (raw.status === "ok" && loaders[id]) raw = loaded(id, raw);
+    if (stale) raw = Object.assign({}, raw, { stale: true });
     if (input !== undefined) still[id] = { input: input, d: d, path: s.path, format: s.format, r: raw };
     return raw;
   }
@@ -356,10 +398,10 @@
       var out = L.fn(ctx);
       if (!out || typeof out.then !== "function") { rec.result = asLoaded(out); return rec.result; }
       out.then(function (v) { done(asLoaded(v)); }, function (e) {
-        done({ status: "error", message: String(e && e.message || e), meta: e && Array.isArray(e.meta) ? e.meta : [], loaderFailed: true });
+        done({ status: "error", message: String(e && e.message || e), meta: e && Array.isArray(e.meta) ? e.meta : [] });
       });
     } catch (e) {
-      rec.result = { status: "error", message: String(e && e.message || e), meta: e && Array.isArray(e.meta) ? e.meta : [], loaderFailed: true };
+      rec.result = { status: "error", message: String(e && e.message || e), meta: e && Array.isArray(e.meta) ? e.meta : [] };
       return rec.result;
     }
     return { status: "loading" };
@@ -413,7 +455,10 @@
 
   function get(id) {
     used[id] = true;
-    if (!cache[id] || cache[id].gen !== gen) cache[id] = { gen: gen, r: compute(id) };
+    if (!cache[id] || cache[id].gen !== gen) {
+      cache[id] = { gen: gen, r: { status: "error", message: T.inCircle } }; // what a formula that reads itself on the way gets
+      cache[id] = { gen: gen, r: compute(id) };
+    }
     return cache[id].r;
   }
 
@@ -429,6 +474,12 @@
     var r = get(id), rows = r.rows || [];
     return { status: r.status, data: r.value !== undefined && !rows.length ? r.value : rows, rows: rows,
       columns: r.columns || [], message: r.message || null, value: r.value };
+  }
+  /** What went wrong with a source ({status, message}), its last numbers on the page or not; null: nothing. */
+  function failureOf(id) {
+    var r = cache[id] && cache[id].r, st = live[id];
+    if (st && st.stale && st.status !== "loading") return st;
+    return r && r.status !== "ok" && r.status !== "loading" ? r : null;
   }
 
   var scheduled = false;
@@ -457,18 +508,36 @@
   function redraw() {
     if (scheduled) return;
     scheduled = true;
-    requestAnimationFrame(function () {
-      scheduled = false;
-      syncRefresh();
-      drawers.forEach(run);
-      runDraws();
-      stamp();
-      if (typeof failNotice === "function") failNotice();
-      tickFresh();
-      if (srcOpen) renderSources();
-      scheduleCheck();
-      sendView();
-    });
+    requestAnimationFrame(function () { scheduled = false; if (pressing) drawLater = true; else drawNow(); });
+  }
+  // A drawing puts new buttons in: one that lands between a button's down and up would lose its click, so it waits.
+  var pressing = false, drawLater = false, panelLater = null;
+  function released() { setTimeout(function () { // after the click
+    pressing = false;
+    if (panelLater) { var drawPanel = panelLater; panelLater = null; drawPanel(); }
+    if (drawLater) { drawLater = false; redraw(); banner(); }
+  }, 0); }
+  window.addEventListener("pointerdown", function (e) { pressing = !!e.target.closest("button"); }, true);
+  ["pointerup", "pointercancel", "blur"].forEach(function (type) { window.addEventListener(type, function () { if (pressing) released(); }, true); });
+  window.addEventListener("click", function () { pressing = false; }, true); // what the click itself draws does not wait
+  function drawNow() {
+    syncRefresh();
+    drawers.forEach(run);
+    runDraws();
+    drawn();
+  }
+  /** What follows every drawing, of the page or of one tile. */
+  function drawn() {
+    stamp();
+    document.querySelectorAll("#dash-root .big").forEach(function (el) { window.dashFitFigure(el); });
+    failNotice();
+    tickFresh();
+    if (srcOpen && !(document.activeElement.matches("input, textarea") && drawer.contains(document.activeElement))) renderSources(); // not under what is typed there
+    editor.redrawn();
+    finder.refresh();
+    offerExports();
+    scheduleCheck();
+    sendView();
   }
   function run(fn) {
     try { fn(); } catch (e) { pageError(e, fn.__file); }
@@ -480,6 +549,14 @@
     var cs = getComputedStyle(document.getElementById("dash-main") || document.documentElement); // the look's colours live there
     return colors.map(function (v) { return cs.getPropertyValue(v.slice(4, -1)).trim(); });
   };
+
+  /** The filters were set: the page drawn again, and the live queries that take one of the values that changed run. */
+  function paramsChanged(before) {
+    function valueOf(all, name) { return JSON.stringify(all[name] == null ? "" : all[name]); }
+    var changed = Object.keys(Object.assign({}, before, params)).filter(function (name) { return valueOf(before, name) !== valueOf(params, name); });
+    gen++; redraw();
+    refreshLive(changed);
+  }
 
   var currentFile = "index.html";
   var dash = {
@@ -499,17 +576,18 @@
     loader: function (id, o) { loaders[id] = { fn: o.fn, description: o.description || "" }; gen++; redraw(); },
     refresh: function (id) { if (id && live[id]) loadLive(id); else refreshLive(); gen++; redraw(); },
     params: function () { return JSON.parse(JSON.stringify(params)); },
-    setParams: function (p) {
-      for (var k in p) {
-        var v = p[k];
-        if (v === null || v === undefined) delete params[k];
-        else if (["string", "number", "boolean"].indexOf(typeof v) >= 0 || Array.isArray(v)) params[k] = v;
-      }
-      gen++; redraw();
-      refreshLive(Object.keys(p || {}));
+    setParams: function (next) {
+      var before = params;
+      params = Object.assign({}, params);
+      Object.keys(next || {}).forEach(function (name) {
+        var value = next[name];
+        if (value === null || value === undefined) delete params[name];
+        else if (["string", "number", "boolean"].indexOf(typeof value) >= 0 || Array.isArray(value)) params[name] = value;
+      });
+      paramsChanged(before);
     },
-    resetParams: function () { params = JSON.parse(JSON.stringify(paramDefaults)); gen++; redraw(); refreshLive(); },
-    setLink: function (name) { try { history.replaceState(null, "", "#" + encodeURIComponent(name || "")); } catch (e) {} },
+    resetParams: function () { var before = params; params = JSON.parse(JSON.stringify(paramDefaults)); paramsChanged(before); },
+    setLink: function (name) { if (location.protocol !== "data:") try { history.replaceState(null, "", "#" + encodeURIComponent(name || "")); } catch (e) {} },
     // The Visual short engine (short.js): plays the page's chapters with these scene functions.
     short: function (scenes, o) { return window.dashShort ? window.dashShort(dash, scenes || {}, o) : null; },
     colors: colors,
@@ -528,6 +606,7 @@
     var st = loading ? "loading" : bad ? "error" : "";
     if (st) root.setAttribute("data-dash-state", st); else root.removeAttribute("data-dash-state");
   }
+  var CONTROL = "a[href], button, input, select, textarea, svg[tabindex], th[tabindex]";
   function stamp() {
     stampRoot();
     var marks = root.querySelectorAll("[data-source]");
@@ -537,6 +616,7 @@
         var r = cache[ids[j]] && cache[ids[j]].r;
         var s = r ? r.status : "loading";
         if (live[ids[j]] && live[ids[j]].refreshing) { st = st || "refreshing"; continue; }
+        if (r && r.stale) st = "stale";
         if (/^(error|missing|declined|connect|reauth|absent|off|denied)$/.test(s)) { st = "error"; break; }
         if (s === "loading") st = "loading";
       }
@@ -545,6 +625,10 @@
       // Data mode marks a short value with a dotted underline and a block with a dotted frame.
       var leaf = !m.children.length && m.textContent.trim().length <= 60 && !(m instanceof SVGElement);
       m.setAttribute("data-dash-mark", leaf ? "text" : "box");
+      // In Sources the keyboard reaches every figure; elsewhere only what does something.
+      var reached = inSources() && !editor.on() && !m.matches(CONTROL) && !m.querySelector(CONTROL);
+      if (reached && !m.hasAttribute("tabindex")) { m.tabIndex = 0; m.__reached = true; }
+      else if (!reached && m.__reached) { m.removeAttribute("tabindex"); m.__reached = false; }
     }
   }
 
@@ -570,8 +654,9 @@
   function mount() {
     var pagePath = (spec && spec.page) || "index.html";
     var html = kit.fileText(pagePath);
+    if (editableNow() && html == null && !(spec.layout || []).length) { root.appendChild(startHere()); return; }
     if (spec && Array.isArray(spec.layout) && window.dashLayout) {
-      try { window.dashLayout(spec.layout, root, peek); } catch (e) { pageError(e, "layout"); }
+      try { redrawBlock = window.dashLayout(spec.layout, root, { read: peek, title: sourceTitle, openSource: showSourceOf, retry: function (id) { if (live[id]) loadLive(id); redraw(); }, approve: function (id) { approveSources([id]); } }); } catch (e) { pageError(e, "layout"); }
       if (html == null) { stamp(); return; }
       var extra = h("div", { "class": "c-page c-custom" });
       root.appendChild(extra);
@@ -581,11 +666,27 @@
     if (html == null) { root.appendChild(h("div", { "class": "kit-empty", text: T.none })); return; }
     mountHtml(html, pagePath, root);
   }
+  var redrawBlock = null; // one block of the layout drawn again alone (components.js)
+  /** Nothing on it yet: how to start. */
+  function startHere() {
+    var add = kit.labelled(kit.button(T.addTile, "plus", function () { kit.menu(add, editor.addItems()); }, T.addTile), T.addTile);
+    var ask = window.hermes.send ? kit.labelled(kit.button(WORDS.ask, "sparkle", editor.ask, WORDS.ask), WORDS.ask) : null;
+    return h("div", { "class": "kit-empty dash-start", "data-comment-off": "" }, [h("p", { text: T.startHint }), h("div", { "class": "src-actions" }, [add, ask])]);
+  }
 
+  var pageSource = null; // index.html's own elements, as the file has them
+  var ownPage = false; // index.html with its scripts, which may count on a drawing after all of them ran
   function mountHtml(html, pagePath, into) {
+    ownPage = true;
     var tpl = document.createElement("template");
     tpl.innerHTML = html;
     var frag = tpl.content, scripts = [], styles = [];
+    if (editable) { // each element knows its own in the file, where an edit of it is written
+      pageSource = document.createElement("template");
+      pageSource.innerHTML = html;
+      var kept = pageSource.content.querySelectorAll("*");
+      frag.querySelectorAll("*").forEach(function (el, i) { el.__source = kept[i]; });
+    }
     frag.querySelectorAll("link[rel~=stylesheet]").forEach(function (l) {
       var css = kit.fileText(l.getAttribute("href") || "");
       if (css != null) styles.push(css);
@@ -604,7 +705,7 @@
       var attrs = all[i].attributes;
       for (var j = attrs.length - 1; j >= 0; j--) {
         var a = attrs[j].name;
-        if (/^on/i.test(a) || a === "ping" || ((a === "href" || a === "src" || a === "xlink:href") && /^\s*javascript:/i.test(attrs[j].value))) all[i].removeAttribute(a);
+        if (kit.unsafeAttribute(all[i], a, attrs[j].value)) all[i].removeAttribute(a);
       }
     }
     // Images and other media named by path come from the artifact's files.
@@ -634,7 +735,7 @@
   });
   window.addEventListener("unhandledrejection", function (e) { logError("rejection", e.reason); });
 
-  var lastW = 0;
+  var lastW = null; // the width the page was last drawn at; none yet
   kit.onResize(root, function () { var w = root.clientWidth; if (w !== lastW) { lastW = w; redraw(); } });
   // A font that arrives after the first drawing (a look's web font, the host's theme font) changes every text's
   // box: the charts are drawn again around the real ones (a bar's value kept off its target line: fitValues).
@@ -642,6 +743,119 @@
   if (kit.hostTheme) { var themeFont = getComputedStyle(document.documentElement).getPropertyValue("--font-sans");
     kit.hostTheme(function () { requestAnimationFrame(function () { // after a look has put its own font back (design.js)
       var f = getComputedStyle(document.documentElement).getPropertyValue("--font-sans"); if (f !== themeFont) { themeFont = f; gen++; redraw(); } }); }); }
+
+  // ------------------------------------------------------------------ edits: what they change is C.files, saved as they go
+  var OPENED = ".dc-pop, .kit-menu, .kit-combo-pop"; // what a control opens
+  var savedFiles = Object.assign({}, C.files), undos = [], redos = [], stepName = null, stepAt = 0;
+  function editableNow() { return editable && shownVersion === latestVersion; }
+  function snapshotOf() { return { files: Object.assign({}, C.files), chosen: editor.chosen() }; }
+  /** Writes the changed layout and settings ("spec") or index.html ("page"): one undo step, which changes of the same
+   *  name go on in while they follow each other. */
+  function commit(kind, name) {
+    var pagePath = spec.page || "index.html", files = {};
+    if (kind === "page") files[pagePath] = pageSource.innerHTML; else files["dashboard.json"] = JSON.stringify(spec, null, 2);
+    commitFiles(files, name);
+  }
+  function commitFiles(files, name) {
+    if (!name || name !== stepName || Date.now() - stepAt > 1500) {
+      undos.push(snapshotOf());
+      if (undos.length > 100) undos.shift();
+    }
+    stepName = name || null; stepAt = Date.now(); redos.length = 0;
+    kit.undoToastGone();
+    Object.keys(files).forEach(function (path) { if (files[path] == null) delete C.files[path]; else C.files[path] = files[path]; });
+    saves.changed();
+  }
+  function step(back) {
+    keepLook();
+    var from = back ? undos : redos, to = back ? redos : undos;
+    if (!from.length || !editableNow()) return;
+    kit.undoToastGone();
+    var typedPlace = editor.typedPlace(), next = from.pop();
+    editor.stopTyping();
+    to.push(snapshotOf());
+    C.files = Object.setPrototypeOf(next.files, null); stepName = null;
+    spec = JSON.parse(C.files["dashboard.json"]);
+    datasets = spec.datasets || {}; paramDefaults = spec.params || {};
+    DK.wear(spec.look || null);
+    editor.choose(next.chosen);
+    remount();
+    saves.changed();
+    editor.typeAgain(typedPlace);
+    drawProps();
+  }
+  function undoToast(words) {
+    var made = undos[undos.length - 1];
+    kit.undoToast(words, T.undo, function () { keepLook(); if (undos[undos.length - 1] === made) step(true); });
+  }
+  function changedFiles(whole, tried) {
+    var now = Object.assign({}, C.files, tried), files = {};
+    Object.keys(now).forEach(function (path) { if (now[path] !== savedFiles[path]) files[path] = now[path]; });
+    Object.keys(savedFiles).forEach(function (path) { if (!(path in now)) files[path] = null; });
+    return { files: files, base: whole, landed: function () { savedFiles = now; } };
+  }
+  // While a field's value is tried out (typedFiles): the look and the words it would leave. Its write then changes nothing else.
+  var trying = null, TRIED_MAX = 500000; // characters: of a longer file the host holds nothing (UNSENT_MAX in bridge.js), so it is not worked out
+  /** What puts back the settings of these blocks as they are now, in their order. */
+  function blocksAsNow(blocks) {
+    var kept = [];
+    (function keep(value) {
+      if (!value || typeof value !== "object") return;
+      if (!Array.isArray(value)) kept.push([value, Object.assign({}, value)]);
+      Object.keys(value).forEach(function (key) { keep(value[key]); });
+    })(blocks);
+    return function () {
+      kept.forEach(function (entry) {
+        var now = entry[0], was = entry[1], keys = Object.keys(was);
+        if (keys.length === Object.keys(now).length && keys.every(function (key) { return now[key] === was[key]; })) return;
+        Object.keys(now).forEach(function (key) { delete now[key]; });
+        Object.assign(now, was);
+      });
+    };
+  }
+  /** What differs from what is saved, with what leaving the field in use would write (its giveTyped) and the look not kept
+   *  yet: for a window that goes without a last word. The page, its undo steps and its queries know nothing of it. */
+  function typedFiles(whole) {
+    var field = document.activeElement, given = field && field.giveTyped && field.value !== field.defaultValue, tried = {};
+    if (!editableNow() || !(given || lookDraft) || C.files["dashboard.json"].length > TRIED_MAX) return changedFiles(whole);
+    var putBack = blocksAsNow(spec.layout), before = JSON.stringify([spec.layout, spec.look]), next = Object.assign({}, spec);
+    trying = { look: lookDraft, page: null };
+    try {
+      if (given) field.giveTyped();
+      if (trying.look) { if (Object.keys(trying.look).length) next.look = trying.look; else delete next.look; }
+      if (trying.page != null) tried[spec.page || "index.html"] = trying.page;
+      if (JSON.stringify([next.layout, next.look]) !== before) tried["dashboard.json"] = JSON.stringify(next, null, 2);
+    } finally { trying = null; putBack(); }
+    return changedFiles(whole, tried);
+  }
+  /** Words of the page (edit.js) as a field tried out would leave them. */
+  function tryWords(words, value) {
+    if (words.kind === "spec") { words.write(value); return; }
+    var was = Array.from(words.source.childNodes);
+    words.source.innerHTML = value;
+    trying.page = pageSource.innerHTML;
+    words.source.replaceChildren.apply(words.source, was);
+  }
+  function showStatus(kind) {
+    statusEl.textContent = kind === "saving" ? T.saving : kind === "saved" ? T.savedNow : kind === "failed" || kind === "stopped" ? T.notSaved : "";
+    saveBtn.hidden = kind !== "failed"; // stopped (changed meanwhile): the newer version loads, no Save to press
+    if (kind === "saved") setTimeout(function () { if (statusEl.textContent === T.savedNow) statusEl.textContent = ""; }, 2000);
+  }
+  var afterSave = []; // what waits for the page's own edits to be saved first
+  function onceSaved(run) { if (!saves.pending()) run(); else { afterSave.push(run); saves.save(); } }
+  function filterUsed(param) {
+    return (spec.layout || []).some(function (b) { return b.type === "filters" && (b.items || []).some(function (f) { return f.param === param || f.to === param; }); }) ||
+      Object.keys(datasets).some(function (id) { return paramNames((datasets[id].source || {}).args || {})[param]; });
+  }
+  /** A filter is gone: what followed it shows everything, unless a query or another filter still has its name. */
+  function dropFilter(filter) {
+    [filter.param, filter.to].forEach(function (param) {
+      if (!param || filterUsed(param)) return;
+      LOGIC.dropParam(spec.layout, param);
+      if (spec.params) delete spec.params[param];
+      delete params[param];
+    });
+  }
 
   // ------------------------------------------------------------------ chrome
   var srcOpen = false, picked = null, drawer = null;
@@ -661,16 +875,12 @@
     return !isNaN(t) && Date.now() - t > d.staleAfterHours * 3600e3;
   }
 
-  function toCsv(r) {
-    var cols = r.columns && r.columns.length ? r.columns : Object.keys((r.rows || [])[0] || {});
-    var q = function (v) {
-      if (v == null) return "";
-      v = typeof v === "object" ? JSON.stringify(v) : String(v);
-      return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-    };
-    // RFC 4180: a cell with a comma, a quote or a line break in quotes (its quotes doubled); lines end with CRLF
-    return [cols.map(q).join(",")].concat((r.rows || []).map(function (o) { return cols.map(function (c) { return q(o[c]); }).join(","); })).join("\r\n");
+  /** A source's answer as a table: a single value is its one row. */
+  function tableOf(r) {
+    if (r.value === undefined || (r.rows || []).length) return r;
+    return asTable([r.value && typeof r.value === "object" && !Array.isArray(r.value) ? r.value : { value: r.value }]);
   }
+  function csvOf(r) { return "\ufeff" + LOGIC.separated(tableOf(r), ","); }
 
   function table(r, hit, full) {
     var cols = r.columns && r.columns.length ? r.columns : Object.keys((r.rows || [])[0] || {});
@@ -692,7 +902,7 @@
   var fedStyle = null;
   function showFed(id) {
     if (!fedStyle) { fedStyle = document.createElement("style"); document.head.appendChild(fedStyle); }
-    if (!id) { if (fedStyle.textContent) fedStyle.textContent = ""; return; }
+    if (!id || document.documentElement.hasAttribute("data-dash-export")) { if (fedStyle.textContent) fedStyle.textContent = ""; return; }
     var ids = {}, grew = true;
     ids[id] = 1;
     while (grew) {
@@ -718,7 +928,8 @@
     return isLive(d) ? "data" : d.source && d.source.kind === "file" ? "file" : "braces";
   }
   function sourceTitle(id) { var d = datasets[id] || calcs[id] || {}; return d.title || id; }
-  function freshOf(id) {
+  /** How old a source's numbers are: "now", "5 min", "Refreshing…", or "" when nothing says. */
+  function ageOf(id) {
     var lv = live[id];
     if (lv && (lv.running || lv.status === "loading")) return T.refreshing;
     var at = lv && lv.at ? lv.at * 1000 : datasets[id] && datasets[id].updated && datasets[id].updated.at ? Date.parse(datasets[id].updated.at) : null;
@@ -727,23 +938,10 @@
       at = ins.length ? Math.min.apply(null, ins) : Date.now();
     }
     if (!at || isNaN(at)) return "";
-    return (Date.now() - at) / 1000 < 60 ? T.justNow : T.updatedAgo + " " + ago(at);
+    return (Date.now() - at) / 1000 < 60 ? T.now : ago(at);
   }
-  function copyText(text) {
-    var done = function () { kit.toast(T.copied, 0, "success"); };
-    var fallback = function () {
-      var ta = h("textarea", { style: "position:fixed;opacity:0;top:0;left:0" });
-      ta.value = text; document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); done(); } catch (e) {}
-      ta.remove();
-    };
-    try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
-  }
-  function toTsv(r) {
-    var cols = r.columns && r.columns.length ? r.columns : Object.keys((r.rows || [])[0] || {});
-    var c = function (v) { return v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v).replace(/[\t\n\r]+/g, " "); };
-    return [cols.join("\t")].concat((r.rows || []).map(function (o) { return cols.map(function (k) { return c(o[k]); }).join("\t"); })).join("\n");
-  }
+  function freshOf(id) { var age = ageOf(id); return !age || age === T.refreshing ? age : T.updatedAgo + " " + age; }
+  function copyText(text) { kit.copy(text).then(function () { kit.toast(T.copied, 0, "success"); }, function () {}); }
   function iconBtn(icon, title, fn, extra) {
     return h("button", { "class": "src-ib" + (extra ? " " + extra : ""), type: "button", title: title, "aria-label": title, html: kit.icon(icon),
       onclick: function (e) { e.stopPropagation(); fn(e); } });
@@ -770,11 +968,11 @@
   function resultView(id, r, full) {
     if (r.status !== "ok") return [h("p", { "class": "src-warn", text: T.failed + ": " + (r.message || r.status) })];
     var isValue = r.value !== undefined && !(r.rows || []).length;
-    var rows = isValue ? (r.value && typeof r.value === "object" && !Array.isArray(r.value) ? [r.value] : [{ value: r.value }]) : r.rows || [];
+    var all = tableOf(r), rows = all.rows || [];
     var tools = h("div", { "class": "src-tools" }, [
       full ? null : iconBtn("expand", T.expand, function () { expandResult(id); }),
-      iconBtn("copy", T.copy, function () { copyText(isValue ? JSON.stringify(r.value, null, 2) : toTsv(r)); }),
-      iconBtn("download", T.downloadCsv, function () { kit.download(id + ".csv", "\ufeff" + toCsv(isValue ? asTable(rows) : r), "text/csv"); kit.toast(T.saved, 0, "success"); })
+      iconBtn("copy", T.copy, function () { copyText(isValue ? JSON.stringify(r.value, null, 2) : LOGIC.separated(r, "\t")); }),
+      iconBtn("download", T.downloadCsv, function () { kit.download(id + ".csv", csvOf(r), "text/csv"); kit.toast(T.saved, 0, "success"); })
     ]);
     var body;
     if (rows.length === 1) {
@@ -784,7 +982,7 @@
         return h("div", { "class": "src-kv-row" + (picked && picked.field === k ? " hit" : "") }, [h("div", { "class": "src-kv-k", text: k }),
           h("div", { "class": "src-kv-v", text: v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v) })]);
       }));
-    } else body = table(isValue ? asTable(rows) : r, picked && picked.id === id ? picked : null, full);
+    } else body = table(all, picked && picked.id === id ? picked : null, full);
     var foot = [tools, body, h("div", { "class": "src-count", text: rows.length + " " + (rows.length === 1 ? T.row1 : T.rowsN) })];
     if (r.cut) foot.push(h("p", { "class": "src-warn", style: "margin:6px 0 0", text: T.cut }));
     return foot.concat(metaView(id, r.meta));
@@ -799,31 +997,46 @@
     }))];
   }
   var modal = null;
+  /** The large result is closed: the focus back on the button that opened it, drawn again since perhaps. -> whether it was open. */
+  function closeModal() {
+    if (!modal) return false;
+    var opener = drawer && drawer.querySelector('.src-ib[aria-label="' + T.expand + '"]');
+    modal.remove();
+    if (opener) kit.focusBack(opener, modal.keyed);
+    modal = null;
+    return true;
+  }
   function expandResult(id) {
-    if (modal) modal.remove();
+    var keyed = kit.openedByKeys(document.activeElement);
+    closeModal();
     var r = cache[id] ? cache[id].r : get(id);
-    modal = h("div", { "class": "src-modal", onclick: function (e) { if (e.target === modal) { modal.remove(); modal = null; } } }, [
+    modal = h("div", { "class": "src-modal", role: "dialog", "aria-modal": "true", "aria-label": sourceTitle(id), onclick: function (e) { if (e.target === modal) closeModal(); } }, [
       h("div", { "class": "src-modal-card" }, [
         h("div", { "class": "src-modal-head" }, [h("b", { text: sourceTitle(id) }), h("span", { style: "flex:1" }),
-          iconBtn("close", T.close, function () { modal.remove(); modal = null; })]),
-        h("div", { "class": "src-modal-body" }, resultView(id, r, true))
+          iconBtn("close", T.close, closeModal)]),
+        h("div", { "class": "src-modal-body", tabindex: "0" }, resultView(id, r, true))
       ])
     ]);
+    modal.keyed = keyed;
+    modal.addEventListener("keydown", function (e) { kit.tabInside(modal, e); });
     document.body.appendChild(modal);
+    kit.focusBack(modal.querySelector("button"), keyed);
   }
   function argInputs(id, d) {
     var args = d.source.args || {};
-    var draft = argDraft[id] || (argDraft[id] = JSON.parse(JSON.stringify(args)));
+    var draft = JSON.parse(JSON.stringify(argDraft[id] || args));
     var changed = JSON.stringify(draft) !== JSON.stringify(args);
-    var kids = Object.keys(args).map(function (k) {
-      var v = draft[k], obj = v && typeof v === "object";
+    var kids = Object.keys(draft).map(function (k) {
+      var v = draft[k], was = k in args ? args[k] : v, obj = !!was && typeof was === "object";
       var inp = h(obj ? "textarea" : "input", { "class": "src-arg", spellcheck: "false", rows: obj ? "3" : null });
-      inp.value = obj ? JSON.stringify(v) : v == null ? "" : String(v);
-      inp.addEventListener("change", function () {
+      inp.value = obj && typeof v !== "string" ? JSON.stringify(v) : v == null ? "" : String(v);
+      inp.addEventListener("input", function () {
         var t = inp.value, nv = t;
-        if (obj || typeof args[k] === "number" || typeof args[k] === "boolean") { try { nv = JSON.parse(t); } catch (e) { nv = t; } }
-        draft[k] = nv; renderSources();
+        if (obj || typeof was === "number" || typeof was === "boolean") { try { nv = JSON.parse(t); } catch (e) { nv = t; } }
+        draftBegun(id); draft[k] = nv; argDraft[id] = draft;
+        keepDrafts();
       });
+      inp.addEventListener("change", renderSources);
       return h("label", { "class": "src-arg-row" }, [h("span", { "class": "src-arg-k", text: k }), inp]);
     });
     if (!kids.length) kids.push(h("p", { "class": "src-meta", text: T.noArgs }));
@@ -838,8 +1051,8 @@
         window.hermes.dataset.test(id, draft, params).then(function (r) { argTest[id] = r; renderSources(); },
           function (e) { argTest[id] = { status: "error", message: String(e && e.message || e) }; renderSources(); });
       }, T.testIt), T.testIt),
-      kit.labelled(kit.button(T.save, "", function () { saveArgs(id, d, draft); }, T.save), T.save),
-      kit.labelled(kit.button(T.cancel, "", function () { delete argDraft[id]; renderSources(); }, T.cancel), T.cancel)
+      newerThan(id) ? null : kit.labelled(kit.button(T.save, "", function () { saveArgs(id, draft, function (why) { kit.toast(why, 0, "error"); }); }, T.save), T.save),
+      kit.labelled(kit.button(T.cancel, "", function () { dropDraft(argDraft, id); renderSources(); }, T.cancel), T.cancel)
     ]));
     var tr = argTest[id];
     if (changed && tr) {
@@ -851,10 +1064,56 @@
     }
     return kids;
   }
-  var argDraft = {}, argTest = {};
+  // A query's edit that is not saved yet, kept with the dashboard until it is saved or cancelled: the fields' values, the
+  // editor's text; draftBase: the query it began from, as JSON.
+  var argDraft = {}, textDraft = {}, draftBase = {}, argTest = {}, draftTimer = null, draftsOnTheWay = 0, tooLate = null; // tooLate: the source whose save a newer version refused
+  function queryNow(id) { return JSON.stringify(datasets[id].source.args || {}); }
+  function draftBegun(id) { if (!(id in draftBase)) draftBase[id] = queryNow(id); }
+  function dropDraft(drafts, id) {
+    delete drafts[id];
+    if (!(id in argDraft) && !(id in textDraft)) delete draftBase[id];
+    keepDrafts();
+  }
+  /** Whether the query changed since the edit of it began. */
+  function newerThan(id) { return (id in argDraft || id in textDraft) && id in draftBase && draftBase[id] !== queryNow(id); }
+  /** What stands over an edit that may not be saved as it is, with the way on; null: nothing. */
+  function newerNotice(id, d) {
+    function choice(label, run) { return kit.labelled(kit.button(label, "", run, label), label); }
+    if (tooLate === id) return h("div", { "class": "src-fail src-newer", role: "alert" }, [h("b", { text: T.conflict }), h("div", { "class": "src-actions" }, [
+      choice(T.loadNewer, function () { // the draft waits in the store; the new version opens at this source (hot, below)
+        clearTimeout(draftTimer); draftTimer = 1; storeDrafts();
+        toggleSources(false); saves.tell();
+        if (window.hermes.history) window.hermes.history.show(null).catch(function () {});
+      })])]);
+    if (!newerThan(id)) return null;
+    return h("div", { "class": "src-fail src-newer", role: "alert" }, [h("b", { text: T.newerQuery }), codeBlock(id + ":n", JSON.stringify(d.source.args || {}, null, 2)), h("div", { "class": "src-actions" }, [
+      choice(T.useNewer, function () { editing = null; dropDraft(argDraft, id); dropDraft(textDraft, id); renderSources(); }),
+      choice(T.keepMine, function () { draftBase[id] = queryNow(id); keepDrafts(); renderSources(); })])]);
+  }
+  function keepDrafts() { // while the person types too: a window may go without a last word
+    if (!draftTimer) draftTimer = setTimeout(function () {
+      if (!draftsOnTheWay) { storeDrafts(); return; }
+      draftTimer = null; keepDrafts(); // one after the other: an older one never lands last
+    }, 200);
+  }
+  function storeDrafts() {
+    if (!draftTimer) return;
+    clearTimeout(draftTimer); draftTimer = null;
+    if (!window.hermes || !window.hermes.storage) return;
+    draftsOnTheWay++;
+    window.hermes.storage.set("drafts", { args: argDraft, text: textDraft, base: draftBase }).catch(function () {}).then(function () { draftsOnTheWay--; });
+  }
+  if (editable && window.hermes.storage) window.hermes.storage.get("drafts").then(function (kept) {
+    argDraft = Object.assign({}, kept && kept.args, argDraft); textDraft = Object.assign({}, kept && kept.text, textDraft);
+    draftBase = Object.assign({}, kept && kept.base, draftBase);
+    renderSources();
+  }).catch(function () {});
+  function draftOpen() { return srcOpen && !!picked && (picked.id in argDraft || picked.id in textDraft); }
   /** "Replace with a file…": a CSV, TSV or JSON in place of an attached file, saved as a new version. */
   var picks = {};
   function replaceFile(id, d) {
+    // what the server lets a page save (_SAVE_PATHS in api.py)
+    if (!/^data\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\.(csv|tsv|json)$/.test(d.source.path)) return [h("p", { "class": "src-meta", text: T.fileStays })];
     var inp = h("input", { type: "file", accept: ".csv,.tsv,.json,text/csv,application/json", hidden: true });
     inp.addEventListener("change", function () {
       var f = inp.files && inp.files[0];
@@ -862,43 +1121,66 @@
       if (f.size > 8 * 1024 * 1024) { picks[id] = { error: T.fileTooBig }; renderSources(); return; }
       var ext = (f.name.match(/\.(csv|tsv|json)$/i) || [])[1];
       if (!ext) { picks[id] = { error: T.chooseFile }; renderSources(); return; }
-      f.text().then(function (text) {
-        var t;
-        try { t = ext.toLowerCase() === "json" ? asTable(JSON.parse(text)) : parseDelimited(text, ext.toLowerCase() === "tsv" ? "\t" : ","); } catch (e) { t = null; }
-        picks[id] = t && (t.rows || []).length ? { name: f.name, ext: ext.toLowerCase(), text: text, n: t.rows.length } : { error: T.fileNoRows };
+      ext = ext.toLowerCase();
+      f.arrayBuffer().then(function (bytes) {
+        var text, t, given;
+        try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+        catch (e) { text = new TextDecoder("windows-1250").decode(bytes); } // as an older Excel saves it
+        try {
+          given = ext === "json" ? { table: asTable(JSON.parse(text)), text: text } : LOGIC.givenTable(text, ext === "tsv" ? "\t" : ",", parseDelimited);
+          t = given.table;
+        } catch (e) { t = null; }
+        picks[id] = t && (t.rows || []).length ? { name: f.name, ext: ext, text: given.text, n: t.rows.length } : { error: T.fileNoRows };
         renderSources();
       });
     });
     var kids = [inp, h("div", { "class": "src-actions" }, [kit.labelled(kit.button(T.replaceFile, "file", function () { inp.click(); }), T.replaceFile)])];
     var p = picks[id];
     if (p && p.error) kids.push(h("p", { "class": "src-warn", style: "margin:6px 0 0", text: p.error }));
-    if (p && p.text) {
-      kids.push(h("p", { "class": "src-meta", style: "margin:8px 0 0", text: T.fileReady.replace("{name}", p.name).replace("{n}", p.n).replace("{old}", d.source.path) }));
-      kids.push(h("div", { "class": "src-actions" }, [kit.labelled(kit.button(T.saveFile, "", function () {
-        var path = String(d.source.path).replace(/\.(csv|tsv|json)$/i, "") + "." + p.ext;
-        var next = JSON.parse(JSON.stringify(spec));
-        next.datasets[id].source.path = path;
-        if (p.ext !== "csv") next.datasets[id].source.format = p.ext; else delete next.datasets[id].source.format;
-        next.datasets[id].updated = { at: new Date().toISOString(), by: "user" };
-        var files = { "dashboard.json": JSON.stringify(next, null, 2) };
+    if (p && p.text && editableNow()) {
+      kids.push(h("p", { "class": "src-meta", style: "margin:8px 0 0", text: T.fileReady.replace("{name}", function () { return p.name; }).replace("{n}", p.n).replace("{old}", function () { return d.source.path; }) }));
+      kids.push(h("div", { "class": "src-actions" }, [kit.labelled(kit.button(T.save, "", function () {
+        var source = spec.datasets[id].source, old = source.path, stem = old.replace(/\.(csv|tsv|json)$/i, ""), path = stem + "." + p.ext, files = {};
+        for (var n = 2; path !== old && path in C.files; n++) path = stem + "-" + n + "." + p.ext; // another source's file
+        source.path = path;
+        if (!Object.keys(spec.datasets).some(function (other) { return (spec.datasets[other].source || {}).path === old; })) files[old] = null;
+        if (p.ext !== "csv") source.format = p.ext; else delete source.format;
+        spec.datasets[id].updated = { at: new Date().toISOString(), by: "user" };
+        files["dashboard.json"] = JSON.stringify(spec, null, 2);
         files[path] = p.text;
-        if (path !== d.source.path) files[d.source.path] = null;
-        window.hermes.save(files, C.version).then(function (r) {
-          if (r && r.conflict) { kit.toast(T.conflict, 0, "error"); return; }
-          delete picks[id]; kit.toast(T.fileSaved, 0, "success");
-          if (window.hermes.history) window.hermes.history.show(null, "sources");
-        }, function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
-      }, T.saveFile), T.saveFile)]));
+        delete picks[id];
+        commitFiles(files);
+        gen++; drawNow(); renderSources();
+      }, T.save), T.save)]));
     }
     return kids;
   }
-  function saveArgs(id, d, args) {
-    if (!window.hermes || !window.hermes.dataset || !window.hermes.dataset.edit) { kit.toast(T.noBridge); return; }
-    window.hermes.dataset.edit(id, args, C.version).then(function (r) {
-      if (r && r.conflict) { kit.toast(T.conflict, 0, "error"); return; }
-      C.version = r.version; d.source.args = args; delete argDraft[id]; delete live[id];
-      loadLive(id); kit.toast(T.querySaved, 0, "success"); renderSources();
-    }).catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
+  /** The query's new arguments, saved by the server (which allows them to run); failed(why) otherwise. What is typed on
+   *  meanwhile stays a draft, of the query just saved. */
+  function saveArgs(id, args, failed) {
+    var sent = JSON.stringify(args), drafts = [argDraft, textDraft], atSave = drafts.map(function (kept) { return JSON.stringify(kept[id]); });
+    if (!window.hermes || !window.hermes.dataset || !window.hermes.dataset.edit) { failed(T.noBridge); return; }
+    onceSaved(function () {
+      window.hermes.dataset.edit(id, JSON.parse(sent), saves.whole()).then(function (r) {
+        if (r && r.conflict) { tooLate = id; renderSources(); return; }
+        saves.landedOn(r); sameVersion();
+        // It is saved already: every state undo can go to has it too.
+        undos.concat(redos).map(function (s) { return s.files; }).concat([savedFiles, C.files]).forEach(function (files) {
+          var kept = JSON.parse(files["dashboard.json"]);
+          takeArgs(kept);
+          files["dashboard.json"] = JSON.stringify(kept, null, 2);
+        });
+        takeArgs(spec);
+        function takeArgs(of) { var d = of.datasets && of.datasets[id]; if (d && d.source) { d.source.args = JSON.parse(sent); d.edit = r.edit; } }
+        drafts.forEach(function (kept, i) { if (JSON.stringify(kept[id]) === atSave[i]) dropDraft(kept, id); });
+        if (id in argDraft || id in textDraft) { draftBase[id] = queryNow(id); keepDrafts(); }
+        delete live[id];
+        editing = null;
+        loadLive(id); // it waits for the person's yes in Hermes' own dialog
+        kit.toast(T.querySaved, 0, "success");
+        if (!(document.activeElement.matches("input, textarea") && drawer && drawer.contains(document.activeElement))) renderSources(); // not under what is typed there
+      }).catch(function (e) { failed(String(e && e.message || e)); });
+    });
   }
   function transformOf(id, d) {
     if (loaders[id]) return { desc: loaders[id].description, code: String(loaders[id].fn) };
@@ -907,40 +1189,99 @@
     return Object.keys(shape).length ? { desc: d.transform || "", code: JSON.stringify(shape, null, 2) } : null;
   }
 
+  /** One dialog in Hermes Desktop for all of them; the answer is given there, not by this click. */
+  function approveSources(ids) {
+    window.hermes.dataset.approve(ids, C.version)
+      .then(function (r) { if (r && r.allowed) { ids.forEach(function (id) { loadLive(id); }); renderSources(); } })
+      .catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
+  }
+  function declineSources(ids) {
+    ids.forEach(function (id) { live[id].status = "declined"; window.hermes.dataset.decline(id, C.version).catch(function () {}); });
+    gen++; redraw(); banner(); renderSources();
+  }
+  /** What a source that may not run yet says, and its next step; null for any other. */
+  function askOf(id, bad) {
+    function action(label, icon, run) { return kit.labelled(kit.button(label, icon, run, label), label); }
+    if (bad && /^(connect|approval)$/.test(bad.status)) return { text: T.waiting, actions: [action(T.allow, "data", function () { approveSources([id]); }), action(T.decline, "", function () { declineSources([id]); })] };
+    if (bad && bad.status === "declined") return { text: T.declined, actions: [action(T.askAgain, "", function () { loadLive(id); renderSources(); })] };
+    return null;
+  }
+
   function renderList() {
-    var head = h("div", { "class": "src-head" }, [h("b", { text: T.sources }), iconBtn("close", T.close, function () { toggleSources(false); })]);
+    var head = h("div", { "class": "src-head" }, [h("b", { text: T.sources }),
+      iconBtn("info", T.aboutSources, function (e) { kit.menu(e.currentTarget, [{ hint: T.hint }]); }), iconBtn("close", T.close, function () { toggleSources(false); })]);
     var ids = Object.keys(datasets).concat(Object.keys(calcs).filter(function (k) { return !datasets[k]; }));
-    var list = h("div", { "class": "src-list" }, ids.map(function (id) {
-      var r = cache[id] ? cache[id].r : null;
-      var bad = r && r.status !== "ok" && r.status !== "loading";
+    function item(id) {
+      var bad = failureOf(id), ask = askOf(id, bad);
       var unused = !calcs[id] && !used[id] && !marked(id);
       var over = function () { showFed(id); }, away = function () { showFed(picked ? picked.id : null); };
       return h("button", { "class": "src-li", type: "button", onclick: function () { openSource(id); },
         onmouseenter: over, onfocus: over, onmouseleave: away, onblur: away }, [
         h("span", { "class": "src-li-t", text: sourceTitle(id) }),
-        bad ? h("span", { "class": "src-tag bad", title: r.message || r.status, text: calcs[id] ? T.didntRun : T.didntLoad }) : unused ? h("span", { "class": "src-tag", text: T.unusedTag }) : null,
-        h("span", { "class": "src-kind", html: kit.icon(kindIcon(id)) })
+        ask ? h("span", { "class": "src-tag", text: ask.text }) : bad ? h("span", { "class": "src-tag bad", title: bad.message || bad.status, text: calcs[id] ? T.didntRun : T.didntLoad }) : unused ? h("span", { "class": "src-tag", text: T.unusedTag }) : null,
+        bad ? null : h("span", { "class": "src-tag", text: calcs[id] ? rowsSaid(id) : ageOf(id) })
       ]);
+    }
+    function rowsSaid(id) { // a formula nothing uses has not run: opening it does
+      var r = cache[id] && cache[id].r, many = r && r.status === "ok" ? tableOf(r).rows.length : null;
+      return many == null ? "" : many + " " + (many === 1 ? T.row1 : T.rowsN);
+    }
+    var groups = [[T.records, ids.filter(function (id) { return datasets[id]; })], [T.calculations, ids.filter(function (id) { return !datasets[id]; })]];
+    var list = h("div", {}, groups.filter(function (g) { return g[1].length; }).map(function (g) {
+      return h("section", { "aria-label": g[0] }, [h("h3", { "class": "src-group", text: g[0] }), h("div", { "class": "src-list" }, g[1].map(item))]);
     }));
-    var failedIds = ids.filter(function (id) { var r = cache[id] && cache[id].r; return r && /^(error|failed|refused|missing)$/.test(r.status) && isLive(datasets[id] || {}); });
-    return [head, ids.length ? h("p", { "class": "src-hint", text: T.hint }) : null,
-      failedIds.length ? h("div", { "class": "src-actions", style: "margin:0 16px 6px" }, [kit.labelled(kit.button(T.retryAll, "refresh", function () {
+    var failedIds = ids.filter(function (id) { var bad = failureOf(id); return bad && /^(error|failed|refused|missing)$/.test(bad.status) && isLive(datasets[id] || {}); });
+    return [head, failedIds.length ? h("div", { "class": "src-actions", style: "margin:0 16px 6px" }, [kit.labelled(kit.button(T.retryAll, "refresh", function () {
         failedIds.forEach(function (id) { loadLive(id); }); renderSources();
       }), T.retryAll)]) : null,
       ids.length ? list : h("p", { "class": "src-empty", text: T.noSources }),
-      lookRow()];
+      refreshRow()];
   }
 
-  // The design system the dashboard wears (look.system), with a request to Hermes to change it.
-  function lookRow() {
-    if (C.thumb || shownVersion !== latestVersion || !spec || !window.hermes || !window.hermes.send) return null;
-    var look = spec.look, name = look && look.system && look.system.name ? String(look.system.name) : look ? T.lookCustom : T.lookDefault;
-    return h("div", { "class": "src-look" }, [
-      h("span", { "class": "src-look-t", text: T.look + ": " + name }),
-      kit.labelled(kit.button(T.lookChange, "", function () {
-        window.hermes.send(T.lookMsg.replace("{now}", name), { look: true }).then(function () { kit.toast(T.staged, 0, "success"); }, function () {});
-      }), T.lookChange)
-    ]);
+  // Load new data: how often the live queries run again by themselves, saved with the dashboard.
+  function refreshRow() {
+    if (C.thumb || !DK || !liveIds().length || !editableNow()) return null;
+    var now = DK.refreshSetting(spec.refresh), labels = { off: T.refreshOff, open: T.refreshOpen, "5m": T.refresh5m, "1h": T.refresh1h };
+    var btn = kit.labelled(kit.button(labels[now], "", function () {
+      kit.menu(btn, Object.keys(DK.REFRESH).map(function (k) {
+        return { label: labels[k], on: k === now, onClick: function () {
+          if (k === "open") delete spec.refresh; else spec.refresh = k;
+          commit("spec");
+          lastAutoRun = Date.now(); renderSources();
+        } };
+      }));
+    }, T.loadNew), labels[now]);
+    btn.setAttribute("aria-label", T.loadNew + ": " + labels[now]);
+    return h("div", { "class": "src-look" }, [h("span", { "class": "src-look-t", text: T.loadNew }), btn]);
+  }
+
+  // ------------------------------------------------------------------ the look, worn as a draft while it is adjusted (Properties)
+  // Save, or anything that leaves the card, keeps it as an edit like any other; only Cancel drops it.
+  var lookDraft = null;
+  var look = {
+    now: function () { return lookDraft || spec.look; },
+    draft: function () { return !!lookDraft; },
+    preview: function (change, live) {
+      if (trying) { trying.look = DK.tweak(trying.look || spec.look, change); return; }
+      var next = DK.tweak(lookDraft || spec.look, change);
+      if (change.ground && !live && JSON.stringify(next) === JSON.stringify(DK.tweak(lookDraft || spec.look, {}))) kit.toast(T.groundNo);
+      lookDraft = JSON.stringify(next) === JSON.stringify(spec.look || {}) ? null : next; // back to what is saved
+      kit.undoToastGone();
+      wearLook();
+    },
+    keep: keepLook,
+    drop: function () { lookDraft = null; wearLook(); }
+  };
+  function wearLook() { DK.wear(look.now() || null); gen++; redraw(); drawProps(); saves.tell(); }
+  function keepLook() {
+    if (!lookDraft) return;
+    if (Object.keys(lookDraft).length) spec.look = lookDraft; else delete spec.look;
+    lookDraft = null;
+    commit("spec");
+    drawProps();
+  }
+  function askLook(name) {
+    window.hermes.send(T.lookMsg.replace("{now}", function () { return name; })).then(function () { kit.toast(T.staged, 0, "success"); }, function () {});
   }
 
   function renderDetail(id) {
@@ -951,35 +1292,34 @@
     var lv = !isCalc && isLive(d) ? live[id] || {} : null;
     if (openSec[id] === undefined) openSec[id] = isCalc ? "formula" : lv ? "query" : "result";
     var head = h("div", { "class": "src-head" }, [
-      iconBtn("prev", T.backTo.replace("{s}", trail.length ? sourceTitle(trail[trail.length - 1]) : T.sources), function () {
-        var back = trail.pop();
-        if (back) { picked = { id: back }; renderSources(); return; }
-        picked = null; root.querySelectorAll(".dash-picked").forEach(function (n) { n.classList.remove("dash-picked"); }); renderSources();
-      }),
+      iconBtn("prev", T.backTo.replace("{s}", function () { return trail.length ? sourceTitle(trail[trail.length - 1]) : T.sources; }), backInSources),
       h("span", { style: "flex:1" }),
-      h("span", { "class": "src-fresh", text: freshOf(id) }),
-      lv ? iconBtn("refresh", T.refreshSrc, function () { loadLive(id); renderSources(); }) : null,
       iconBtn("close", T.close, function () { toggleSources(false); })
     ]);
+    var fresh = freshOf(id);
     var desc = d.description || "";
     var longDesc = desc.length > 150;
     var top = h("div", { "class": "src-top" }, [
       h("div", { "class": "src-title-row" }, [h("b", { "class": "src-title", text: sourceTitle(id) }),
-        lv ? iconBtn("pencil", T.editQuery, function () { editing = editing === id ? null : id; openSec[id] = "query"; renderSources(); }) : null]),
+        lv ? iconBtn("pencil", T.editQuery, function () { editing = queryOpen(id) ? null : id; dropDraft(textDraft, id); openSec[id] = "query"; renderSources(); }) : null]),
       desc ? h("p", { "class": "src-desc" + (longDesc && !descOpen[id] ? " clamped" : ""), text: desc }) : null,
       longDesc ? h("button", { "class": "src-more", type: "button", text: descOpen[id] ? T.showLess : T.showMore,
-        onclick: function () { descOpen[id] = !descOpen[id]; renderSources(); } }) : null
+        onclick: function () { descOpen[id] = !descOpen[id]; renderSources(); } }) : null,
+      fresh || lv ? h("div", { "class": "src-fresh" }, [h("span", { html: kit.icon("history") }), h("span", { text: fresh }),
+        lv ? iconBtn("refresh", T.refreshSrc, function () { loadLive(id); renderSources(); }) : null]) : null
     ]);
     var warn = [];
-    if (r.status !== "ok" && r.status !== "loading") {
-      var said = String(r.message || r.status);
+    var bad = failureOf(id), ask = askOf(id, bad);
+    if (ask) warn.push(h("div", { "class": "src-fail src-ask" }, [h("b", { text: ask.text }), h("div", { "class": "src-actions" }, ask.actions)]));
+    else if (bad) {
+      var said = String(bad.message || bad.status);
       warn.push(h("div", { "class": "src-fail" }, [
         h("b", { text: isCalc ? T.whyNotRun : T.whyNot }),
         h("div", { "class": "src-kv-k", style: "margin-top:6px", text: T.errorSaid }),
         codeBlock(id + ":e", said),
         h("div", { "class": "src-actions" }, [
           kit.labelled(kit.button(T.askFix, "sparkle", function () {
-            if (window.hermes && window.hermes.send) window.hermes.send(T.fixMsg.replace("{t}", sourceTitle(id)).replace("{id}", id).replace("{m}", said.slice(0, 600)), { dataset: id, failed: true }).catch(function () {});
+            if (window.hermes && window.hermes.send) window.hermes.send(T.fixMsg.replace("{t}", function () { return sourceTitle(id); }).replace("{id}", id).replace("{m}", function () { return said.slice(0, 600); })).catch(function () {});
           }), T.askFix),
           kit.labelled(kit.button(T.copyError, "copy", function () { copyText(said); }), T.copyError),
           lv ? kit.labelled(kit.button(T.retry, "refresh", function () { loadLive(id); renderSources(); }), T.retry) : null
@@ -989,7 +1329,7 @@
     if (!isCalc && isStale(d)) warn.push(h("p", { "class": "src-warn", text: T.stale + (d.schedule ? " · " + d.schedule : "") }));
     if (!isCalc && !marked(id)) warn.push(h("p", { "class": "src-meta", text: used[id] ? T.notmarked : T.nothingUses }));
     var secs = [];
-    if (lv) secs.push(section(id, "query", T.query, function () { return editing === id ? [queryEditor(id, d)] : argInputs(id, d); }));
+    if (lv) secs.push(section(id, "query", T.query, function () { return [newerNotice(id, d)].concat(queryOpen(id) ? queryEditor(id, d) : argInputs(id, d)); }));
     if (!isCalc && d.source && d.source.kind === "file") secs.push(section(id, "file", T.file, function () {
       return [h("p", { "class": "src-tool" }, [h("code", { text: d.source.path || "" })])].concat(replaceFile(id, d));
     }));
@@ -1007,6 +1347,27 @@
     return [head, h("div", { "class": "src-detail" }, [top].concat(warn, secs))];
   }
 
+  /** From a source to the one it was opened from, or to the list. */
+  function backInSources() {
+    var back = trail.pop();
+    picked = back ? { id: back } : null;
+    if (!back) root.querySelectorAll(".dash-picked").forEach(function (n) { n.classList.remove("dash-picked"); });
+    renderSources();
+  }
+  /** Escape in the panel: one level out, then the panel itself. */
+  function leavePanel() {
+    if (panelMode === "history" && histPicked !== null) { histPicked = null; renderPanel(); }
+    else if (panelMode === "sources" && picked) backInSources();
+    else { toggleSources(false); srcBtn.focus(); return; }
+    enterPanel(true);
+  }
+  /** The panel opened or changed under the keyboard: the focus goes in. */
+  function enterPanel(always) {
+    var at = document.activeElement;
+    if (!drawer || !(always || at.matches(":focus-visible"))) return;
+    if (always || !drawer.contains(at)) drawer.querySelector("button").focus();
+  }
+  function showSourceOf(id) { toggleSources(true); openSource(id); }
   var trail = [];
   function openSource(id, hit, fromDetail) {
     if (fromDetail && picked && picked.id !== id) trail.push(picked.id); else if (!fromDetail) trail = [];
@@ -1014,13 +1375,13 @@
     if (hit && (hit.field || hit.where || hit.row != null)) openSec[id] = "result";
     renderSources();
     if (drawer) drawer.scrollTop = 0;
+    if (!fromDetail) enterPanel();
   }
 
   function renderSources() {
     if (!drawer) return;
-    if (panelMode !== "sources") { showFed(null); return renderPanel(); }
-    drawer.replaceChildren.apply(drawer, (picked ? renderDetail(picked.id) : renderList()).filter(Boolean));
-    showFed(picked ? picked.id : null);
+    showFed(panelMode === "sources" && picked ? picked.id : null);
+    renderPanel();
   }
   // ------------------------------------------------------------------ History (inside the dashboard)
   var panelMode = "sources", histPicked = null, histList = null, histDiff = {}, histOpen = {}, latestVersion = C.version;
@@ -1035,28 +1396,30 @@
   function summaryText(sm, versions) {
     if (!sm) return "";
     if (sm.what === "created") return T.hCreated;
-    if (sm.what === "restored") {
+    if (sm.what === "kept") return T.hKept;
+    if (sm.what === "described") return sm.text;
+    if (sm.what === "restored" || sm.what === "again") {
       var v = (versions || []).filter(function (x) { return x.n === sm.restored; })[0];
       var d = v && v.at ? new Date(v.at * 1000) : null;
-      return T.hRestored.replace("{when}", d ? kit.date(d, true) : "v" + sm.restored);
+      return (sm.what === "again" ? T.hAgain : T.hRestored).replace("{when}", d ? kit.date(d, true) : "v" + sm.restored);
     }
     var th = sm.things || [];
     if (!th.length) return T.hNoChange;
     if (th.length === 1) {
       var t = th[0];
-      if (t.t === "source") return (t.kind === "added" ? T.hAdded : t.kind === "removed" ? T.hRemoved : T.hEditedX).replace("{name}", t.name);
+      if (t.t === "source") return (t.kind === "added" ? T.hAdded : t.kind === "removed" ? T.hRemoved : T.hEditedX).replace("{name}", function () { return t.name; });
       if (t.t === "page") return T.hEditedPage;
       if (t.t === "filters") return T.hEditedFilters;
       if (t.t === "title") return T.hEditedTitle;
       if (t.t === "look") return T.hEditedLook;
       if (t.t === "sources") return T.hEditedSources.replace("{n}", t.n);
-      if (t.t === "files") return t.name ? T.hEditedX.replace("{name}", t.name) : T.hEditedFiles.replace("{n}", t.n);
+      if (t.t === "files") return t.name ? T.hEditedX.replace("{name}", function () { return t.name; }) : T.hEditedFiles.replace("{n}", t.n);
     }
     var names = th.map(function (t) {
       return t.t === "page" ? T.hThePage : t.t === "source" ? t.name : t.t === "sources" ? T.hNSources.replace("{n}", t.n)
         : t.t === "filters" ? T.hTheFilters : t.t === "title" ? T.hTheTitle : t.t === "look" ? T.hTheLook : T.hNFiles.replace("{n}", t.n);
     });
-    return T.hEditedMany.replace("{things}", names.slice(0, -1).join(", ") + " " + T.and + " " + names[names.length - 1]);
+    return T.hEditedMany.replace("{things}", function () { return names.slice(0, -1).join(", ") + " " + T.and + " " + names[names.length - 1]; });
   }
   function loadHistory() {
     if (!window.hermes || !window.hermes.history) { histList = []; renderPanel(); return; }
@@ -1103,7 +1466,9 @@
             function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
         }), T.hRestore)
       ]),
-      v.current ? null : h("p", { "class": "src-meta", style: "margin:8px 0 0", text: T.hRestoreHint })
+      v.current ? null : h("p", { "class": "src-meta", style: "margin:8px 0 0", text: T.hRestoreHint }),
+      // The host's version bar says which version shows (Back, Restore); only the dashboard knows its data is today's.
+      !v.current && n === shownVersion ? h("p", { "class": "src-meta", style: "margin:8px 0 0", text: T.hEarlier }) : null
     ]);
     var d = histDiff[n];
     if (d === undefined && window.hermes && window.hermes.history) {
@@ -1126,33 +1491,29 @@
   }
   function renderPanel(err) {
     if (!drawer) return;
-    var kids = panelMode === "history" ? renderHistory(err) : picked ? renderDetail(picked.id) : renderList();
-    drawer.replaceChildren.apply(drawer, kids.filter(Boolean));
+    if (pressing) { panelLater = function () { renderPanel(err); }; return; }
+    kit.keepFocus(drawer, function () {
+      drawer.replaceChildren.apply(drawer, (panelMode === "history" ? renderHistory(err) : picked ? renderDetail(picked.id) : renderList()).filter(Boolean));
+    });
   }
   function toggleHistory(on) {
     var open = on === undefined ? !(srcOpen && panelMode === "history") : on;
     if (!open) { panelMode = "sources"; toggleSources(false); return; }
     panelMode = "history"; histList = null;
     toggleSources(true, true);
+    setTimeout(enterPanel, 0); // the View menu gives the focus back to its button first
     loadHistory();
   }
-  // An earlier version shows with today's data, and says so.
-  var verBar = null;
-  function versionBar() {
-    var old = shownVersion !== latestVersion;
-    if (!old || C.thumb) { if (verBar) { verBar.remove(); verBar = null; } return; }
-    var box = h("div", { "class": "dash-notice dash-version-bar" }, [
-      h("span", { style: "flex:1;min-width:0", text: T.hEarlier }),
-      kit.labelled(kit.button(T.hBackLatest, "refresh", function () { window.hermes.history.show(null, panelMode === "history" && srcOpen ? "history" : null); }), T.hBackLatest)
-    ]);
-    if (verBar) verBar.replaceWith(box); else root.parentNode.insertBefore(box, root);
-    verBar = box;
-  }
+  // An earlier version on screen: the host draws its own bar for it (Back, Restore), so the dashboard draws none.
   if (window.hermes && window.hermes.on) {
     window.hermes.on("versions", function (d) {
       if (d && typeof d.latest === "number") latestVersion = d.latest;
       if (d && typeof d.shown === "number") shownVersion = d.shown;
-      versionBar();
+      if (!editable || editableNow()) return;
+      // An earlier version is looked at, not edited: the host's bar over it has Back and Restore.
+      editor.setMode(false); setProps(false);
+      statusEl.textContent = T.oldVersion;
+      drawChrome();
     });
     window.hermes.on("open-panel", function (d) {
       if (!d) return;
@@ -1161,9 +1522,10 @@
   }
 
   var editing = null;
+  function queryOpen(id) { return editing === id || id in textDraft; }
   function queryEditor(id, d) {
     var ta = h("textarea", { "class": "src-edit", spellcheck: "false", rows: "10" });
-    ta.value = JSON.stringify(d.source.args || {}, null, 2);
+    ta.value = id in textDraft ? textDraft[id] : JSON.stringify(d.source.args || {}, null, 2);
     var msg = h("p", { "class": "src-meta", text: T.editHint });
     var testOut = h("div", { "class": "src-test" });
     var histBox = h("div", { "class": "src-hist", hidden: true });
@@ -1187,7 +1549,7 @@
         else if (r.status === "ok") testOut.appendChild(h("pre", { text: JSON.stringify(r.answer, null, 2).slice(0, 4000) }));
       }).catch(function (e) { msg.textContent = String(e && e.message || e); });
     }
-    ta.addEventListener("input", function () { if (tested !== null && ta.value !== tested) { testOut.classList.add("stale"); msg.textContent = T.testStale; } });
+    ta.addEventListener("input", function () { if (msg.textContent === T.saving) msg.textContent = T.editHint; draftBegun(id); textDraft[id] = ta.value; keepDrafts(); if (tested !== null && ta.value !== tested) { testOut.classList.add("stale"); msg.textContent = T.testStale; } });
     function showHistory() {
       if (!histBox.hidden) { histBox.hidden = true; return; }
       if (!window.hermes || !window.hermes.dataset || !window.hermes.dataset.history) { msg.textContent = T.noBridge; return; }
@@ -1203,35 +1565,25 @@
       }).catch(function (e) { msg.textContent = String(e && e.message || e); });
     }
     function save() {
-      var args;
-      try { args = JSON.parse(ta.value); } catch (e) { msg.textContent = T.badJson + ": " + e.message; return; }
-      if (!args || typeof args !== "object" || Array.isArray(args)) { msg.textContent = T.badJson; return; }
-      if (!window.hermes || !window.hermes.dataset || !window.hermes.dataset.edit) { msg.textContent = T.noBridge; return; }
+      var args = parse();
+      if (!args || newerThan(id) || tooLate === id) return;
       msg.textContent = T.saving;
-      window.hermes.dataset.edit(id, args, C.version).then(function (r) {
-        if (r && r.conflict) { msg.textContent = T.conflict; return; }
-        C.version = r.version;
-        d.source.args = args;
-        editing = null;
-        delete live[id];
-        loadLive(id); // saved by the user, so already approved (unless approval is required)
-        kit.toast(T.querySaved, 0, "success");
-        renderSources();
-      }).catch(function (e) { msg.textContent = String(e && e.message || e); });
+      saveArgs(id, args, function (why) { msg.textContent = why; });
     }
     ta.addEventListener("keydown", function (e) { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); } });
     return h("div", {}, [ta, msg, h("div", { "class": "src-actions" }, [
       kit.labelled(kit.button(T.test, "play", test, T.test), T.test),
-      kit.labelled(kit.button(T.save, "", save, T.save), T.save),
+      newerThan(id) || tooLate === id ? null : kit.labelled(kit.button(T.save, "", save, T.save), T.save),
       kit.labelled(kit.button(T.history, "notes", showHistory, T.history), T.history),
-      kit.labelled(kit.button(T.cancel, "", function () { editing = null; renderSources(); }, T.cancel), T.cancel)
+      kit.labelled(kit.button(T.cancel, "", function () { editing = null; dropDraft(textDraft, id); renderSources(); }, T.cancel), T.cancel)
     ]), histBox, testOut]);
   }
 
+  /** The panel (Sources, History or Properties) takes its room at the page's side; on a narrow page it is a sheet over its
+   *  lower half (dashboard.css). */
   function placePanel() {
-    var side = srcOpen && innerWidth > 900 ? "min(420px, 100%)" : "";
-    document.getElementById("dash-main").style.marginRight = side;
-    bar.style.marginRight = side;
+    document.body.classList.toggle("dash-docked", srcOpen || propsOn);
+    editor.place();
   }
   window.addEventListener("resize", placePanel);
   function toggleSources(on, keepMode) {
@@ -1239,22 +1591,29 @@
     if (!keepMode && want) panelMode = "sources";
     srcOpen = want;
     if (!srcOpen) panelMode = "sources";
+    if (srcOpen) setProps(false);
     if (srcOpen && !drawer) { drawer = h("aside", { "class": "kit-drawer dash-drawer", "aria-label": T.sources }); document.body.appendChild(drawer); }
     if (!srcOpen && drawer) { drawer.remove(); drawer = null; picked = null; showFed(null); }
     document.documentElement.setAttribute("data-dash-mode", srcOpen && panelMode === "sources" ? "data" : "page");
-    srcBtn.setAttribute("aria-pressed", String(srcOpen && panelMode === "sources"));
-    histBtn.setAttribute("aria-pressed", String(srcOpen && panelMode === "history"));
+    pressed(srcBtn, srcOpen && panelMode === "sources");
     sendView();
-    // The panel runs the frame's full height beside the page; the bar stops at its edge.
-    document.documentElement.toggleAttribute("data-dash-panel", srcOpen);
     placePanel();
     if (srcOpen) renderSources();
     redraw();
   }
 
+  // Enter does what a click does on a figure the keyboard reached.
+  root.addEventListener("keydown", function (e) {
+    var figure = e.key === "Enter" && inSources() && !editor.on() && e.target.closest("[data-source]");
+    if (!figure || e.target.closest("a, button, input, select, textarea")) return;
+    e.preventDefault(); e.stopPropagation();
+    e.target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  }, true);
+  function inSources() { return srcOpen && panelMode === "sources"; }
+
   // In data mode a click on a marked element opens its source, the clicked cell lit.
   root.addEventListener("click", function (e) {
-    if (!srcOpen || panelMode !== "sources") return;
+    if (!inSources() || editor.on()) return;
     var m = e.target.closest && e.target.closest("[data-source]");
     if (!m) return;
     e.preventDefault(); e.stopPropagation();
@@ -1279,75 +1638,249 @@
     openSource(ids[0], { field: field, where: where.length ? where : null, row: row != null ? +row : null });
   }, true);
 
+  function drawAllRows() { root.querySelectorAll(".c-table").forEach(function (table) { table.dashAllRows(); }); }
   function snapshot() {
+    editor.stopTyping();
+    drawAllRows();
     var doc = document.documentElement.cloneNode(true);
-    doc.querySelectorAll("script, #dash-bar, .kit-drawer, .kit-toast, .kit-menu").forEach(function (n) { n.remove(); });
-    doc.removeAttribute("data-dash-mode");
+    window.dashExport.writeState(document.documentElement, doc);
+    if (fedStyle) doc.querySelectorAll("style")[Array.prototype.indexOf.call(document.querySelectorAll("style"), fedStyle)].textContent = "";
+    doc.querySelectorAll(".dash-picked").forEach(function (n) { n.classList.remove("dash-picked"); });
+    doc.querySelectorAll("script, #dash-bar, #dash-props, .dash-pill, .dash-tools, .dash-grip, .dash-start, .kit-drawer, .kit-toast, .kit-menu, .dc-pop, .dc-find, .c-tip, .src-modal").forEach(function (n) { n.remove(); });
+    ["data-dash-mode", "data-dash-editing"].forEach(function (name) { doc.removeAttribute(name); });
+    doc.querySelectorAll("[data-dash-on]").forEach(function (n) { n.removeAttribute("data-dash-on"); });
+    doc.querySelector("body").removeAttribute("class");
     var head = doc.querySelector("head");
     head.insertBefore(h("meta", { "http-equiv": "Content-Security-Policy", content: "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:" }), head.firstChild);
-    var main = doc.querySelector("#dash-main");
-    if (main) main.style.marginRight = "";
     var foot = h("p", { style: "margin:24px var(--dash-gutter,24px);font-size:12px;color:var(--color-fg-muted)",
       text: (C.title || "") + " · " + kit.date(new Date(), true) + (L === "hu" ? " · a számok nem frissülnek" : " · numbers do not update") });
     (doc.querySelector("#dash-main") || doc.querySelector("body")).appendChild(foot);
     return "<!doctype html>\n" + doc.outerHTML;
   }
 
-  function exportJson() {
-    var out = { version: 1, title: C.title, exported_at: new Date().toISOString(), inputs: params, sources: [] };
-    Object.keys(datasets).forEach(function (id) {
-      var r = get(id), d = datasets[id];
-      out.sources.push({ id: id, title: d.title || id, description: d.description || "", status: r.status,
-        columns: r.columns || [], rows: r.rows || [], as_of: d.updated && d.updated.at || null });
+  /** The source and all it is reckoned from, each once. */
+  function madeOf(id) {
+    var ids = [id];
+    for (var i = 0; i < ids.length; i++) if (calcs[ids[i]]) calcs[ids[i]].inputs.forEach(function (input) { if (ids.indexOf(input) < 0) ids.push(input); });
+    return ids;
+  }
+  var EXPORT_WAIT_MS = 2 * 60 * 1000;
+  /** A source read to its end, whether the page uses it or not. -> a promise of what compute() gives, never "loading":
+   *  one without an answer for EXPORT_WAIT_MS is an error, gaveUp. */
+  function wholeSource(id) {
+    var needed = madeOf(id), began = Date.now();
+    return new Promise(function (done) {
+      (function look() {
+        var before = Object.assign({}, used), r = get(id);
+        Object.keys(used).forEach(function (k) { if (!before[k]) delete used[k]; }); // read for a file, not by the page
+        if (r.status !== "loading" && !needed.some(function (k) { return live[k] && live[k].running; })) done(r);
+        else if (Date.now() - began > EXPORT_WAIT_MS) done({ status: "error", message: T.noAnswer, gaveUp: true });
+        else setTimeout(look, 100);
+      })();
     });
-    out.html = kit.fileText((spec && spec.page) || "index.html");
-    return JSON.stringify(out, null, 2);
+  }
+  function allIds() { return Object.keys(datasets).concat(Object.keys(calcs)); }
+  function whyNoRows(id, r) { return T.notExported.replace("{s}", function () { return sourceTitle(id); }).replace("{why}", function () { return r.status === "connect" ? T.allowFirst : r.message || r.status; }); }
+  /** These read to their end; the person is told which gave no answer. */
+  function wholeSources(ids) {
+    return Promise.all(ids.map(wholeSource)).then(function (results) {
+      var silent = ids.filter(function (id, i) { return results[i].gaveUp; });
+      if (silent.length) kit.toast(silent.map(function (id) { return whyNoRows(id, { message: T.noAnswer }); }).join(" "), 0, "error");
+      return results;
+    });
+  }
+  function exportCsv(id) {
+    return wholeSource(id).then(function (r) {
+      if (r.status !== "ok") throw new Error(whyNoRows(id, r));
+      return kit.download(id + ".csv", csvOf(r), "text/csv");
+    });
+  }
+  function exportJson() {
+    return wholeSources(allIds()).then(function (results) {
+      var sources = allIds().map(function (id, i) {
+        var r = results[i], d = datasets[id] || calcs[id], table = tableOf(r), at = live[id] && live[id].at;
+        return { id: id, title: d.title || id, description: d.description || "", inputs: d.inputs, status: r.status, message: r.message, stale: r.stale || undefined,
+          columns: table.columns || [], rows: table.rows || [], as_of: at ? new Date(at * 1000).toISOString() : d.updated && d.updated.at || null };
+      });
+      editor.stopTyping();
+      return kit.download(kit.slug(C.title) + ".json", JSON.stringify({ version: 1, title: C.title, exported_at: new Date().toISOString(), inputs: params, sources: sources,
+        layout: spec && spec.layout, html: kit.fileText((spec && spec.page) || "index.html") }, null, 2), "application/json");
+    });
+  }
+  async function exportZip() {
+    var fflate = await lib("fflate.umd.js", "fflate"), files = {}, missing = [], ids = allIds(), results = await Promise.all(ids.map(wholeSource));
+    results.forEach(function (r, i) {
+      if (r.status === "ok") files[ids[i] + ".csv"] = fflate.strToU8(csvOf(r)); else missing.push(whyNoRows(ids[i], r));
+    });
+    if (missing.length) kit.toast(missing.join(" "), 0, "error");
+    if (Object.keys(files).length) await kit.download(kit.slug(C.title) + ".zip", new Blob([fflate.zipSync(files)], { type: "application/zip" }), "application/zip");
+  }
+  /** The page as a picture, once what it reads is there. */
+  async function pagePicture() {
+    await wholeSources(Object.keys(used));
+    editor.stopTyping();
+    showFed(null);
+    var picked = root.querySelector(".dash-picked"), on = root.querySelector("[data-dash-on]");
+    if (picked) picked.classList.remove("dash-picked");
+    if (on) on.removeAttribute("data-dash-on");
+    try { return await window.dashExport.capture(document.getElementById("dash-main"), function () {
+      drawNow();
+      if (document.documentElement.hasAttribute("data-dash-export")) drawAllRows();
+    }); }
+    finally { if (picked) picked.classList.add("dash-picked"); if (on) on.setAttribute("data-dash-on", ""); renderSources(); }
+  }
+  async function exportPng() {
+    var made = await window.dashExport.png(await pagePicture());
+    await kit.download(kit.slug(C.title) + ".png", made.blob, "image/png");
+    if (made.reduced) kit.toast(T.tooLong);
+  }
+  async function exportPdf() {
+    var PDFLib = await lib("pdf-lib.min.js", "PDFLib"), bytes = await window.dashExport.pdf(await pagePicture(), PDFLib, C.title || "Dashboard");
+    await kit.download(kit.slug(C.title) + ".pdf", new Blob([bytes], { type: "application/pdf" }), "application/pdf");
+  }
+  function lib(name, global) {
+    if (window[global]) return Promise.resolve(window[global]);
+    if (!window.hermes || !window.hermes.vendor) return Promise.reject(new Error(T.noLib));
+    return window.hermes.vendor(name).then(function (source) { (0, eval)(source + "\n//# sourceURL=vendor/" + name); return window[global]; });
+  }
+  /** Runs an export: said while it works, and what stopped it. */
+  function exporting(run) {
+    statusEl.textContent = T.exporting;
+    return Promise.resolve().then(run).catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); })
+      .then(function () { if (statusEl.textContent === T.exporting) statusEl.textContent = ""; });
   }
 
-  // The same bar on every dashboard (the page below it is the agent's): refresh and how fresh the
-  // numbers are on the left, the Sources panel on the right. Exports sit in the host's toolbar.
-  var freshEl = h("span", { "class": "dash-fresh" });
-  var srcBtn = kit.button("", "panel", function () { toggleSources(); }, T.sources);
-  var exportList = [
-    { id: "snapshot", label: T.snap, run: function () { kit.download(kit.slug(C.title) + ".html", snapshot(), "text/html"); } },
-    { id: "json", label: T.json, run: function () { kit.download(kit.slug(C.title) + ".json", exportJson(), "application/json"); } }
-  ].concat(Object.keys(datasets).map(function (id) {
-    return { id: "csv:" + id, label: T.csvOf + ": " + (datasets[id].title || id),
-      run: function () { kit.download(id + ".csv", "\ufeff" + toCsv(get(id)), "text/csv"); } };
-  }));
-  bar.className = "kit-bar dash-bar";
-  var histBtn = kit.button("", "history", function () { toggleHistory(); }, T.history);
-  var full = false;
-  function setFull(v) {
-    full = v;
-    if (window.hermes && window.hermes.fullscreen) window.hermes.fullscreen(full).catch(function () {});
-    fullBtn.setAttribute("aria-pressed", String(full)); fullBtn.title = full ? T.exitFull : T.fullScreen;
+  // The same row on every dashboard, as on the other types: how fresh the numbers are at the left; Properties, Sources and
+  // Comment at the right. What works on the page (Edit, new tiles, Ask Hermes) is in the bar at its foot.
+  function cbtn(html, title, fn, cls) {
+    var b = h("button", { type: "button", "class": "kit-btn" + (cls ? " " + cls : ""), title: title, "aria-label": title, html: html });
+    b.addEventListener("click", fn);
+    return b;
   }
-  var fullBtn = kit.button("", "expand", function () { setFull(!full); }, T.fullScreen);
-  fullBtn.setAttribute("aria-pressed", "false");
-  // Esc leaves full screen (a menu or a dialog open takes its Esc first)
-  document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && full && !e.defaultPrevented && !document.querySelector(".kit-menu")) { e.preventDefault(); setFull(false); }
-  });
-  if (window.hermes && window.hermes.on) window.hermes.on("present-exit", function () { full = false; fullBtn.setAttribute("aria-pressed", "false"); fullBtn.title = T.fullScreen; });
+  function pressed(b, on) { b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); }
+  function words(icon, text) { return kit.icon(icon) + "<span>" + kit.esc(text) + "</span>"; }
+  function sep() { return h("span", { "class": "dash-sep" }); }
+  var EXPORTS_MAX = 12, exportList = [], exportsSaid = ""; // as many as the host's dialog lists; every source's CSV is in Sources too
+  function exportsNow() {
+    var ids = allIds(), list = [
+      { id: "pdf", label: T.pdf, run: exportPdf }, { id: "png", label: T.png, run: exportPng },
+      { id: "snapshot", label: T.snap, run: function () { return kit.download(kit.slug(C.title) + ".html", snapshot(), "text/html"); } },
+      { id: "json", label: T.json, group: T.dataOf, run: exportJson }];
+    if (list.length + ids.length > EXPORTS_MAX) list.push({ id: "zip", label: T.zip, group: T.dataOf, run: exportZip });
+    return list.concat(ids.slice(0, EXPORTS_MAX - list.length).map(function (id) { return { id: "csv:" + id, label: T.csvOf + ": " + sourceTitle(id), group: T.dataOf, run: function () { return exportCsv(id); } }; }))
+      .map(function (x) { return Object.assign(x, { run: exporting.bind(null, x.run) }); });
+  }
+  /** The exports told to the host, again when the page's code brought a calculation. */
+  function offerExports() {
+    if (C.thumb) return;
+    var list = exportsNow(), said = JSON.stringify(list);
+    if (said === exportsSaid) return;
+    exportList = list; exportsSaid = said;
+    kit.exports(exportList).then(function (hosted) { expBtn.hidden = hosted; });
+  }
+  var expBtn = cbtn(kit.icon("download"), T.exp, function () { kit.menu(expBtn, exportList.map(function (x) { return { label: x.label, onClick: x.run }; })); });
+  expBtn.hidden = true; // the host's title menu has Export; the button is for a page without that host
+
+  // View: in the host's title menu
+  var full = false;
+  function setFull(on) {
+    full = on;
+    if (window.hermes && window.hermes.fullscreen) window.hermes.fullscreen(on).catch(function () {});
+    sayViewCommands();
+  }
+  var toolsHidden = false;
+  function hideTools(on) { toolsHidden = on; drawChrome(); }
+  function viewItems() {
+    return [{ id: "full", label: T.fullScreen, on: full, onClick: function () { setFull(!full); } },
+      { id: "history", label: T.history, on: srcOpen && panelMode === "history", onClick: function () { toggleHistory(); } }]
+      .concat(editableNow() ? [{ id: "tools", label: T.hideTools, keys: "Ctrl+Alt+H", on: toolsHidden, onClick: function () { hideTools(!toolsHidden); } }] : []);
+  }
+  var viewSaid = "";
+  function sayViewCommands() {
+    if (C.thumb || !window.hermes || !window.hermes.chrome) return;
+    var commands = viewItems().map(function (x) { return { id: x.id, label: x.label, keys: x.keys, on: x.on }; });
+    if (JSON.stringify(commands) === viewSaid) return;
+    viewSaid = JSON.stringify(commands);
+    window.hermes.chrome({ view: commands }).catch(function () {});
+  }
+  if (window.hermes && window.hermes.on) {
+    window.hermes.on("view-command", function (d) {
+      var asked = viewItems().filter(function (x) { return d && x.id === d.id; })[0];
+      if (asked) asked.onClick();
+    });
+    window.hermes.on("present-exit", function () { full = false; sayViewCommands(); });
+  }
   // "Run every live query again": only where a dataset is read from a connector (a stored call or query) it can run
   // again; data from a file or written in shows only when it was updated.
-  var refreshBtn = kit.button("", "refresh", function () { refreshLive(); gen++; redraw(); }, T.refreshAll);
-  function syncRefresh() { if (refreshBtn) refreshBtn.hidden = !liveIds().length; }
+  var refreshBtn = cbtn(kit.icon("refresh"), T.refreshAll, function () { refreshLive(); gen++; redraw(); });
+  function syncRefresh() { refreshBtn.hidden = !liveIds().length; }
   syncRefresh();
-  bar.append(refreshBtn, freshEl,
-    h("span", { style: "flex:1" }), histBtn, fullBtn, srcBtn);
-  kit.exports(exportList).then(function (hosted) {
-    if (hosted) return;
-    var own = kit.labelled(kit.button(T.exp, "download", function () {
-      kit.menu(own, exportList.map(function (x) { return { label: x.label, onClick: x.run }; }));
-    }), T.exp);
-    bar.insertBefore(own, srcBtn);
+  var freshEl = h("span", { "class": "dash-fresh" });
+  var statusEl = h("span", { "class": "dash-status", "aria-live": "polite" });
+  var saveBtn = kit.labelled(kit.button(T.save, "", function () { saves.save(); }, T.save), T.save);
+  saveBtn.classList.add("dash-save"); saveBtn.hidden = true;
+  var propsBtn = cbtn(kit.icon("sliders"), T.props, function () { setProps(propsEl.hidden); });
+  var srcBtn = cbtn(kit.icon("data") + "<sub aria-hidden='true'>" + (Object.keys(datasets).length || "") + "</sub>", T.sources, function () { toggleSources(); enterPanel(); }, "dash-sources");
+  var commentControl = kit.commentControl();
+  bar.append.apply(bar, [refreshBtn, freshEl, h("span", { "class": "dash-gap" }), statusEl, saveBtn, expBtn, propsBtn, srcBtn].concat(commentControl ? [sep(), commentControl] : []));
+
+  // ------------------------------------------------------------------ the bar at the page's foot, the Properties card
+  var pointerBtn = cbtn(kit.icon("cursor"), T.pointer, function () { editor.setMode(false); });
+  var editBtn = cbtn(kit.icon("pencil"), T.edit, function () { var keyed = kit.openedByKeys(editBtn); editor.setMode(true); if (keyed) editor.enter(); });
+  var addBtn = cbtn(words("plus", T.addTile), T.addTile, function () { editor.stopTyping(); kit.menu(addBtn, editor.addItems()); }, "dash-words");
+  var askBtn = cbtn(words("sparkle", WORDS.ask), WORDS.ask, function () { editor.ask(); }, "dash-words dash-ask-btn");
+  askBtn.hidden = !(window.hermes && window.hermes.askHere);
+  var pill = h("div", { "class": "dash-pill", "data-comment-keep": "", role: "toolbar", "aria-label": T.modes }, [pointerBtn, editBtn, addBtn, askBtn]);
+  var tools = h("div", { "class": "dash-tools", "data-comment-keep": "", role: "toolbar", "aria-label": T.selection, hidden: true });
+  document.body.append(pill, tools);
+  [pill, tools].forEach(function (el) { el.addEventListener("mousedown", function (e) { e.preventDefault(); }); }); // the words being typed keep the keyboard
+
+  var propsEl = document.getElementById("dash-props"), propsOn = false;
+  propsEl.setAttribute("aria-label", T.props);
+  function setProps(on) {
+    if (on === propsOn) return;
+    if (on) { if (srcOpen) toggleSources(false); } else keepLook();
+    propsOn = on;
+    placePanel(); drawChrome(); drawProps();
+  }
+  function drawProps() { if (props) props.draw(); }
+  function drawChrome() {
+    var now = editableNow(), editing = editor.on();
+    propsBtn.hidden = !now; pill.hidden = !now || toolsHidden;
+    pressed(pointerBtn, !editing); pressed(editBtn, editing); pressed(propsBtn, propsOn);
+    addBtn.hidden = !editing || !!(kit.fileText(spec.page || "index.html") != null && !Array.isArray(spec.layout)); // an index.html's cards are Hermes' to write
+    propsEl.hidden = !propsOn;
+    document.body.classList.toggle("dash-editable", now);
+    editor.place();
+    sayViewCommands();
+    sendView();
+  }
+  document.addEventListener("keydown", function (e) {
+    var key = String(e.key).toLowerCase(), mod = e.ctrlKey || e.metaKey, field = e.target.closest && e.target.closest("input, textarea, select");
+    if (e.defaultPrevented || !spec) return;
+    if (mod && (key === "z" || key === "y") && editableNow() && !(field && e.isTrusted)) { e.preventDefault(); step(key === "z" && !e.shiftKey); return; } // the host's Undo is a key press of its own
+    if (mod && key === "s" && editable) { e.preventDefault(); editor.stopTyping(); keepLook(); saves.save(); return; }
+    if (mod && !e.shiftKey && !e.altKey && key === "f") { e.preventDefault(); finder.open(false); return; }
+    if (mod && !e.altKey && e.key === "\\") { e.preventDefault(); toggleSources(); return; }
+    if (mod && e.altKey && key === "h" && editableNow()) { e.preventDefault(); hideTools(!toolsHidden); return; }
+    if (mod && !e.altKey && e.key === "'" && !askBtn.hidden && !pill.hidden) { e.preventDefault(); editor.ask(); return; }
+    if (mod && e.altKey && key === "m" && window.hermes && window.hermes.pick) { e.preventDefault(); if (editor.tile() && window.hermes.comment) editor.comment(); else window.hermes.pick(); return; }
+    if (!document.querySelector(OPENED) && !modal && !field && editor.key(e)) { e.preventDefault(); return; }
+    if (e.key !== "Escape" || document.querySelector(OPENED)) return; // a menu or a popover open takes its Esc first
+    if (closeModal()) { /* the large result goes first */ }
+    else if (drawer && drawer.contains(e.target)) leavePanel();
+    else if (propsOn && propsEl.contains(e.target)) { setProps(false); propsBtn.focus(); }
+    else if (editor.escape()) { /* out of the words, the tile or the mode */ }
+    else if (propsOn) setProps(false);
+    else if (srcOpen) leavePanel();
+    else if (full) setFull(false);
+    else return;
+    e.preventDefault();
   });
 
   function freshness() {
     var ids = Object.keys(datasets).filter(function (id) { return used[id]; });
-    var busy = ids.some(function (id) { return live[id] && (live[id].running || live[id].status === "loading" || (live[id].cached && !live[id].revalidated && !C.thumb)); });
+    var busy = ids.some(function (id) { return live[id] && (live[id].running || live[id].status === "loading" || (live[id].cached && !live[id].revalidated && !C.thumb && spec.refresh !== "off")); });
     if (busy) return T.refreshing;
     var times = ids.map(function (id) {
       if (live[id] && live[id].at) return live[id].at * 1000;
@@ -1358,7 +1891,12 @@
     var oldest = Math.min.apply(null, times), sec = (Date.now() - oldest) / 1000;
     return T.updatedAgo + " " + (sec < 60 ? T.now : ago(oldest));
   }
-  function tickFresh() { freshEl.textContent = freshness(); }
+  /** How fresh the data is: beside Refresh where a source is live; else only in Sources' tooltip. */
+  function tickFresh() {
+    var words = freshness(), isLive = !refreshBtn.hidden;
+    freshEl.textContent = isLive ? words : "";
+    srcBtn.title = T.sources + (words && !isLive ? " · " + words : "");
+  }
   setInterval(tickFresh, 30000);
 
   // A source that failed (a connector down, a sign-in that expired) runs again when the viewer comes
@@ -1375,60 +1913,35 @@
   window.addEventListener("focus", retryFailed);
   document.addEventListener("visibilitychange", retryFailed);
 
-  // ------------------------------------------------------------------ select text, then Ask Hermes
-  var askBtn = null;
-  function hideAsk() { if (askBtn) { askBtn.remove(); askBtn = null; } }
-  document.addEventListener("mouseup", function (e) {
-    if (askBtn && askBtn.contains(e.target)) return;
-    setTimeout(function () {
-      hideAsk();
-      if (C.thumb || (srcOpen && panelMode === "sources") || document.documentElement.getAttribute("data-dash-editing") === "1") return;
-      var sel = window.getSelection(), text = sel ? String(sel).trim() : "";
-      if (!text || text.length > 800 || !sel.rangeCount) return;
-      var range = sel.getRangeAt(0);
-      if (!root.contains(range.commonAncestorContainer)) return;
-      var r = range.getBoundingClientRect();
-      var near = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
-      var place = near && near.closest ? near.closest("[id]") : null;
-      if (place === root || (place && !root.contains(place))) place = null;
-      var ask = h("button", { "class": "dash-ask-sel-b", type: "button", html: kit.icon("sparkle") + "<span>" + kit.esc(T.askAbout) + "</span>" });
-      var canEdit = !!(window.dashEdit && window.hermes && window.hermes.save);
-      var edit = canEdit ? h("button", { "class": "dash-ask-sel-b", type: "button", title: T.editPage, "aria-label": T.editPage,
-        html: kit.icon("pencil") + "<span>" + kit.esc(T.editAsk) + "</span>" }) : null;
-      askBtn = h("div", { "class": "dash-ask-sel", "data-comment-keep": "", role: "toolbar", style: "left:" + Math.max(8, Math.min(r.left, innerWidth - 260)) + "px;top:" + Math.max(8, r.top - 40) + "px" },
-        [ask, edit]);
-      if (edit) edit.addEventListener("click", function () {
-        hideAsk();
-        try { window.getSelection().removeAllRanges(); } catch (err) {}
-        if (srcOpen) toggleSources(false);
-        window.dashEdit.start();
-      });
-      ask.addEventListener("click", function () {
-        var msg = T.aboutSel + (place && place.id ? " (#" + place.id + ")" : "") + ": \u201c" + text.slice(0, 600) + "\u201d\n";
-        if (window.hermes && window.hermes.send) window.hermes.send(msg, { selection: text.slice(0, 600), place: place && place.id || null })
-          .then(function () { kit.toast(T.staged, 0, "success"); }, function () {});
-        hideAsk();
-        try { window.getSelection().removeAllRanges(); } catch (err) {}
-      });
-      document.body.appendChild(askBtn);
-    }, 0);
-  });
-  window.addEventListener("scroll", hideAsk, { passive: true });
+  // Load new data on a timer (dashboard.json "refresh"): only queries that already ran with the viewer's consent
+  // (an answer, or the last one kept) run again, never while the page is hidden; checked every 30 s and when it comes back in sight.
+  var lastAutoRun = Date.now();
+  function autoRefresh() {
+    if (C.thumb || !DK || !spec || !DK.refreshDue(spec.refresh, lastAutoRun, Date.now(), document.hidden)) return;
+    lastAutoRun = Date.now();
+    liveIds().forEach(function (id) { var st = live[id]; if (st && (st.status === "ok" || st.stale) && !st.running) loadLive(id); });
+  }
+  setInterval(autoRefresh, 30000);
+  document.addEventListener("visibilitychange", autoRefresh);
 
   // ------------------------------------------------------------------ view context (with the next chat message)
+  /** The filters set away from their defaults; one that was emptied: null. */
+  function filtersSet() {
+    var set = {};
+    Object.keys(Object.assign({}, paramDefaults, params)).forEach(function (name) {
+      if (JSON.stringify(params[name]) !== JSON.stringify(paramDefaults[name])) set[name] = params[name] === undefined ? null : params[name];
+    });
+    return set;
+  }
   function viewContext() {
     var place = kit.inView("#dash-root [id], #dash-root .c-h, #dash-root h1, #dash-root h2");
     var placeName = place ? (place.id || place.textContent.trim().slice(0, 60)) : null;
-    var filters = {};
-    Object.keys(params).forEach(function (k) {
-      if (JSON.stringify(params[k]) !== JSON.stringify(paramDefaults[k])) filters[k] = params[k];
-    });
     var failures = Object.keys(used).filter(function (id) {
       var s = statusOf(id).status;
       return /^(error|failed|reauth|absent|off|denied|refused|missing)$/.test(s);
     });
-    return { mode: srcOpen ? "data" : "page", place: placeName,
-      selected: picked ? [picked.id] : [], field: picked && picked.field || null, filters: filters,
+    return { mode: srcOpen ? "data" : editor.on() ? "edit" : "page", place: placeName, tile: editor.label(),
+      selected: picked ? [picked.id] : [], field: picked && picked.field || null, filters: filtersSet(),
       failed: failures.length, failures: failures.slice(0, 5).map(function (id) { return { id: id, label: datasets[id] && datasets[id].title || id }; }) };
   }
   function sendView() { kit.view(viewContext); }
@@ -1446,8 +1959,15 @@
     var r = cache[id] && cache[id].r, lv = live[id] || {};
     if (!used[id]) return { status: "unused" };
     if (!r) return { status: "loading" };
-    return { status: lv.status && lv.status !== "ok" && r.status !== "ok" ? lv.status : r.status, message: r.message || lv.message,
-      rows: (r.rows || []).length, ms: lv.ms, at: lv.at, cached: lv.cached };
+    return { status: lv.status && lv.status !== "ok" && (r.status !== "ok" || failureOf(id)) ? lv.status : r.status, message: r.message || lv.message,
+      rows: (r.rows || []).length, ms: lv.ms, at: lv.at, cached: lv.cached, stale: r.stale || (datasets[id] && isStale(datasets[id])) || undefined };
+  }
+  /** Whether a source's figures may go to Hermes: of a live one, or a calculation on one, only while its query is allowed. */
+  function mayTell(id) {
+    return madeOf(id).every(function (source) {
+      var st = live[source];
+      return !!calcs[source] || !isLive(datasets[source]) || (!!st && !/^(approval|declined|connect|denied|loading)$/.test(st.status));
+    });
   }
   function rowsForCheck(id) {
     var v = peek(id); // the check only reads them: no copy
@@ -1462,7 +1982,7 @@
       requestAnimationFrame(function () { requestAnimationFrame(function () {
         var out = window.dashCheck.run({ root: root, datasets: datasets, version: C.version, params: params,
           errors: Object.keys(errorLog).map(function (k) { return errorLog[k]; }),
-          statusOf: statusOf, rowsOf: rowsForCheck });
+          statusOf: statusOf, mayTell: mayTell, rowsOf: rowsForCheck });
         ["check", "runs"].forEach(function (kind) {
           var body = JSON.stringify(Object.assign({}, out[kind], { at: undefined }));
           if (body === lastSent[kind]) return;
@@ -1492,7 +2012,7 @@
         // The command is never drawn here: Hermes Desktop shows it in its own dialog, from the server.
         return h("div", { "class": "dash-conn-row" }, [
           h("div", { "class": "dash-conn-text" }, [
-            h("b", { text: T.deniedTitle.replace("{s}", c.server || "MCP") }),
+            h("b", { text: T.deniedTitle.replace("{s}", function () { return c.server || "MCP"; }) }),
             h("p", { text: T.deniedBody + " " + T.affected + ": " + c.ids.map(function (id) { return datasets[id].title || id; }).join(", ") })
           ]),
           window.hermes && window.hermes.allowlist ? kit.labelled(kit.button(T.howAllow, "data", function () {
@@ -1504,7 +2024,7 @@
       var title = c.status === "reauth" ? T.reauthTitle : c.status === "off" ? T.offTitle : T.absentTitle;
       return h("div", { "class": "dash-conn-row" }, [
         h("div", { "class": "dash-conn-text" }, [
-          h("b", { text: title.replace("{s}", c.server || "MCP") }),
+          h("b", { text: title.replace("{s}", function () { return c.server || "MCP"; }) }),
           h("p", { text: (c.status === "reauth" ? T.reauthBody : c.status === "off" ? T.offBody : T.absentBody) + " " +
             T.affected + ": " + c.ids.map(function (id) { return datasets[id].title || id; }).join(", ") })
         ]),
@@ -1520,25 +2040,30 @@
   var noticeEl = null, noticeDismissed = "";
   function failNotice() {
     var failedIds = Object.keys(used).filter(function (id) {
-      var r = cache[id] && cache[id].r;
-      return datasets[id] && r && /^(error|failed|refused|missing)$/.test(r.status);
+      var bad = failureOf(id);
+      return datasets[id] && bad && /^(error|failed|refused|missing)$/.test(bad.status);
     });
+    var kept = failedIds.length && failedIds.every(function (id) { return live[id] && live[id].stale; });
     var staleIds = Object.keys(used).filter(function (id) { return datasets[id] && isStale(datasets[id]); });
     var key = failedIds.join(",") + "|" + staleIds.join(",");
     if (C.thumb || (!failedIds.length && !staleIds.length) || key === noticeDismissed) { if (noticeEl) { noticeEl.remove(); noticeEl = null; } return; }
     var box = h("div", { "class": "dash-notice" + (failedIds.length ? " bad" : "") }, [
-      h("span", { "class": "dash-notice-text", text: failedIds.length ? T.someFailed : T.someStale }),
-      kit.labelled(kit.button(T.seeSources, "panel", function () { toggleSources(true); if (failedIds.length === 1) openSource(failedIds[0]); }), T.seeSources),
+      h("span", { "class": "dash-notice-text", text: kept ? T.notRefreshed : failedIds.length ? T.someFailed : T.someStale }),
+      failedIds.some(function (id) { return live[id]; }) ? kit.labelled(kit.button(T.retry, "refresh", function () { failedIds.forEach(function (id) { if (live[id]) loadLive(id); }); redraw(); }, T.retry), T.retry) : null,
+      kit.labelled(kit.button(T.seeSources, "data", function () { toggleSources(true); if (failedIds.length === 1) openSource(failedIds[0]); }), T.seeSources),
       failedIds.length ? kit.labelled(kit.button(T.askWhy, "sparkle", function () {
-        var list = failedIds.map(function (id) { var r = cache[id].r; return "“" + sourceTitle(id) + "” (" + id + "): " + String(r.message || r.status).slice(0, 200); }).join("; ");
-        if (window.hermes && window.hermes.send) window.hermes.send(T.whyMsg.replace("{list}", list), { datasets: failedIds }).catch(function () {});
-      }), T.askWhy) : null,
+        var list = failedIds.map(function (id) { var bad = failureOf(id) || {}; return "“" + sourceTitle(id) + "” (" + id + "): " + String(bad.message || bad.status).slice(0, 200); }).join("; ");
+        if (window.hermes && window.hermes.send) window.hermes.send(T.whyMsg.replace("{list}", function () { return list.slice(0, 3500); })).catch(function () {});
+      }), T.askWhy) : window.hermes && window.hermes.send ? kit.labelled(kit.button(T.askUpdate, "sparkle", function () {
+        window.hermes.send(T.staleMsg.replace("{list}", function () { return staleIds.map(function (id) { return "“" + sourceTitle(id) + "” (" + id + ")"; }).join(", ").slice(0, 3500); })).catch(function () {});
+      }), T.askUpdate) : null,
       kit.button("", "close", function () { noticeDismissed = key; failNotice(); }, T.close)
     ].filter(Boolean));
     if (noticeEl) noticeEl.replaceWith(box); else root.parentNode.insertBefore(box, root);
     noticeEl = box;
   }
   function banner() {
+    if (pressing) { drawLater = true; return; }
     connBanner();
     failNotice();
     var pending = liveIds().filter(function (id) { return live[id] && live[id].status === "approval"; });
@@ -1552,40 +2077,140 @@
         return h("li", {}, [h("code", { text: live[id].tool || datasets[id].source.tool }), " — " + (datasets[id].title || id)]);
       })),
       h("div", { "class": "src-actions" }, [
-        kit.labelled(kit.button(T.allow, "data", function () {
-          // One dialog in Hermes Desktop for all of them; the answer is given there, not by this click.
-          window.hermes.dataset.approve(pending, C.version)
-            .then(function (r) { if (r && r.allowed) pending.forEach(function (id) { loadLive(id); }); })
-            .catch(function (e) { kit.toast(String(e && e.message || e), 0, "error"); });
-        }), T.allow),
-        kit.labelled(kit.button(T.decline, "", function () {
-          pending.forEach(function (id) { live[id].status = "declined"; window.hermes.dataset.decline(id, C.version).catch(function () {}); });
-          gen++; redraw(); banner();
-        }), T.decline)
+        kit.labelled(kit.button(T.allow, "data", function () { approveSources(pending); }), T.allow),
+        kit.labelled(kit.button(T.decline, "", function () { declineSources(pending); }), T.decline)
       ])
     ]);
     if (bannerEl) bannerEl.replaceWith(box); else root.parentNode.insertBefore(box, root);
     bannerEl = box;
   }
 
-  // ------------------------------------------------------------------ Design: the look, Edit the page
-  var DK = window.dashDesignKit || null;
-  if (DK && spec && spec.look) DK.wear(spec.look);
+  // ------------------------------------------------------------------ the look, the editor, its saves
+  var DK = window.dashDesignKit;
+  if (spec && spec.look) DK.wear(spec.look);
 
-  function remount(html) {
+  /** The page drawn again from C.files, where it stood. */
+  function remount() {
+    var top = scrollY;
     document.querySelectorAll("style[data-page]").forEach(function (n) { n.remove(); });
     drawers.length = 0; drawFns = {};
     root.replaceChildren();
-    mountHtml(html, editPath() || "index.html", root);
-    gen++; redraw();
+    gen++; mount(); drawNow();
+    scrollTo(0, top);
+    editor.remounted();
   }
-  function editPath() {
-    if (spec && Array.isArray(spec.layout)) return null; // drawn from its layout: Hermes rewrites it to be edited by hand
-    var p = (spec && spec.page) || "index.html";
-    return kit.fileText(p) != null ? p : null;
+  /** One block's settings changed: it alone is drawn again. A filters row says what every tile shows. */
+  function blockChanged(index) {
+    if (spec.layout[index].type === "filters") { remount(); return; }
+    run(function () { redrawBlock(index); });
+    drawn();
+    editor.remounted();
   }
-  window.dashEdit = window.dashEditKit ? window.dashEditKit.init({ T: T, root: root, remount: remount, redraw: function () { gen++; redraw(); },
-    pagePath: editPath, isLatest: function () { return shownVersion === latestVersion; } }) : null;
+  /** What a tile can read: every dataset and calculation, whether the page uses it yet or not. A query that has not run
+   *  does not run for this: it has no columns yet. */
+  function sourcesNow() {
+    return Object.keys(datasets).concat(Object.keys(calcs)).map(function (id) {
+      var was = used[id], r = isLive(datasets[id]) && !live[id] ? {} : get(id);
+      if (!was) delete used[id];
+      return { id: id, title: sourceTitle(id), columns: r.columns || [], rows: r.rows || [] };
+    });
+  }
+  /** What is typed in a field of the card is put in (the look's fields make a draft), the drafts are kept. */
+  function endEdits() {
+    var field = document.activeElement;
+    if (field && field.matches("input, textarea")) field.blur();
+    keepLook(); storeDrafts();
+  }
+  var saves = window.kitSaves({ collect: changedFiles, typed: typedFiles, status: showStatus, conflict: T.conflict, opened: OPENED, canEdit: editableNow,
+    busy: function () { return editor.typing() || !!lookDraft || draftOpen(); },
+    finish: function () { card.closePop(false); editor.stopTyping(); endEdits(); },
+    saved: function () {
+      sameVersion();
+      if (!saves.pending()) afterSave.splice(0).forEach(function (run) { run(); });
+    } });
+  function sameVersion() { latestVersion = shownVersion = C.version; } // the page's own edit is the version it shows
+
+  function text(value) { return value == null ? "" : String(value); }
+  var card = window.kitCard({ logic: Object.assign({}, window.designLogic), words: WORDS, shared: text, computed: text, bound: function () { return false; }, redraw: drawProps, openers: [propsEl, tools],
+    tokens: function () { return []; }, resolve: function () { return null; },
+    colorSets: function () {
+      return [{ colors: Object.keys(DK.LOOKS).reduce(function (all, name) {
+        return all.concat(["light", "dark"].map(function (mode) { var ground = DK.LOOKS[name][mode].ground; return { name: name, value: ground, paint: ground, mode: mode }; }));
+      }, []).filter(function (c) { return c.mode === DK.mode(); }) }];
+    } });
+  var editor = window.dashEditor({ T: T, words: WORDS, root: root, tools: tools, card: card, opened: OPENED, canEdit: editableNow, spec: function () { return spec; },
+    commit: commit, step: step, remount: remount, blockChanged: blockChanged, drawNow: function () { gen++; drawNow(); }, sources: sourcesNow, inSources: inSources, dropFilter: dropFilter, undoToast: undoToast,
+    openSource: showSourceOf, trying: function () { return !!trying; }, tryWords: tryWords,
+    showSource: function (id) { if (id && inSources()) openSource(id); },
+    roomRight: function () { return document.getElementById("dash-main").getBoundingClientRect().right; },
+    drawn: function () { if (editor) { keepLook(); drawChrome(); drawProps(); } },
+    leave: function () { Array.prototype.filter.call(pill.querySelectorAll("button"), function (b) { return !b.hidden; })[0].focus(); },
+    told: function () { saves.tell(); } });
+  var props = window.dashProps({ T: T, words: WORDS, el: propsEl, card: card, editor: editor, design: DK, sources: sourcesNow, dropFilter: dropFilter, askLook: askLook, look: look,
+    close: function () { setProps(false); propsBtn.focus(); } });
+  // ------------------------------------------------------------------ find (find.js): the page's words, its charts' and its tables'
+  var finder = window.kitFind({ editable: function () { return false; }, find: findWords, draw: markFound,
+    first: function (matches) { return Math.max(0, matches.findIndex(function (m) { return m.text.parentElement.getBoundingClientRect().bottom > 48; })); },
+    reveal: function (match) { match.text.parentElement.scrollIntoView({ block: "center", inline: "nearest" }); } });
+  if (!C.thumb) document.body.appendChild(finder.el);
+  function findWords(query, matchCase) {
+    if (query) drawAllRows();
+    var found = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), text;
+    while (query && (text = walk.nextNode())) {
+      var holder = text.parentElement, places = window.designLogic.findAll(text.data, query, matchCase);
+      if (places.length && !holder.closest("script, style, select, textarea, .c-said") && holder.checkVisibility()) places.forEach(function (at) { found.push({ text: text, at: at, length: query.length }); });
+    }
+    return found;
+  }
+  /** By CSS highlights: nothing is put in the page. */
+  function markFound(matches, current) {
+    if (!window.CSS || !CSS.highlights) return;
+    var all = new Highlight(), now = new Highlight();
+    matches.forEach(function (m) {
+      var range = document.createRange();
+      range.setStart(m.text, m.at); range.setEnd(m.text, m.at + m.length);
+      (m === current ? now : all).add(range);
+    });
+    CSS.highlights.set("dash-found", all); CSS.highlights.set("dash-found-now", now);
+  }
+
+  // What the page handles, for the host's Edit menu and its keyboard shortcuts list.
+  if (window.hermes && window.hermes.chrome && !C.thumb) {
+    var keyGroups = (editable ? [[T.edit, [["Ctrl+Z", T.undo], ["Ctrl+Shift+Z / Ctrl+Y", T.redo], ["Ctrl+S", T.save], ["Tab / Shift+Tab", T.kNextTile], ["Enter", T.kEditTile], ["Delete", T.del],
+      ["Ctrl+D", T.duplicate], ["Ctrl+↑ / Ctrl+↓", T.kMove], ["Ctrl+B / I", WORDS.bold + " / " + WORDS.italic], ["Ctrl+K", WORDS.link], ["Ctrl+'", WORDS.ask], ["Ctrl+Alt+H", T.hideTools]]]] : [])
+      .concat([[T.view, [["Ctrl+F", T.find], ["Ctrl+\\", T.sources], ["← → / Home / End", T.kValues], ["Enter", T.kSort], ["C / Ctrl+Alt+M", T.comment]]]]);
+    window.hermes.chrome({ edit: editable ? ["undo", "redo", "find"] : ["find"], shortcuts: keyGroups.reduce(function (all, group) {
+      return all.concat(group[1].map(function (x) { return { keys: x[0], label: x[1], group: group[0] }; }));
+    }, []) }).catch(function () {});
+  }
+
+  /** Back to where the last version stood, as its tiles fill in; the person's own move ends it. */
+  function scrollBack(top) {
+    var tries = 25, ends = ["wheel", "pointerdown", "keydown"];
+    function stop() { tries = 0; ends.forEach(function (name) { window.removeEventListener(name, stop, true); }); }
+    ends.forEach(function (name) { window.addEventListener(name, stop, true); });
+    (function again() {
+      if (!tries--) { stop(); return; }
+      scrollTo(0, top);
+      if (Math.abs(scrollY - top) > 1) setTimeout(again, 200); else stop();
+    })();
+  }
+  // The filters set here, the tables' searches and the place go over to the page of the next version; a dashboard opened
+  // anew starts on its own.
+  if (!C.thumb && spec && window.hermes && window.hermes.hot) {
+    window.hermes.hot.snapshot(function () { return { filters: filtersSet(), source: tooLate, top: scrollY,
+      searches: Array.prototype.map.call(root.querySelectorAll(".c-search"), function (field) { return field.value; }) }; });
+    window.hermes.hot.ready(function (was) {
+      var kept = {};
+      Object.keys(was && was.filters || {}).forEach(function (name) { if (!Array.isArray(spec.layout) || name in paramDefaults || filterUsed(name)) kept[name] = was.filters[name]; });
+      if (Object.keys(kept).length) dash.setParams(kept);
+      if (was && was.source && datasets[was.source]) showSourceOf(was.source);
+      root.querySelectorAll(".c-search").forEach(function (field, i) {
+        if (was && was.searches && was.searches[i]) { field.value = was.searches[i]; field.dispatchEvent(new Event("input")); }
+      });
+      if (was && was.top) requestAnimationFrame(function () { scrollBack(was.top); });
+    });
+  }
 
   // ------------------------------------------------------------------ boot
   if (!spec) {
@@ -1593,7 +2218,10 @@
     kit.ready();
     return;
   }
+  drawChrome();
   mount(); // a live source loads when the page first reads it (dash.data)
-  redraw();
+  lastW = root.clientWidth;
+  if (ownPage) redraw();
+  else requestAnimationFrame(function () { if (!scheduled) { syncRefresh(); drawn(); } }); // the tiles drew themselves as they were mounted
   kit.ready();
 })();

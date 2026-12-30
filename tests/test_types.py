@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -48,7 +49,7 @@ class TypeTests(unittest.TestCase):
         c = self._content(html)
         self.assertTrue(c["thumb"])
         self.assertIn("slides/plan.html", c["files"])
-        self.assertLess(len(html), 300_000)  # PptxGenJS / pdf-lib are not inlined
+        self.assertLess(len(html), 800_000)  # the runtime alone is about 480 KB; PptxGenJS or pdf-lib inlined (each over 470 KB) would pass this
 
     def test_doc(self):
         _, html = self._render("doc", "doc")
@@ -80,6 +81,12 @@ class TypeTests(unittest.TestCase):
         self.assertTrue(json.loads(p._reply({"id": out["id"], "request": ask["id"], "text": "yes"}))["ok"])
         self.assertEqual(store.reply_get(out["id"], ask["id"])["text"], "yes")
         self.assertTrue(json.loads(p._delete({"id": out["id"]}))["ok"])
+
+    def test_redo_is_one_row_in_every_shortcut_list(self):
+        # Ctrl+Shift+Z and Ctrl+Y do the same: one row naming both, not Redo listed twice
+        for script in render.TYPES_DIR.glob("*/*.js"):
+            text = script.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r'\[\s*"Ctrl\+Y"|keys: "Ctrl\+Y"', script.name)
 
     def test_every_type_has_a_guide_and_runtime(self):
         for kind in store.TYPES:

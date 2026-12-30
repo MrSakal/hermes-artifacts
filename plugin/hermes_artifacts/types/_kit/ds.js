@@ -7,12 +7,18 @@
  *        no opts: @font-face with the relative file paths (a tokens.css that sits beside fonts/).
  *   dsKit.css(ds) -> string                            compiled tokens, @font-face from ds.fonts
  *        ({path: data URI}) per tokens.json type.fonts, then ds.css (the system's bundle.css).
+ *   dsKit.worn(ds, record) -> theme id                 the one content on this system wears, whatever the app's mode:
+ *        the record's "theme" when the system has it, else its first.
+ *   dsKit.scoped(ds, name, theme) -> string            css(ds) for the elements of class `name` (each with
+ *        data-theme=theme) and what is in them: the page around them stays as it is.
  *   dsKit.local(record) -> ds|null                     the copy this artifact carries (ds/<namespace>/)
  *   dsKit.load(id?) -> Promise<ds|null>                hermes.ds.get(id): {id, title, version, tokens,
  *        css, fonts, readme}; no id: the default design system; none: null.
  *   dsKit.themes(ds|tokens) -> [{id, name}]            the color themes, the first is the fallback.
  *   dsKit.model(tokens) -> the normalized tokens the page reads (themes, colors, type, families),
  *        with resolve(name, theme) for a color or shadow's value in a theme (aliases followed).
+ *   dsKit.marker(previewHtml) -> {group, height, width, subtitle, floor, page, …} from its line-1 @dsCard.
+ * dsbuild.py compiles the same on the server: the two stay in step (tests/test_dsbuild.py).
  */
 (function () {
   "use strict";
@@ -24,12 +30,15 @@
   var CORE = { color: 1, type: 1, spacing: 1, radius: 1, shadow: 1 };
   var SKIP = { name: 1, version: 1, meta: 1, $schema: 1, description: 1, motion: 1 };
   var CAPS = { themes: 8, colors: 600, fonts: 4096, families: 12, groups: 12, styles: 80, perFamily: 60, otherFamilies: 12 };
+  // the page's and the tokens card's own section titles, lower case
+  var SECTION_TITLES = ["overview", "color", "colors", "type", "typography", "type styles", "font families", "spacing", "radius",
+    "corner radius", "shadow", "shadows", "components", "assets", "files"];
 
   function str(v) { return typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : ""; }
-  function clamp(s, n) { s = str(s); return s.length > n ? s.slice(0, n) : s; }
   function cleanName(v) { return str(v).replace(/^(--|\.)/, ""); }
   function cssName(n) { return n.replace(/\./g, "\\."); }
-  function cssClass(n) { return window.CSS && CSS.escape ? CSS.escape(n) : n.replace(/\./g, "\\.").replace(/^(\d)/, "\\3$1 "); }
+  // A name is [A-Za-z0-9][A-Za-z0-9_.-]*: only its dots and a leading digit need escaping (dsbuild.py the same).
+  function cssClass(n) { return n.replace(/\./g, "\\.").replace(/^(\d)/, "\\3$1 "); }
   function isList(f) { return f && typeof f === "object" && Array.isArray(f.tokens); }
 
   function colorValue(v) {
@@ -105,7 +114,7 @@
   /** The tokens as the page reads them; every drop is a problem. */
   function model(tokens) {
     tokens = tokens && typeof tokens === "object" ? tokens : {};
-    var problems = [], used = {};
+    var problems = [], used = Object.create(null); // names from the content: "constructor" is one like any other
     function drop(family, name, reason) { problems.push({ family: family, name: name || "", reason: reason }); }
     function claim(family, name) {
       if (used[name]) { drop(family, name, "the name is used already (" + used[name] + "): a duplicate drops"); return false; }
@@ -128,14 +137,14 @@
       var name = cleanName(t && t.name);
       if (!NAME.test(name)) return drop("color", name, "a name is letters, digits, _ . - (no spaces, no /), up to 64");
       if (colors.length >= CAPS.colors) return drop("color", name, "at most 600 colours");
-      var raw = t.value, per = {};
+      var raw = t.value, per = Object.create(null);
       if (raw && typeof raw === "object") themes.forEach(function (th) { if (raw[th.id] != null) per[th.id] = raw[th.id]; });
       else per[first] = raw;
       if (raw && typeof raw === "object") Object.keys(raw).forEach(function (k) {
         if (!themes.some(function (th) { return th.id === k.toLowerCase(); })) drop("color", name, "no theme \"" + k + "\": that value drops");
         else if (per[k.toLowerCase()] == null) per[k.toLowerCase()] = raw[k];
       });
-      var vals = {}, bad = [], multi = raw && typeof raw === "object";
+      var vals = Object.create(null), bad = [], multi = raw && typeof raw === "object";
       Object.keys(per).forEach(function (th) {
         var r = colorValue(per[th]);
         if (r.bad) bad.push((multi ? th + ": " : "") + r.bad); else vals[th] = r;
@@ -143,10 +152,10 @@
       if (!Object.keys(vals).length) return drop("color", name, (bad.join("; ") || "no value") + " (the token drops)");
       bad.forEach(function (b) { drop("color", name, b + " (that theme inherits the first)"); });
       if (!claim("color", name)) return;
-      colors.push({ name: name, values: vals, usage: clamp(t.usage, 1000), raw: t });
+      colors.push({ name: name, values: vals, usage: str(t.usage), raw: t });
     });
     // Aliases: to a colour that exists, not itself, no cycle, at most 16 deep.
-    var byName = {};
+    var byName = Object.create(null);
     colors.forEach(function (c) { byName[c.name] = c; });
     function follow(name, th, depth, seen) {
       var c = byName[name];
@@ -166,7 +175,7 @@
         var v = c.values[th];
         if (!v.alias) { keep = true; return; }
         var why = v.alias === c.name ? "an alias of itself" : !byName[v.alias] ? "an alias of a missing token {" + v.alias + "}" : null;
-        if (!why) { var s = {}; s[c.name] = 1; if (follow(v.alias, th, 1, s) == null) why = "an alias cycle or a chain over 16 deep"; }
+        if (!why) { var s = Object.create(null); s[c.name] = 1; if (follow(v.alias, th, 1, s) == null) why = "an alias cycle or a chain over 16 deep"; }
         if (why) { bad.push((multi ? th + ": " : "") + why); delete c.values[th]; } else keep = true;
       });
       if (!keep) { delete used[c.name]; delete byName[c.name]; drop("color", c.name, bad.join("; ") + " (the token drops)"); }
@@ -178,7 +187,7 @@
 
     // ---- type
     var ty = tokens.type && typeof tokens.type === "object" ? tokens.type : {};
-    var families = {}, fkeys = [];
+    var families = Object.create(null), fkeys = [];
     Object.keys(ty.families && typeof ty.families === "object" ? ty.families : {}).forEach(function (k) {
       var key = str(k).toLowerCase();
       if (!NAME.test(key)) return drop("type", k, "a family key is letters, digits, _ . -");
@@ -194,14 +203,14 @@
       if (!file) return drop("type", fam, "a font needs its file");
       if (file.indexOf("/") < 0) file = "fonts/" + file;
       if (/(^|\/)\.\.(\/|$)|^\/|\\/.test(file)) return drop("type", fam, "a font file is a relative path");
-      if (fonts.length >= CAPS.fonts) return drop("type", fam, "too many fonts");
+      if (fonts.length >= CAPS.fonts) return drop("type", fam, "at most 4096 fonts");
       var w = f.weight == null ? "400" : weight(f.weight);
       if (!w) return drop("type", fam, "weight: \"400\" or \"300 800\"");
       var st = str(f.style || "normal");
       if (!/^(normal|italic|oblique)$/.test(st)) return drop("type", fam, "style: normal, italic or oblique");
       fonts.push({ family: fam, file: file, weight: w, style: st });
     });
-    var groups = [], styleNames = {}, nstyles = 0;
+    var groups = [], styleNames = Object.create(null), nstyles = 0;
     (Array.isArray(ty.groups) ? ty.groups : []).forEach(function (g) {
       if (groups.length >= CAPS.groups) return drop("type", str(g && g.name), "at most 12 type groups");
       var gfam = str(g && g.family).toLowerCase(), out = { name: str(g && g.name) || "Text", family: gfam, styles: [] };
@@ -212,7 +221,7 @@
         if (nstyles >= CAPS.styles) return drop("type", name, "at most 80 styles");
         var size = length(s.fontSize);
         if (!size) return drop("type", name, "fontSize is a length (px, rem, em, %): the style drops");
-        var st = { name: name, fontSize: size, usage: clamp(s.usage, 1000), sample: clamp(s.sample, 200) };
+        var st = { name: name, fontSize: size, usage: str(s.usage), sample: str(s.sample) };
         var fam = str(s.family).toLowerCase() || gfam;
         if (fam && families[fam]) st.family = fam;
         else if (fam) drop("type", name, "no family \"" + fam + "\" in type.families");
@@ -231,19 +240,19 @@
     // ---- spacing, radius, shadow, the other {tokens: []} families
     var fams = [];
     function family(key, kind) {
-      var f = tokens[key], out = { key: key, title: title(key), kind: kind, note: clamp(f && f.note, 400), tokens: [] };
+      var f = tokens[key], out = { key: key, title: title(key), kind: kind, note: str(f && f.note), tokens: [] };
       if (!isList(f)) { if (f && typeof f === "object") drop(key, "", "a name-to-value map: the page reads {\"tokens\": [{name, value, usage}]}"); return null; }
       f.tokens.forEach(function (t) {
         var name = cleanName(t && t.name);
         if (!NAME.test(name)) return drop(key, name, "a name is letters, digits, _ . - (no spaces, no /), up to 64");
         if (out.tokens.length >= CAPS.perFamily) return drop(key, name, "at most 60 tokens a family");
-        var tok = { name: name, usage: clamp(t.usage, 1000), raw: t };
+        var tok = { name: name, usage: str(t.usage), raw: t };
         if (kind === "length") {
           var v = length(t.value);
           if (!v) return drop(key, name, "a length (px, rem, em, %) or a number");
           tok.value = v;
         } else if (kind === "shadow") {
-          var per = {}, vals = {}, bad = [], multi = t.value && typeof t.value === "object";
+          var per = Object.create(null), vals = Object.create(null), bad = [], multi = t.value && typeof t.value === "object";
           if (multi) themes.forEach(function (th) { if (t.value[th.id] != null) per[th.id] = t.value[th.id]; });
           else per[first] = t.value;
           Object.keys(per).forEach(function (th) {
@@ -272,11 +281,14 @@
       if (CORE[k] || SKIP[k]) return;
       if (!isList(tokens[k])) { if (tokens[k] && typeof tokens[k] === "object") drop(k, "", "kept, not shown: a family is {\"tokens\": [{name, value, usage}]}"); return; }
       if (++others > CAPS.otherFamilies) return drop(k, "", "at most 12 further families");
-      var f = family(k, "plain"); if (f) fams.push(f);
+      var f = family(k, "plain"); if (!f) return;
+      // a further family titled like a section of the page or the tokens card ("typography") keeps apart from it
+      if (SECTION_TITLES.indexOf(f.title.toLowerCase()) >= 0) f.title += " tokens";
+      fams.push(f);
     });
 
     var m = { themes: themes, first: first, colors: colors, type: { families: families, familyKeys: fkeys, fonts: fonts, groups: groups },
-      families: fams, problems: problems, note: clamp(col && col.note, 400) };
+      families: fams, problems: problems, note: str(col && col.note) };
     m.resolve = function (name, th) { return follow(name, th || first, 0, {}); };
     m.shadow = function (tok, th) { return tok.values ? tok.values[th] || tok.values[first] : tok.value; };
     m.color = function (c, th) { var v = c.values[th] || c.values[first]; return v.ok || "var(--" + cssName(v.alias) + ")"; };
@@ -352,6 +364,60 @@
     return c.css + fontFaces(m, ds.fonts || {}, null) + (ds.css ? "\n" + ds.css : "");
   }
 
+  function worn(ds, rec) {
+    var ids = themes(ds).map(function (th) { return th.id; });
+    return rec && ids.indexOf(rec.theme) >= 0 ? rec.theme : ids[0];
+  }
+
+  /** css(ds) kept to the elements of class `name`: they stand for the document (:root, html, body), a data-theme counts on
+   *  them and in them only, and (prefers-color-scheme) asks the theme they wear. No selector gets stronger by it, so a
+   *  page's own CSS goes over it as it did. */
+  function scoped(ds, name, theme) {
+    var c = compile(ds.tokens || {}, { fonts: false }), dark = /dark|night/i.test(theme);
+    return scopeCss(c.css, "." + name, dark) + fontFaces(c.model, ds.fonts || {}, null) + "\n" + scopeCss(ds.css || "", "." + name, dark);
+  }
+  function scopeCss(source, root, dark) {
+    // what may hold a brace or a semicolon that is none of the rules', or one that is
+    var token = /\/\*[\s\S]*?\*\/|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*'|\burl\(\s*[^"'\s)][^)]*\)|\\[\s\S]|[{};]/g;
+    var out = "", from = 0, open = [], m;
+    while ((m = token.exec(source))) {
+      if (!/^[{};]$/.test(m[0])) continue;
+      var text = source.slice(from, m.index), inside = open[open.length - 1];
+      from = token.lastIndex;
+      if (m[0] === "{") {
+        var head = text.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+        if (inside === "as is" || /^@(font-face|(-webkit-)?keyframes|property|page|counter-style)/i.test(head)) open.push("as is");
+        else if (head[0] === "@") {
+          text = text.replace(/\(\s*prefers-color-scheme\s*:\s*(\w+)\s*\)/gi, function (_, mode) { return /^dark$/i.test(mode) === dark ? "(min-width: 0)" : "(max-width: 0)"; });
+          open.push(inside); // the rules in it are as those around it
+        } else {
+          text = "\n" + selectors(head).map(function (one) { return scopeSelector(one, root, inside === "rule"); }).join(", ") + " ";
+          open.push("rule");
+        }
+      } else if (m[0] === "}") open.pop();
+      out += text + m[0];
+    }
+    return out + source.slice(from);
+  }
+  /** A selector list's selectors: cut at the commas in no bracket. */
+  function selectors(list) {
+    var out = [""], depth = 0;
+    (list.match(/\\[\s\S]|"[^"]*"|'[^']*'|[\s\S]/g) || []).forEach(function (ch) {
+      if (ch === "(" || ch === "[") depth++;
+      if (ch === ")" || ch === "]") depth--;
+      if (ch === "," && !depth) out.push(""); else out[out.length - 1] += ch;
+    });
+    return out.map(function (one) { return one.trim(); }).filter(Boolean);
+  }
+  function scopeSelector(one, root, nested) {
+    var within = ":where(" + root + ", " + root + " *)";
+    var out = one.replace(/^(html|:root)([^\s>+~]*)[\s>]+body(?![\w-])/i, "$1$2") // the document and its body are one element here
+      .replace(/:root(?![\w-])/gi, root)
+      .replace(/(^|[\s>+~(,])(?:html|body)(?![\w-])/gi, "$1:where(" + root + ")")
+      .replace(/\[\s*data-theme[^\]]*\]/gi, "$&" + within);
+    return nested || out !== one ? out : ":where(" + root + ") " + out;
+  }
+
   /** The copy an artifact carries of a system (ds/<namespace>/, put there when it was published), in the
    *  shape load() gives; null when the record has no copy here. `base` is the copy's folder. */
   function local(rec) {
@@ -378,5 +444,14 @@
     }, function () { return null; });
   }
 
-  window.dsKit = { compile: compile, css: css, load: load, local: local, themes: themes, model: model };
+  /** A component preview's line-1 marker (<!-- @dsCard group="Actions" height=88 floor -->) as {key: value | true}. */
+  function marker(src) {
+    var m = /^\s*<!--\s*@dsCard\b([\s\S]*?)-->/.exec(src || ""), out = {};
+    if (!m) return out;
+    var re = /([A-Za-z]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g, a;
+    while ((a = re.exec(m[1]))) out[a[1]] = a[2] != null ? a[2] : a[3] != null ? a[3] : a[4] != null ? a[4] : true;
+    return out;
+  }
+
+  window.dsKit = { compile: compile, css: css, scoped: scoped, worn: worn, load: load, local: local, themes: themes, model: model, marker: marker };
 })();

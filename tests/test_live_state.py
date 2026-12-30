@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -49,12 +50,37 @@ class StateTests(unittest.TestCase):
         r = live.run_dataset(self.aid, "w", {})
         self.assertEqual((r["status"], r["server"]), ("reauth", "erp_platform"))
 
-    def test_auth_words_in_a_plain_error(self):
-        self.use(Ctx({"ok": False, "error": "HTTP 401 Unauthorized: token expired"}))
-        self.assertEqual(live.run_dataset(self.aid, "w", {})["status"], "reauth")
+    def test_a_tools_own_error_is_never_read_for_its_words(self):
+        for error in ("HTTP 401 Unauthorized: token expired", "database unreachable: timeout after 30s", "the warehouse is not configured",
+                      "the replica is not connected", "unknown server db7", "MCP server 'other' is not connected"):
+            for env in ({"ok": False, "error": error}, {"ok": True, "result": json.dumps({"error": error})}):
+                live._cache.clear()
+                self.use(Ctx(env))
+                r = live.run_dataset(self.aid, "w", {})
+                self.assertEqual((r["status"], r["message"]), ("failed", error))
+
+    def test_a_tools_long_error_is_cut(self):
+        self.use(Ctx({"ok": False, "error": "x" * 5000}))
+        self.assertLessEqual(len(live.run_dataset(self.aid, "w", {})["message"]), 601)
+
+    def test_hermes_own_sentences_are_told_in_plain_words(self):
+        says = "MCP server 'erp_platform' "
+        for sentence, status, words in (
+                ("requires re-authentication. Run `hermes mcp login erp_platform`. Do NOT retry this tool — ask the user to re-authenticate.", "reauth", "Sign in"),
+                ("transport is down; reconnect requested. Do NOT retry this tool immediately — give it a few seconds to come back.", "absent", "not connected"),
+                ("is unreachable after 3 consecutive failures. Auto-retry available in ~50s. Do NOT retry this tool yet — use alternative approaches.", "absent", "not connected"),
+                ("rejected the last 3 calls (it is reachable; see the error text those calls returned). Paused for ~50s. Do NOT repeat the same call — fix the arguments/URL/target.", "failed", "50 seconds"),
+                ("lost its stdio subprocess after the tool call began. Do NOT retry automatically; inspect the external state first.", "failed", "lost its stdio")):
+            live._cache.clear()
+            self.use(Ctx({"ok": False, "error": says + sentence}))
+            r = live.run_dataset(self.aid, "w", {})
+            self.assertEqual(r["status"], status, sentence)
+            self.assertIn(words, r["message"])
+            self.assertNotRegex(r["message"], "(?i)do not|hermes mcp")
         live._cache.clear()
-        self.use(Ctx({"ok": True, "result": json.dumps({"error": "token has expired, sign in again"})}))
-        self.assertEqual(live.run_dataset(self.aid, "w", {})["status"], "reauth")
+        self.use(Ctx({"ok": False, "error": "The user did not approve running MCP tool 'run' on untrusted server 'erp_platform'. The command was NOT run. Do not retry without explicit user direction."}))
+        r = live.run_dataset(self.aid, "w", {})
+        self.assertEqual((r["status"], r["message"]), ("failed", "Hermes asked whether erp_platform may run this tool, and nobody allowed it."))
 
     def test_server_not_connected(self):
         self.use(Ctx({"ok": False, "error": "MCP server 'erp_platform' is not connected"}))
@@ -106,6 +132,20 @@ class PollTests(unittest.TestCase):
         live.run_polling("mcp_db_run", {"sql": "SELECT 1"},
                          {"tool": "mcp_db_poll", "args": {"id": "{{answer.statement_id}}"}}, sleep=lambda s: None, clock=lambda: 0)
         self.assertEqual(calls[1], ("mcp_db_poll", {"id": "s-9"}))
+
+    def test_an_answers_id_steps_nowhere_else_in_the_poll_call(self):
+        for said, path in (("j-1", "/jobs/j-1"), (7, "/jobs/7"), ("../../other/secret?x=1", None), ("a/../../b", None), ("a?x=1", None), ({"a": 1}, None)):
+            calls = []
+            live.run_tool = lambda tool, args: (calls.append(args), {"state": "RUNNING", "id": said} if len(calls) == 1 else [])[1]
+            poll = {"tool": "mcp_db_poll", "args": {"path": "/jobs/{{answer.id}}"}}
+            with self.subTest(said=said):
+                if path:
+                    live.run_polling("mcp_db_run", {}, poll, sleep=lambda s: None, clock=lambda: 0)
+                    self.assertEqual(calls[1], {"path": path})
+                else:
+                    with self.assertRaises(live.LiveError):
+                        live.run_polling("mcp_db_run", {}, poll, sleep=lambda s: None, clock=lambda: 0)
+                    self.assertEqual(len(calls), 1)
 
     def test_gives_up_after_three_minutes(self):
         live.run_tool = lambda tool, args: {"jobComplete": False}
