@@ -181,7 +181,7 @@
     if (standalone) console.error(err);
   }
   function headLinks(parsed) {
-    document.head.querySelectorAll("[data-dc-head]").forEach(function (n) { n.remove(); });
+    var made = [];
     (parsed.head.links || []).forEach(function (href) {
       var n = null;
       if (/^https:\/\/fonts\.googleapis\.com\/css2?\?/.test(href)) {
@@ -195,12 +195,13 @@
           });
         }
       }
-      if (n) { n.setAttribute("data-dc-head", ""); document.head.appendChild(n); }
+      if (n) { n.setAttribute("data-dc-head", ""); made.push(n); }
     });
+    DC.replaceHead(document.head, "[data-dc-head]", made);
   }
   function mount() {
     if (st.inst) st.inst.unmount();
-    st.errors = []; st.map = new WeakMap();
+    st.errors = []; st.map = new WeakMap(); st.drawn = null;
     document.body.replaceChildren();
     var parsed = get(st.file);
     if (!parsed) { fail(new Error("no file " + st.file)); return; }
@@ -210,22 +211,31 @@
     if (parsed.missing) fail(new Error("no <x-dc> in " + st.file));
     if (parsed.propsError) fail(new Error(parsed.propsError));
     X.errs.forEach(fail);
+    DC.longTexts.hold = !st.ready; // until the fonts are in (settle)
     st.inst = DC.mount({ doc: document, host: document.body, file: st.file, parsed: parsed, get: get, props: st.props, url: url, css: css,
       live: live, map: st.map, onError: fail, onRender: rendered, xi: XI });
     if (!st.errors.length) post({ t: "error", errors: [] });
     post({ t: "mounted" }); // drawn and picks: its pictures and fonts may still come (ready)
-    if (!st.ready) settle().then(function () { st.ready = true; post({ t: "ready" }); size(); });
+    if (!st.ready) settle().then(function () { st.ready = true; post({ t: "ready" }); sendMarks(); });
   }
   var selTimer = 0;
   function rendered() {
+    st.drawn = null;
     if (selTimer) return;
-    selTimer = setTimeout(function () { selTimer = 0; if (st.sel.length) sendSel(); size(); }, 16);
+    selTimer = setTimeout(function () { selTimer = 0; if (st.sel.length) sendSel(); sendMarks(); }, 16);
   }
-  var lastH = 0;
-  function size() {
-    var h = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
-    if (h !== lastH) { lastH = h; post({ t: "size", h: h }); }
-    sendMarks();
+  /** Fit to content: the lowest drawn element's bottom plus the top box's bottom padding (0: nothing drawn). A box
+   *  reaching the artboard's bottom is measured by what it holds (it stretches to the artboard, as its top box). */
+  function contentBottom() {
+    var bottom = 0, top = null, pad = 0;
+    Array.prototype.forEach.call(document.body.querySelectorAll("*"), function (el) {
+      if (!infoOf(el) || el.closest("[data-dc-ui]")) return;
+      var r = el.getBoundingClientRect(), stretched = r.bottom >= innerHeight - 1 && el.children.length > 0;
+      if (!top) { top = el; if (stretched) pad = parseFloat(getComputedStyle(el).paddingBottom) || 0; }
+      if ((!r.width && !r.height) || stretched) return;
+      bottom = Math.max(bottom, r.bottom + window.scrollY);
+    });
+    return bottom ? Math.ceil(bottom + pad) : 0;
   }
   /** The canvas's open threads' parts here (st.marks: their template ids): where each is drawn (null: not drawn), sent
    *  when that changed (a render, its pictures come, a resize), for their numbered marks on the canvas (design.js
@@ -238,11 +248,19 @@
     if (k !== st.marksSent) { st.marksSent = k; post({ t: "marks", rects: rects }); }
   }
   window.addEventListener("resize", sendMarks);
+  /** The long texts drawn whole: held to their first piece until the fonts are in, or until one is edited or measured. */
+  function drawWhole() {
+    DC.longTexts.hold = false;
+    if (!DC.longTexts.held || !st.inst) return;
+    DC.longTexts.held = false;
+    st.inst.refresh(st.inst.files());
+  }
   function settle() {
     var imgs = Array.prototype.map.call(document.images, function (i) { return i.decode ? i.decode().catch(function () {}) : 0; });
     // A frame the browser isn't drawing may never finish decoding: wait 4 s at most.
     var all = Promise.all([document.fonts ? document.fonts.ready : 0].concat(imgs));
     return Promise.race([all, new Promise(function (r) { setTimeout(r, 4000); })]).then(function () {
+      drawWhole();
       // Two frames; a frame out of view may get no animation frames at all, so a timer too.
       return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); setTimeout(r, 120); });
     });
@@ -252,6 +270,8 @@
   function infoOf(el) { return el && el.nodeType === 1 ? st.map.get(el) : null; }
   /** The element a click means: the nearest rendered template element; inside a <dc-import>, its host. */
   function pick(t) {
+    var drawing = t && t.closest && t.closest("svg[data-dc-drawing]");
+    if (drawing) t = drawing; // a drawn stroke is one thing: its path is never picked on its own
     for (var n = t; n && n !== document.documentElement; n = n.parentElement) {
       var info = infoOf(n);
       if (!info) continue;
@@ -270,24 +290,68 @@
     }
     return { x: r.left, y: r.top, w: r.width, h: r.height };
   }
+  /** The elements drawn for a template element, all found once after each render (st.drawn). */
   function elementsOf(tid) {
     var parsed = get(st.file), node = parsed && parsed.nodes[tid];
     if (!node) return [];
-    return Array.prototype.filter.call(document.body.querySelectorAll("*"), function (el) {
-      var i = st.map.get(el); return i && !i.inner && i.tpl === node;
-    });
+    if (!st.drawn) {
+      st.drawn = new Map();
+      document.body.querySelectorAll("*").forEach(function (el) {
+        var i = st.map.get(el);
+        if (!i || i.inner) return;
+        if (st.drawn.has(i.tpl)) st.drawn.get(i.tpl).push(el); else st.drawn.set(i.tpl, [el]);
+      });
+    }
+    return st.drawn.get(node) || [];
   }
   var COMPUTED = ["color", "backgroundColor", "fontSize", "fontWeight", "fontFamily", "lineHeight", "textAlign", "paddingTop", "paddingRight",
     "paddingBottom", "paddingLeft", "rowGap", "columnGap", "borderTopLeftRadius", "width", "height", "display", "flexDirection",
-    "justifyContent", "alignItems", "flexWrap", "gridTemplateColumns", "gridTemplateRows"];
+    "justifyContent", "alignItems", "flexWrap", "gridTemplateColumns", "gridTemplateRows", "opacity", "borderTopWidth", "borderTopStyle",
+    "borderTopColor", "boxShadow", "letterSpacing", "marginTop", "marginRight", "marginBottom", "marginLeft", "position",
+    "top", "left", "zIndex", "overflow", "overflowX", "overflowY", "cursor", "pointerEvents", "objectFit", "whiteSpace", "textOverflow",
+    "textDecorationColor", "boxSizing", "aspectRatio", "transition", "animation", "fontStyle", "filter", "backdropFilter", "transform", "textDecorationLine"];
+  /** The colour an element is read on: the first ancestor's (or its own) background that paints, else white. */
+  function groundOf(el) {
+    for (var p = el; p && p.nodeType === 1; p = p.parentElement) {
+      var bg = getComputedStyle(p).backgroundColor;
+      if (bg && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(bg)) return bg;
+    }
+    return "rgb(255, 255, 255)";
+  }
+  /** How an element is placed: absolute (box: its left, top in its containing block, and size before its transform) or in the flow of
+   *  its parent (axis: "x" in a row, else "y"). */
+  function placement(el) {
+    var cs = getComputedStyle(el), r = el.getBoundingClientRect(), abs = cs.position === "absolute" || cs.position === "fixed";
+    var pcs = el.parentElement ? getComputedStyle(el.parentElement) : null;
+    var row = pcs && /flex/.test(pcs.display) && /^row/.test(pcs.flexDirection);
+    // extra: what a width or height style leaves out of the drawn size (padding and border, when content-box)
+    var px = function (k) { return parseFloat(cs[k]) || 0; }, content = cs.boxSizing !== "border-box";
+    var holder = el.offsetParent || document.documentElement; // what left and top count from
+    return { abs: abs, pw: holder.clientWidth, ph: holder.clientHeight, box: { x: abs ? parseFloat(cs.left) || 0 : 0, y: abs ? parseFloat(cs.top) || 0 : 0, w: Math.round(el.offsetWidth == null ? r.width : el.offsetWidth), h: Math.round(el.offsetHeight == null ? r.height : el.offsetHeight) }, axis: row ? "x" : "y",
+      inFlex: !!pcs && /flex/.test(pcs.display), ground: groundOf(el),
+      extraW: content ? px("paddingLeft") + px("paddingRight") + px("borderLeftWidth") + px("borderRightWidth") : 0,
+      extraH: content ? px("paddingTop") + px("paddingBottom") + px("borderTopWidth") + px("borderBottomWidth") : 0 };
+  }
   function sendSel() {
     var items = st.sel.map(function (tid) {
       var els = elementsOf(tid), el = els[0], cs = el ? getComputedStyle(el) : null, comp = {};
       if (cs) COMPUTED.forEach(function (k) { comp[k] = cs[k]; });
-      return { tid: tid, rects: els.slice(0, 50).map(rectOf), computed: comp, count: els.length,
+      return { tid: tid, rects: els.slice(0, 50).map(rectOf), computed: comp, count: els.length, place: el ? placement(el) : null,
         text: el ? (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200) : "" };
     });
     post({ t: "sel", items: items });
+  }
+  /** Where the selected elements are while a drag or a resize goes on, once a frame. */
+  var movingRaf = 0;
+  function sendMoving() {
+    if (movingRaf) return;
+    movingRaf = requestAnimationFrame(function () {
+      movingRaf = 0;
+      post({ t: "sel", moving: true, items: st.sel.map(function (tid) {
+        var els = elementsOf(tid);
+        return { tid: tid, count: els.length, rects: els.slice(0, 50).map(rectOf), place: els[0] ? placement(els[0]) : null };
+      }) });
+    });
   }
   function hover(el) {
     if (el === st.hover) return;
@@ -311,7 +375,8 @@
   }
   function startEdit(el, at) {
     if (!el) return;
-    commit();
+    if (el.closest("[data-dc-locked]")) { post({ t: "locked" }); return; }
+    commit(); drawWhole();
     st.editing = el; st.editStart = el.innerHTML;
     st.inst.paused = true;
     el.setAttribute("contenteditable", "true");
@@ -325,6 +390,16 @@
     post({ t: "editing", on: true, tid: tid });
     sendSel();
   }
+  // The words so far, a few times a second while they are typed: the canvas keeps them when the whole page goes at once
+  // (it can't wait for this frame's answer then).
+  var DRAFT_MS = 100, draftTimer = 0;
+  window.addEventListener("input", function () {
+    if (!st.editing || draftTimer) return;
+    draftTimer = setTimeout(function () {
+      draftTimer = 0;
+      if (st.editing) post({ t: "draft", tid: infoOf(st.editing).tpl.__dcTid, html: st.editing.innerHTML });
+    }, DRAFT_MS);
+  });
   function commit() {
     var el = st.editing;
     if (!el) return;
@@ -348,18 +423,30 @@
   }
   // The host's comment pick (the canvas says when: "pick"): a click picks the element it means (or the artboard),
   // nothing else happens (no selection, no edit, no link); the canvas gets where it is ("picked").
+  // Taken at the press, not at the click: the host lays its cover over the page as it hears of Comment, and of a click
+  // made just then only the press or only the release gets here. A release without its press picks too; the rest of
+  // the click does nothing (pressTaken). A finger's press may be a scroll: its tap picks.
+  var pressTaken = false;
+  function pickPressed(e) { post(where(pick(e.target), st.pick.k, e.button)); }
   window.addEventListener("pointerdown", function (e) {
+    pressTaken = !!st.pick && e.button === 0 && e.pointerType !== "touch";
     if (!st.pick) return;
     e.preventDefault(); e.stopImmediatePropagation();
+    if (pressTaken) pickPressed(e);
   }, true);
-  ["pointerup", "mousedown", "mouseup", "dblclick", "contextmenu", "auxclick"].forEach(function (t) {
-    window.addEventListener(t, function (e) { if (st.pick) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  window.addEventListener("pointerup", function (e) {
+    if (!st.pick && !pressTaken) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!pressTaken && e.button === 0 && e.pointerType !== "touch") { pressTaken = true; pickPressed(e); }
+    setTimeout(function () { pressTaken = false; }, 0); // after this release's own click
+  }, true);
+  ["mousedown", "mouseup", "dblclick", "contextmenu", "auxclick"].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (st.pick || pressTaken) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   });
   window.addEventListener("click", function (e) {
-    if (!st.pick) return;
+    if (!st.pick && !pressTaken) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    var el = pick(e.target);
-    post(where(el, st.pick.k, e.button));
+    if (!pressTaken) pickPressed(e);
   }, true);
   /** Where el is for the comment's pin (pin: its size in this frame's px, the canvas's zoom undone): its box,
    *  its first line, and which spots beside it are free here (inside this artboard, over none of its other
@@ -429,6 +516,7 @@
   window.addEventListener("pointerdown", function (e) {
     if (standalone) return;
     post({ t: "down", button: e.button });
+    if (e.button === 2) st.rightAt = Date.now(); // the contextmenu that follows is the mouse's, not the menu key's
     if (st.wheel === "forward" && (e.button === 1 || (e.button === 0 && st.space))) { startPan(e); return; }
     if (st.mode !== "edit" || e.button !== 0) return;
     if (st.editing && st.editing.contains(e.target)) return;
@@ -438,21 +526,105 @@
     if (!el) { st.sel = []; post({ t: "sel", items: [], board: true }); return; }
     var tid = infoOf(el).tpl.__dcTid;
     if (e.shiftKey) st.sel = st.sel.indexOf(tid) >= 0 ? st.sel.filter(function (x) { return x !== tid; }) : st.sel.concat([tid]);
-    else st.sel = [tid];
+    else if (st.sel.indexOf(tid) < 0) st.sel = [tid]; // a press on one of several selected drags them all
     sendSel();
+    if (!e.shiftKey) press = { x0: e.clientX, y0: e.clientY, tid: tid, alt: e.altKey, id: e.pointerId, moved: false };
   }, true);
+  // ---- dragging what is selected: placed ones (absolute) move, one in a flow goes to another place among its
+  // siblings; the canvas writes it to the template ("moved", "reorder"). Alt: a copy stays where it was. An Alt
+  // press that does not move comments on the element ("altpick").
+  var press = null, DRAG_START_PX = 3;
+  function dragPlan(p) {
+    var els = st.sel.map(function (tid) { return elementsOf(tid); });
+    if (els.some(function (list) { return list.length !== 1; })) return null; // repeated by the template: not one place to move
+    if (els.some(function (list) { return designLogic.isLocked(list[0]); })) return null; // locked: selected, never moved
+    var first = els[0][0], place = placement(first);
+    if (place.abs) {
+      var all = els.map(function (list) { return list[0]; });
+      if (!all.every(function (el) { return placement(el).abs; })) return null;
+      return { kind: "move", els: all, boxes: all.map(rectOf), from: all.map(function (el) { return { left: el.style.left, top: el.style.top, x: placement(el).box.x, y: placement(el).box.y }; }) };
+    }
+    if (st.sel.length !== 1 || !first.parentElement) return null;
+    var line = document.createElement("div");
+    line.setAttribute("data-dc-ui", "");
+    line.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;background:#0a84ff";
+    document.documentElement.appendChild(line);
+    return { kind: "reorder", el: first, axis: place.axis, line: line, index: -1 };
+  }
+  function dragMove(e) {
+    var dx = e.clientX - press.x0, dy = e.clientY - press.y0;
+    if (!press.moved) {
+      if (Math.abs(dx) + Math.abs(dy) < DRAG_START_PX) return;
+      press.moved = true; press.plan = dragPlan(press);
+      try { document.documentElement.setPointerCapture(press.id); } catch (x) {}
+      hover(null);
+    }
+    var plan = press.plan;
+    if (!plan) return;
+    if (plan.kind === "move") {
+      if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; } // Shift: along one axis
+      // never wholly out of the artboard, wherever the pointer goes (past its edge, over the Properties card)
+      var by = designLogic.clampDrag(plan.boxes, dx, dy, innerWidth, innerHeight);
+      press.dx = by.dx; press.dy = by.dy;
+      plan.els.forEach(function (el, i) { el.style.left = plan.from[i].x + press.dx + "px"; el.style.top = plan.from[i].y + press.dy + "px"; });
+      sendMoving();
+      return;
+    }
+    var sibs = Array.prototype.filter.call(plan.el.parentElement.children, function (c) { return !c.hasAttribute("data-dc-ui"); });
+    var boxes = sibs.map(function (c) { var r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    plan.index = designLogic.insertIndex(boxes, e.clientX, e.clientY, plan.axis);
+    var near = boxes[Math.min(plan.index, boxes.length - 1)], after = plan.index >= boxes.length;
+    if (!near) return;
+    plan.line.style.cssText += plan.axis === "x"
+      ? ";left:" + ((after ? near.x + near.w : near.x) - 1) + "px;top:" + near.y + "px;width:2px;height:" + near.h + "px"
+      : ";left:" + near.x + "px;top:" + ((after ? near.y + near.h : near.y) - 1) + "px;width:" + near.w + "px;height:2px";
+  }
+  /** released: the button went up here (a press that never moved was a click); a drag ends where it is either way,
+   *  unless undone (Esc): all back where it was. */
+  function dragEnd(released, undone) {
+    var p = press; press = null;
+    if (!p) return;
+    try { document.documentElement.releasePointerCapture(p.id); } catch (x) {}
+    if (!p.moved) {
+      if (!released) return;
+      if (p.alt) post({ t: "altpick", tid: p.tid });
+      else if (st.sel.length > 1) { st.sel = [p.tid]; sendSel(); } // a click (no drag) on one of several: just it
+      return;
+    }
+    var plan = p.plan;
+    if (!plan) return;
+    if (plan.kind === "reorder") {
+      plan.line.remove();
+      var sibs = Array.prototype.filter.call(plan.el.parentElement.children, function (c) { return !c.hasAttribute("data-dc-ui"); });
+      var from = sibs.indexOf(plan.el);
+      if (!undone && plan.index >= 0 && plan.index !== from && plan.index !== from + 1) post({ t: "reorder", tid: p.tid, index: plan.index, copy: p.alt });
+      return;
+    }
+    if (undone || (!p.dx && !p.dy)) { plan.els.forEach(function (el, i) { el.style.left = plan.from[i].left; el.style.top = plan.from[i].top; }); sendSel(); return; }
+    // where each was before the drag (the selection sent meanwhile has where the drag put it)
+    post({ t: "moved", tids: st.sel.slice(), dx: p.dx, dy: p.dy, copy: p.alt, from: plan.from.map(function (f) { return { x: f.x, y: f.y }; }) });
+  }
   window.addEventListener("pointermove", function (e) {
+    if (!e.buttons) letGo(); // released where this frame never heard of it (R6-2)
+    if (press) { dragMove(e); if (press && press.moved) return; }
     if (pan) { post({ t: "pan", ph: "move", sx: e.screenX, sy: e.screenY }); return; }
     if (st.mode === "edit" && !st.editing) hover(pick(e.target));
   }, true);
-  function endPan(e) {
+  function endPan() {
     if (!pan) return;
     try { document.documentElement.releasePointerCapture(pan.id); } catch (x) {}
     pan = null;
-    post({ t: "pan", ph: "end", sx: e.screenX, sy: e.screenY });
+    post({ t: "pan", ph: "end" });
   }
-  window.addEventListener("pointerup", endPan, true);
-  window.addEventListener("pointercancel", endPan, true);
+  /** What a held press was doing ends with no release: a drag stays where it got, one undo step. Not on blur: the
+   *  canvas takes the focus as a press here begins. */
+  function letGo() {
+    if (!press && !pan) return;
+    post({ t: "up" }); dragEnd(false); endPan();
+  }
+  window.addEventListener("pointerup", function () { post({ t: "up" }); dragEnd(true); endPan(); }, true);
+  window.addEventListener("pointercancel", letGo, true);
+  window.addEventListener("lostpointercapture", letGo, true);
   window.addEventListener("mouseout", function (e) { if (!e.relatedTarget && st.mode === "edit") hover(null); });
   window.addEventListener("auxclick", function (e) { if (e.button === 1) e.preventDefault(); }, true);
   window.addEventListener("click", function (e) {
@@ -463,9 +635,24 @@
     if (st.mode !== "edit") return;
     e.preventDefault(); e.stopPropagation();
     var el = editableFrom(e.target);
-    if (el) startEdit(el, { x: e.clientX, y: e.clientY });
+    if (el) { startEdit(el, { x: e.clientX, y: e.clientY }); return; }
+    var hit = pick(e.target);
+    if (hit && infoOf(hit).tpl.textContent.indexOf("{{") >= 0) post({ t: "bound" }); // its words come from the template
   }, true);
-  window.addEventListener("contextmenu", function (e) { if (st.mode === "edit") e.preventDefault(); }, true);
+  // The canvas's menu: a right click selects what it is on (kept when it is selected already) and opens the
+  // selection's menu there, or the artboard's on no element; the menu key or Shift+F10 opens the selection's.
+  window.addEventListener("contextmenu", function (e) {
+    if (st.mode !== "edit") return;
+    e.preventDefault();
+    if (standalone || st.editing) return;
+    if (Date.now() - (st.rightAt || 0) > 1500) { if (st.sel.length) post({ t: "menu" }); return; }
+    st.rightAt = 0;
+    var el = pick(e.target);
+    if (!el) { post({ t: "menu", board: true, x: e.clientX, y: e.clientY }); return; }
+    var tid = infoOf(el).tpl.__dcTid;
+    if (st.sel.indexOf(tid) < 0) { st.sel = [tid]; sendSel(); }
+    post({ t: "menu", x: e.clientX, y: e.clientY });
+  }, true);
   // Links between artboards move Play; #id scrolls; the web opens a tab.
   window.addEventListener("click", function (e) {
     if (st.mode === "edit" || e.defaultPrevented) return;
@@ -487,26 +674,36 @@
   window.addEventListener("keydown", function (e) {
     if (standalone) return;
     if (st.editing) {
+      var newItem = e.key === "Enter" && /^[uo]l$/.test(st.editing.localName); // Enter in a list: its next item, the editor's own
+      if (newItem) return;
       if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); commit(); sendSel(); }
       else if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); document.execCommand("insertLineBreak"); }
       return;
     }
+    if (e.key === "Escape" && press && press.moved) { e.preventDefault(); dragEnd(false, true); return; } // the drag undone
     if (e.key === " " && !isField(e.target)) st.space = true;
     if (isField(e.target) && e.key !== "Escape") return;
+    if (e.key.length === 1 && e.getModifierState("AltGraph")) return; // a character, though Windows says Ctrl and Alt are held
     if (st.mode === "edit") {
       var mod = e.ctrlKey || e.metaKey;
       if (e.key === " " || e.key === "Delete" || e.key === "Backspace" || e.key === "Enter" || e.key === "Escape" || /^Arrow/.test(e.key) ||
-          (mod && /^[zysdagZYSDAG0=+-]$/.test(e.key))) e.preventDefault();
+          (e.key === "Tab" && st.sel.length) ||
+          (!mod && !e.altKey && /^k$/i.test(e.key)) || // its letter would land in the Scale field it opens
+          (mod && /^[zysdagfhlrbiuZYSDAGFHLRBIU0=+\\-]$/.test(e.key))) e.preventDefault();
     }
     post({ t: "key", key: e.key, code: e.code, ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey, alt: e.altKey });
   }, true);
   window.addEventListener("keyup", function (e) {
     if (e.key === " ") { st.space = false; post({ t: "key", key: " ", up: true }); }
+    if (e.key === "z" || e.key === "Z") post({ t: "key", key: e.key, up: true }); // the canvas's hold-Z zoom ends
   }, true);
+  var MAX_TEXT_CHARS = 1000000; // of one element, as a doc takes at once
   window.addEventListener("paste", function (e) {
     if (!st.editing) return;
     e.preventDefault();
     var text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+    var kept = st.editing.textContent.length - String(window.getSelection()).length;
+    if (kept + text.length > MAX_TEXT_CHARS) { post({ t: "tooLong" }); return; } // still on the clipboard: nothing of it is cut
     document.execCommand("insertText", false, text);
   }, true);
   window.addEventListener("focusout", function (e) {
@@ -704,14 +901,33 @@
         break;
       case "edit": var els = elementsOf(m.tid); if (els[0] && DC.textEditable(infoOf(els[0]).tpl)) startEdit(els[0]); break;
       case "commit": commit(); break;
+      case "release": letGo(); break; // the button went up over the canvas
       case "space": st.space = !!m.on; break;
       case "pick":
         st.pick = m.on ? { k: +m.k || 1 } : null;
         if (st.pick && !st.pickCss) { st.pickCss = document.createElement("style"); st.pickCss.textContent = "*{cursor:crosshair!important}"; document.head.appendChild(st.pickCss); }
         if (!st.pick && st.pickCss) { st.pickCss.remove(); st.pickCss = null; }
         break;
+      case "preview": // a resize on the canvas, drawn as it goes (the canvas writes the template at its end)
+        elementsOf(m.tid).forEach(function (el) { Object.keys(m.styles || {}).forEach(function (k) { el.style.setProperty(k, m.styles[k]); }); });
+        sendMoving();
+        break;
+      case "marquee": // the canvas's box over this artboard: which of these elements it touches
+        st.sel = (m.tids || []).filter(function (tid) {
+          return elementsOf(tid).some(function (el) { var r = rectOf(el); return m.rect.x < r.x + r.w && r.x < m.rect.x + m.rect.w && m.rect.y < r.y + r.h && r.y < m.rect.y + m.rect.h; });
+        });
+        sendSel();
+        break;
       case "pickAt": if (st.pick) post(where(pick(document.elementFromPoint(m.x, m.y)), st.pick.k, 0)); break; // a click the host held
       case "marks": st.marks = (m.tids || []).filter(function (x) { return typeof x === "number"; }); st.marksSent = ""; sendMarks(); break;
+      case "find": // the canvas's find bar: where each element holding a match is drawn (null: not drawn)
+        var found = {};
+        (m.tids || []).forEach(function (tid) { var fe = elementsOf(tid)[0]; found[tid] = fe ? rectOf(fe) : null; });
+        post({ t: "found", rects: found }); break;
+      case "check": document.fonts.ready.then(function () {
+        post({ t: "layout", lines: st.errors.length || st.editing ? [] : window.layoutCheck(document.body, { box: { left: 0, top: 0, right: innerWidth, bottom: innerHeight } }) });
+      }); break;
+      case "fit": drawWhole(); post({ t: "fit", h: contentBottom() }); break;
       case "where": var we = elementsOf(m.tid)[0]; if (we) post(where(we, +m.k || 1)); break;
       case "ds": setDs(m.css); if (installSystems(m.scripts) && st.inst) mount(); break;
       case "theme": setTheme(m.theme); break;

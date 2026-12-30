@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import time
 import unittest
 from pathlib import Path

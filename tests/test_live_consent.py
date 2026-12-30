@@ -10,6 +10,7 @@ import re
 import socket
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 import urllib.error
 import urllib.request
@@ -198,7 +199,11 @@ class HostOnlyConsentTests(unittest.TestCase):
         self.assertLess(fn.index("await askUser('query'"), fn.index("allowed: true"))  # yes only after the dialog
         # the dialog ignores an Allow in its first half second and never focuses it by default
         self.assertTrue(re.search(r"if \(ok && Date\.now\(\) - \(c\.at \|\| 0\) < 500\) return", js))
-        self.assertIn("autoFocus: !query", js)
+        self.assertIn("const allow = query || sample", js)
+        buttons = re.findall(r"jsx\('button', \{.*", js[js.index("function ConfirmSend("):])[:2]
+        self.assertIn("autoFocus: true, onClick: () => done(false)", buttons[0])  # whatever is asked: Cancel has it
+        self.assertIn("done(true)", buttons[1])
+        self.assertNotIn("autoFocus", buttons[1])
 
 
 class BrowserViewerTests(unittest.TestCase):

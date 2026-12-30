@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -46,6 +47,16 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(d["changes"][0]["name"], "index.html")
         self.assertIn("-<p>one</p>", d["changes"][0]["lines"])
         self.assertIn("+<p>two</p>", d["changes"][0]["lines"])
+
+    def test_a_look_saved_by_the_page_is_only_the_look(self):
+        # The page writes dashboard.json back through JSON.stringify: 198.0 comes back as 198, which is no change.
+        s1 = json.loads(json.dumps(SPEC))
+        s1["datasets"]["monthly"]["rows"] = [{"n": 198.0}]
+        store.publish(aid=self.aid, base=True, files={"dashboard.json": json.dumps(s1)}, by="hermes")
+        s2 = json.loads(json.dumps(s1).replace("198.0", "198"))
+        s2["look"] = {"system": {"name": "Ocean"}}
+        store.publish(aid=self.aid, base=True, files={"dashboard.json": json.dumps(s2)}, by="user")
+        self.assertEqual(history.versions(self.aid)[0]["summary"], {"what": "edited", "things": [{"t": "look"}]})
 
     def test_restore_is_a_new_version(self):
         store.publish(aid=self.aid, base=True, files={"index.html": "<p>gone</p>"})
@@ -90,8 +101,41 @@ const looks = {};
 Object.keys(K.LOOKS).forEach((n) => { const c = K.check(K.LOOKS[n]); looks[n] = { light: asIs(K.LOOKS[n].light, c && c.light), dark: asIs(K.LOOKS[n].dark, c && c.dark) }; });
 const bad = K.check({ light: { ground: '#333333', text: '#000000' } });
 const fixed = K.check({ light: { ground: '#dddddd', card: '#111111', text: '#dddddd', charts: ['#dddddd', '#0d9488'] } });
-console.log(JSON.stringify({ looks, mist: K.LOOKS.Mist, bad, fixed: fixed && fixed.light }));
+const min = 60 * 1000;
+const refresh = {
+  off: K.refreshDue('off', 0, 120 * min, false), open: K.refreshDue(undefined, 0, 120 * min, false), junk: K.refreshDue('2s', 0, 120 * min, false),
+  fiveEarly: K.refreshDue('5m', 0, 4 * min, false), fiveDue: K.refreshDue('5m', 0, 5 * min, false), fiveHidden: K.refreshDue('5m', 0, 50 * min, true),
+  hourEarly: K.refreshDue('1h', 0, 59 * min, false), hourDue: K.refreshDue('1h', 0, 61 * min, false), settings: Object.keys(K.REFRESH) };
+const ocean = K.tweak(K.LOOKS.Mist, { charts: 'Ocean' }), sized = K.tweak(ocean, { size: 'large' }), round = K.tweak(sized, { corners: 99 });
+const props = {
+  oceanCharts: ocean.light.charts[0], oceanGround: ocean.light.ground, oceanWorn: !!K.check(ocean),
+  serif: K.tweak(null, { font: 'serif' }).fonts.text, fontBack: K.tweak(K.tweak(null, { font: 'mono' }), { font: 'default' }).fonts,
+  ground: ['#eef2ff', '#102030'].map(ground => (l => [l.light.ground, l.dark.ground])(K.tweak(K.LOOKS.Mist, { ground }))),
+  corners: round.corners, cornersWorn: K.check(round).corners, junk: JSON.stringify(K.tweak(null, { font: 'Comic', size: 'huge', charts: 'Nope' })) === JSON.stringify(K.tweak(null, {})),
+  alone: [{ charts: 'Ocean' }, { ground: '#eef2ff' }, { ground: '#102030' }, { font: 'serif' }, { corners: 4 }, { size: 'small' }, { size: 'default' }].map(c => { const l = K.tweak(null, c); return [Object.keys(l), Object.keys(l.light || {}), Object.keys(l.dark || {}), !!K.check(l)]; }),
+  current: K.current(round), currentNone: K.current(null), currentOwn: K.current({ light: { ground: '#ffffff', charts: ['#123456'] }, fonts: { text: 'Inter' } }),
+  sizesWorn: K.check(sized).sizes };
+const charts = {};
+Object.keys(K.LOOKS).forEach((n) => { charts[n] = { light: K.LOOKS[n].light.charts, dark: K.LOOKS[n].dark.charts }; });
+console.log(JSON.stringify({ looks, charts, mist: K.LOOKS.Mist, bad, fixed: fixed && fixed.light, refresh, props }));
 """
+
+
+def oklab_distance(hex_a, hex_b):
+    """How far apart two #rrggbb colours look: Euclidean distance in OKLab (0.15 and more reads as clearly different)."""
+    def oklab(hex_color):
+        linear = []
+        for i in (1, 3, 5):
+            c = int(hex_color[i:i + 2], 16) / 255
+            linear.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+        r, g, b = linear
+        l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+        m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+        s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+    return sum((p - q) ** 2 for p, q in zip(oklab(hex_a), oklab(hex_b))) ** 0.5
 
 
 @unittest.skipIf(NODE is None, "node not installed")
@@ -106,6 +150,11 @@ class DesignKitTests(unittest.TestCase):
         # Mist is the kit's own palette (types/_kit/kit.css), the plugin's one fallback family.
         self.assertEqual((out["mist"]["light"]["ground"], out["mist"]["light"]["charts"][0], out["mist"]["dark"]["charts"][0]),
                          ("#f5f7fa", "#0d9488", "#2dd4bf"))
+        # Neighbouring series (1 and 2 above all: a two-line chart) can be told apart in every ready-made look.
+        for name, modes in out["charts"].items():
+            for mode, colors in modes.items():
+                for first, second in zip(colors, colors[1:]):
+                    self.assertGreaterEqual(oklab_distance(first, second), 0.15, (name, mode, first, second))
         self.assertIsNone(out["bad"])  # a light ground far too dark drops the set
         f = out["fixed"]
         self.assertGreater(int(f["ground"][1:3], 16), 0xdd)  # moved toward white until it fits
@@ -113,6 +162,27 @@ class DesignKitTests(unittest.TestCase):
         self.assertEqual(f["text"], "#000000")  # text without 4.5:1 becomes black
         self.assertEqual(f["charts"][0], None)  # a chart color without 1.5:1 is left to the dashboard
         self.assertEqual(f["charts"][1], "#0d9488")
+        # Load new data: only the timed settings run again by themselves, after their interval, never while hidden.
+        rf = out["refresh"]
+        self.assertEqual(rf.pop("settings"), ["off", "open", "5m", "1h"])
+        self.assertEqual(rf, {"off": False, "open": False, "junk": False, "fiveEarly": False, "fiveDue": True, "fiveHidden": False,
+                              "hourEarly": False, "hourDue": True})
+        # Properties: a change is a whole, checked look; ready-made chart colors on the dashboard's own ground.
+        # A page colour goes into the theme shown (light here); one that theme cannot have changes nothing.
+        self.assertEqual(out["props"]["ground"], [["#eef2ff", "#0e131a"], ["#f5f7fa", "#0e131a"]])
+        p = out["props"]
+        self.assertEqual((p["oceanCharts"], p["oceanGround"], p["oceanWorn"]), ("#1d4e89", "#f5f7fa", True))
+        self.assertEqual(p["serif"], "Georgia, Times New Roman, serif")
+        self.assertIsNone(p.get("fontBack"))  # Default removes the fonts: the dashboard's own
+        self.assertEqual((p["corners"], p["cornersWorn"]), ("32px", "32px"))  # clamped to what the look allows
+        self.assertTrue(p["junk"])  # unknown values change nothing
+        self.assertEqual(p["sizesWorn"], {"caption": "13px", "body": "16px", "heading": "17px", "title": "30px"})
+        self.assertEqual(p["current"], {"charts": "Ocean", "font": "default", "size": "large", "corners": 32})
+        # With no look, each change is stored alone (light is the theme shown here).
+        self.assertEqual(p["alone"], [[["light", "dark"], ["charts"], ["charts"], True], [["light"], ["ground"], [], True], [[], [], [], False], [["fonts"], [], [], True],
+                                      [["corners"], [], [], True], [["sizes"], [], [], True], [[], [], [], False]])
+        self.assertEqual(p["currentNone"], {"charts": "", "font": "default", "size": "default", "corners": None})
+        self.assertEqual(p["currentOwn"], {"charts": "", "font": "", "size": "default", "corners": None})
 
 
 class BannerTests(unittest.TestCase):
@@ -158,11 +228,10 @@ class DashboardInTheBrowser(unittest.TestCase):
                 r = B.drive(f"await api.size({w}, 760); await api.go({json.dumps(host.url(aid))}, 800); await api.sleep(2000)\n" + """
                   const rows = await api.frame('(() => { const t = [...document.querySelectorAll(".c-kpi")].map(e => Math.round(e.getBoundingClientRect().top)); const m = {}; t.forEach(x => m[x] = (m[x] || 0) + 1); return Object.values(m) })()')
                   const note = await api.frame('[...document.querySelectorAll(".c-kpi-note")].map(e => e.textContent.trim()).filter(Boolean)')
-                  const fb = '[...document.querySelectorAll(".dash-bar .kit-btn")].find(b => b.innerHTML.includes(Object.assign(document.createElement("i"), {innerHTML: kit.icon("expand")}).innerHTML))'
-                  await api.clickIn(fb); await api.sleep(150)
-                  const on = await api.frame(fb + '.getAttribute("aria-pressed")')
-                  await api.key('Escape', 'Escape', 27); await api.sleep(150)
-                  return { rows, note, on, off: await api.frame(fb + '.getAttribute("aria-pressed")') }
+                  const full = () => api.top('!!window.__ops.filter(o => o.op === "chrome" && o.args.view).pop().args.view.find(row => row.id === "full").on')
+                  await api.top('window.__post("view-command", { id: "full" })'); await api.sleep(200)
+                  const on = await full(); await api.clickIn('document.querySelector(".c-kpi")'); await api.key('Escape', 'Escape', 27); await api.sleep(200)
+                  return { rows, note, on, off: await full() }
                 """)
                 self.assertIsNone(r.get("err"), r)
                 out[w] = r["out"]
@@ -172,7 +241,7 @@ class DashboardInTheBrowser(unittest.TestCase):
             self.assertNotIn(1, o["rows"][-1:] if len(o["rows"]) > 1 else [], (w, o["rows"]))   # no KPI alone on the last row
             # the "all" choice in words, from the filter's own label (round V2: "orders in All")
             self.assertIn(o["note"], (["orders in all regions"], ["orders in minden region"]), w)
-            self.assertEqual((o["on"], o["off"]), ("true", "false"), w)
+            self.assertEqual((o["on"], o["off"]), (True, False), w)
 
     def test_every_load_starts_on_the_default_filters(self):
         """0.20.0 (owner: every reopen loads the default view): filters were kept per artifact and came back.
@@ -225,6 +294,7 @@ class DashboardInTheBrowser(unittest.TestCase):
         want = {"region": "", "year": "2026"}
         self.assertEqual(r["out"]["first"], {"params": want, "live": True, "draft": False, "bars": []})
         self.assertEqual(r["out"]["reset"], want)
+
 
 
 if __name__ == "__main__":

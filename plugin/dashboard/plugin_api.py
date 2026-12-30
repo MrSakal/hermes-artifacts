@@ -26,9 +26,10 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 _PKG = _ROOT / "hermes_artifacts"
-# Reload order: dependencies first.
+# Reload order: dependencies first (tests/test_api.py holds it to the files).
 _MODULES = tuple("hermes_artifacts." + m for m in (
-    "dsbuild", "models", "store", "diagnostics", "running", "docs", "calc", "sheets", "xlsx_in", "boards", "history", "bundle", "render", "server", "live", "api"))
+    "dsbuild", "models", "store", "ifc_reader", "diagnostics", "running", "merge", "formats", "parts", "model_reads", "docs", "calc", "sheets", "xlsx_in",
+    "boards", "history", "asks", "bundle", "render", "server", "live", "live_rpc", "sample", "api"))
 _lock = threading.Lock()
 _stamp = None
 STAMP_SECS = 1.5  # the package's files are stat'ed at most this often (a request each 5 s poll and more)
@@ -53,10 +54,8 @@ def _api():
             mod = importlib.import_module("hermes_artifacts.api")
         elif now != _stamp:
             for name in _MODULES:
-                if name in sys.modules:
+                if name in sys.modules:  # one not used yet is read from its new file when it is
                     importlib.reload(sys.modules[name])
-                else:
-                    importlib.import_module(name)
             mod = sys.modules["hermes_artifacts.api"]
         else:
             mod = sys.modules["hermes_artifacts.api"]

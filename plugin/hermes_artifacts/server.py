@@ -26,12 +26,10 @@ HOST = "127.0.0.1"
 
 
 class Config:
-    def __init__(self, shell_port: int = 8797, content_port: int = 8798,
-                 bridge_tools: tuple[str, ...] = (), frame_ancestors: str = ""):
+    def __init__(self, shell_port: int = 8797, content_port: int = 8798, frame_ancestors: str = ""):
         self.shell_port = shell_port
         self.content_port = content_port
         self.token = secrets.token_urlsafe(24)
-        self.bridge_tools = set(bridge_tools)
         # Who may frame the shell: space-separated CSP sources (the frame_ancestors setting). 'self' by
         # default: the viewer is a top-level page, and nothing of Hermes' own frames it.
         self.frame_ancestors = " ".join(str(frame_ancestors or "").split()) or "'self'"
@@ -163,10 +161,6 @@ class ShellHandler(_Base):
                 # Live dashboard queries need consent drawn outside the page; only Hermes Desktop has that dialog.
                 return self._json(403, {"error": "live data runs in Hermes Desktop only: open this dashboard there "
                                                  "(the browser viewer can't ask you to allow its queries)"})
-            if op == "callTool":
-                return self._json(403, {"error": f"tool {body.get('name')!r} is not on the bridge allowlist"}) \
-                    if body.get("name") not in self.cfg.bridge_tools else \
-                    self._json(501, {"error": "callTool dispatch is provided by the Hermes plugin runtime"})
         except FileNotFoundError:
             return self._json(404, {"error": "unknown artifact"})
         except (ValueError, TypeError) as e:
@@ -257,7 +251,7 @@ class ShellHandler(_Base):
             '<span id="status" class="status"></span>'
             '</header>'
             '<iframe id="frame" title="artifact" '
-            'sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" '
+            'sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" '
             'allow="clipboard-write; fullscreen"></iframe>'
         )
         return _shell_html(meta["title"], body, boot)
@@ -305,16 +299,15 @@ class ContentHandler(_Base):
     do_HEAD = do_GET
 
 
-_bridge: tuple = (None, b"")  # (mtime_ns, size) of bridge.js and the tag made from it
+_bridge: tuple = (None, b"")  # (mtime_ns, size) of each bridge file and the tag made from them
+_BRIDGE_FILES = [ASSETS / "anchor.js", ASSETS / "bridge.js"]  # one script: bridge.js takes what anchor.js leaves
 
 
 def _bridge_tag() -> bytes:
     global _bridge
-    p = ASSETS / "bridge.js"
-    st = p.stat()
-    key = (st.st_mtime_ns, st.st_size)
+    key = tuple((st.st_mtime_ns, st.st_size) for st in (p.stat() for p in _BRIDGE_FILES))
     if _bridge[0] != key:
-        _bridge = (key, f"<script>{p.read_text(encoding='utf-8')}</script>".encode())
+        _bridge = (key, f"<script>{''.join(p.read_text(encoding='utf-8') for p in _BRIDGE_FILES)}</script>".encode())
     return _bridge[1]
 
 

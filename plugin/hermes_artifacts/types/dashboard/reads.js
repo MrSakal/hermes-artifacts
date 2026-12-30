@@ -125,7 +125,26 @@
   // --- a <query_result> XML answer (BigQuery's governed / semantic tools)
   function attr(tag, name) { var m = new RegExp("\\s" + name + "=\"([^\"]*)\"").exec(tag); return m ? xmlText(m[1]) : ""; }
   function xmlText(s) { return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(+n); }).replace(/&amp;/g, "&"); }
-  function inner(s, tag) { var m = new RegExp("<" + tag + "\\b[^>]*>([\\s\\S]*?)</" + tag + ">").exec(s); return m ? m[1] : null; }
+  /** Runs each(head, body) on every <tag …>body</tag> of s, until each gives false; body: null of a <tag/>, or of all of
+   *  them with headsOnly. Searched forwards only: a pattern would read an answer that is cut off again from every tag. */
+  function elements(s, tag, each, headsOnly) {
+    var at = -1, close = "</" + tag + ">";
+    while ((at = s.indexOf("<" + tag, at + 1)) >= 0) {
+      if (/\w/.test(s.charAt(at + tag.length + 1))) continue; // another tag that begins the same
+      var end = s.indexOf(">", at), body = null;
+      if (end < 0) return;
+      var head = s.slice(at, end + 1);
+      if (!headsOnly && s.charAt(end - 1) !== "/") {
+        var stop = s.indexOf(close, end);
+        if (stop < 0) return;
+        body = s.slice(end + 1, stop);
+        end = stop + close.length - 1;
+      }
+      if (each(head, body) === false) return;
+      at = end;
+    }
+  }
+  function inner(s, tag) { var found = null; elements(s, tag, function (head, body) { found = body; return body === null; }); return found; }
   function kb(n) { n = Number(n); if (!isFinite(n) || n <= 0) return ""; var u = ["B", "KB", "MB", "GB", "TB"], i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; }
   function governed() {
     return function (answer) {
@@ -139,16 +158,15 @@
         { label: "Data scanned", value: kb(attr(head ? head[0] : "", "bytes_processed")) }]);
       var err = inner(q, "error");
       if (err !== null) throw fail(xmlText(err).trim(), m);
-      var res = /<results\b[^>]*>([\s\S]*?)<\/results>/.exec(q);
-      if (!res) return { data: [], columns: [], cut: false, meta: m };
-      var cols = [], re = /<column\b[^>]*\/?>/g, c;
-      while ((c = re.exec(res[1]))) cols.push({ name: attr(c[0], "name"), type: attr(c[0], "type") });
-      var rows = [], rr = /<row\b[^>]*>([\s\S]*?)<\/row>/g, r;
-      while ((r = rr.exec(res[1]))) {
-        var o = {}, fr = /<field\b([^>]*?)(\/>|>([\s\S]*?)<\/field>)/g, f;
-        while ((f = fr.exec(r[1]))) o[attr(" " + f[1], "name")] = attr(" " + f[1], "null") === "true" ? null : xmlText(f[3] || "");
-        rows.push(o);
-      }
+      var res = null, resHead = "", cols = [], rows = [];
+      elements(q, "results", function (head, body) { resHead = head; res = body; return res === null; });
+      if (res === null) return { data: [], columns: [], cut: false, meta: m };
+      elements(res, "column", function (head) { cols.push({ name: attr(head, "name"), type: attr(head, "type") }); }, true);
+      elements(res, "row", function (head, body) {
+        var row = {};
+        elements(body || "", "field", function (field, text) { row[attr(field, "name")] = attr(field, "null") === "true" ? null : xmlText(text || ""); });
+        rows.push(row);
+      });
       var t = table(cols, function (row) { return cols.map(function (k) { return row[k.name]; }); }, rows, function (type, v) {
         if (typeof v !== "string") return v;
         var u = type.toUpperCase();
@@ -157,7 +175,7 @@
         if (/BOOL/.test(u)) return bool(v);
         return v;
       });
-      var total = Number(attr(/<results\b[^>]*>/.exec(q)[0], "total_rows"));
+      var total = Number(attr(resHead, "total_rows"));
       return { data: t.data, columns: t.columns, cut: isFinite(total) && total > t.data.length, meta: m };
     };
   }

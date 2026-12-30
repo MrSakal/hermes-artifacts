@@ -5,16 +5,39 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Model</title>
 <link rel="stylesheet" href="../_kit/kit.css">
+<link rel="stylesheet" href="../_kit/card.css">
 <link rel="stylesheet" href="model.css">
 </head>
 <body>
-<div id="md-app">
-  <main id="md-view" data-comment-off aria-label="3D view"></main>
-  <aside id="md-panel" data-comment-off hidden></aside>
+<div id="md-app" data-comment-off>
+  <div id="md-bar" data-comment-keep></div>
+  <div id="md-body">
+    <main id="md-view" aria-label="3D view"></main>
+    <aside id="md-panel" data-comment-keep class="dc-card is-docked kit-surface" tabindex="-1" hidden></aside>
+  </div>
 </div>
 <!-- three.js (vendor/three.bundle.js) is fetched once through hermes.vendor and evaluated before the first render -->
 <script src="../_kit/kit.js"></script>
+<script src="../_kit/ds.js"></script>
+<script src="../_kit/color.js"></script>
+<script src="../design/design-logic.js"></script>
+<script src="../_kit/card.js"></script>
+<script src="../_kit/saves.js"></script>
+<script src="elements.js"></script>
+<script src="files.js"></script>
+<script src="ifc.js"></script>
+<script src="importing.js"></script>
 <script src="build.js"></script>
+<script src="picking.js"></script>
+<script src="drawing.js"></script>
+<script src="quality.js"></script>
+<script src="view-state.js"></script>
+<script src="quantities.js"></script>
+<script src="measuring.js"></script>
+<script src="sections.js"></script>
+<script src="measure.js"></script>
+<script src="tree.js"></script>
+<script src="panel.js"></script>
 <script src="model.js"></script>
 </body>
 </html>

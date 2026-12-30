@@ -2,14 +2,17 @@
 columns, kept by history, told to Hermes, and carried by xlsx both ways."""
 
 import base64
+import importlib
 import io
 import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugin"))
@@ -70,7 +73,7 @@ class RuleTests(unittest.TestCase):
     def test_op_replaces_and_clears(self):
         aid = pub()
         r = edit(aid, {"op": "rules", "rules": [{"range": "B:B", "if": "=B1=\"Ann\"", "fg": "#ff0000", "strike": True, "bold": False}]},
-                 by="hermes")  # no cell is written over: no base_rev needed
+                 by="hermes", base_rev=sheets.load(aid)["sheets"][0]["rev"])  # (they replace the rules it was published with)
         self.assertEqual(sheet(aid)["rules"], [{"range": "B1:B5000", "if": '=B1="Ann"', "fg": "#ff0000", "strike": True}])
         self.assertEqual(r["changed"], [])
         d = page(aid, "sheet.read", since_rev=r["rev"] - 1)  # the open page hears of it
@@ -262,6 +265,62 @@ class DropdownColourTests(unittest.TestCase):
             pub({"sheets": [{"name": "S", "rows": [[1]], "formats": {"A1": {"options": ["a"], "colors": ["mauve"]}}}]})
 
 
+class LookTests(unittest.TestCase):
+    """What a sheet looks like besides its cells (the look op), and the chart sizes, font sizes and data bars beside it."""
+
+    def test_set_moved_and_taken_off(self):
+        aid = pub()
+        edit(aid, {"op": "look", "heights": {"3": 40, "6": 9}, "hidden": {"rows": ["5"], "cols": ["C:D"]}, "gridlines": False,
+                   "view": {"sort": [{"col": "E", "desc": True}], "filter": [{"col": "D", "values": ["Done"]}]}}, by="hermes")
+        look = sheet(aid)["look"]
+        self.assertEqual((look["heights"], look["hidden"], look["gridlines"]), ({"3": 40, "6": 16}, {"rows": ["5:5"], "cols": ["C:D"]}, False))
+        self.assertEqual(look["view"]["sort"], [{"col": "E", "desc": True}])
+        edit(aid, {"op": "insert_rows", "at": 1, "n": 2}, {"op": "delete_cols", "at": "C", "n": 1})
+        look = sheet(aid)["look"]
+        self.assertEqual((look["heights"], look["hidden"]), ({"5": 40, "8": 16}, {"rows": ["7:7"], "cols": ["C:C"]}))
+        self.assertEqual([look["view"][part][0]["col"] for part in ("sort", "filter")], ["D", "C"])
+        edit(aid, {"op": "look", "heights": None, "hidden": None, "gridlines": True, "view": None})
+        self.assertNotIn("look", sheet(aid))
+
+    def test_saved_views_are_kept_by_name(self):
+        aid = pub()
+        done = {"filter": [{"col": "D", "values": ["Done"]}], "sort": [{"col": "E", "desc": True}]}
+        edit(aid, {"op": "look", "views": {"Done first": done, "All": {}}}, by="user")
+        self.assertEqual(sheet(aid)["look"]["views"], {"Done first": done, "All": {}})
+        cells = dict(sheet(aid)["cells"])
+        edit(aid, {"op": "look", "views": {"Mine": {"sort": [{"col": "A"}]}, "All": None}}, by="hermes")
+        self.assertEqual(list(sheet(aid)["look"]["views"]), ["Done first", "Mine"])
+        self.assertEqual(sheet(aid)["cells"], cells)
+        self.assertEqual(sheets.read(aid, None)["look"]["views"]["Mine"], {"sort": [{"col": "A", "desc": False}]})
+        edit(aid, {"op": "delete_cols", "at": "D", "n": 1})
+        self.assertEqual(sheet(aid)["look"]["views"]["Done first"], {"sort": [{"col": "D", "desc": True}]})
+        kept = sheet(aid)["look"]["views"]
+        edit(aid, {"op": "look", "views": None}, by="hermes")
+        self.assertNotIn("look", sheet(aid))
+        sheets.restore(aid, None, -sheets.history(aid)["book"][0]["n"])
+        self.assertEqual(sheet(aid)["look"]["views"], kept)
+        edit(aid, {"op": "look", "views": {"Long": {"filter": [{"col": "A", "values": ["word %d" % i for i in range(900)]}]}}})
+        self.assertEqual(sheets.read(aid, None, agent=True)["look"]["views"], ["Done first", "Mine", "Long"])   # their names, when they are long
+        for views in ([], {"": {}}, {" x": {}}, {"x" * 61: {}}, {"x": {"filter": [{"col": "A"}]}}, {str(i): {} for i in range(31)}):
+            bad(self, lambda: edit(aid, {"op": "look", "views": views}))
+
+    def test_refused(self):
+        aid = pub()
+        for patch in ({"heights": [1]}, {"hidden": {"rows": ["x"]}}, {"gridlines": "no"}, {"system": "none-such"}, {"view": {"sort": [{"col": "1"}]}}):
+            bad(self, lambda: edit(aid, {"op": "look", **patch}))
+        bad(self, lambda: edit(aid, {"op": "format", "range": "A1", "size": 200}), "size")
+        bad(self, lambda: edit(aid, {"op": "rules", "rules": [{"range": "E3:E6", "bar": "blue"}]}), "bar")
+
+    def test_sizes_lines_and_bars(self):
+        aid = pub()
+        edit(aid, {"op": "format", "range": "A3", "size": 14, "valign": "top", "border": "outer", "border_color": "#AA0000", "border_width": 2},
+             {"op": "rules", "rules": [{"range": "E3:E6", "bar": "#5AA2E6"}]}, {"op": "add_chart", "type": "pie", "range": "A2:E6", "at": "G2", "w": 500, "h": 300})
+        sh = sheet(aid)
+        self.assertEqual({k: sh["fmt"]["A3"][k] for k in ("size", "valign", "border_color", "border_width")},
+                         {"size": 14, "valign": "top", "border_color": "#aa0000", "border_width": 2})
+        self.assertEqual((sh["rules"], sh["charts"][0]["w"], sh["charts"][0]["h"]), ([{"range": "E3:E6", "bar": "#5aa2e6"}], 500, 300))
+
+
 class AgentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -295,11 +354,66 @@ class AgentTests(unittest.TestCase):
         sh = sheet(aid)
         self.assertEqual((sh["merges"], sh["fmt"]["C4"]["bd"], len(sh["rules"])), (["A1:E1", "A8:C8"], "tblr", 1))
 
+    def test_an_edit_tells_the_errors_it_made_and_no_others(self):
+        aid = pub({"sheets": [{"name": "S", "rows": [[1, "=1/0"]]}]})
+        rev = self.call("_doc_read", id=aid)["rev"]
+        r = self.call("_doc_edit", id=aid, base_rev=rev, ops=[{"op": "set", "range": "C1", "values": [["=A1/0"]]}])
+        if NODE:
+            self.assertEqual(r["errors"], {"S!C1": "#DIV/0!"})
+        r = self.call("_doc_edit", id=aid, base_rev=r["rev"], ops=[{"op": "set", "range": "D1", "values": [["=A1+1"]]}])
+        self.assertNotIn("errors", r)
+
+    @unittest.skipUnless(NODE, "node is not on PATH")
+    def test_an_edit_tells_the_errors_it_made_elsewhere_from_the_changed_cells_alone(self):
+        rows = [["Kind", "Sum"], ["x", 1], ["y", 2]]
+        aid = pub({"sheets": [
+            {"name": "S", "rows": rows + [[None, None], ["Rate", 4, "=100/B5", "=C5+1"], ["Free", 1]]},
+            {"name": "T", "rows": [["=S!D5*2", "=SUM(S!B:B)"]]},
+            {"name": "P", "rows": [['=PIVOT(S!A1:B3,"rows","Kind","sum","Sum")'], [], [], [], [], [], ["=100/B3"]]}]})
+        rev = self.call("_doc_read", id=aid)["rev"]
+        sheets, calc = (importlib.import_module(f"{self.plugin.__name__}.hermes_artifacts.{name}") for name in ("sheets", "calc"))
+        sent, ask = [], calc._Worker.ask
+
+        def edited(cell, value):
+            nonlocal rev
+            with mock.patch.object(calc._Worker, "ask", lambda worker, data: sent.append(json.loads(data)) or ask(worker, data)):
+                r = self.call("_doc_edit", id=aid, base_rev=rev, ops=[{"op": "set", "range": cell, "values": [[value]]}])
+            rev = r["rev"]
+            self.assertEqual(sent.pop(), {"locale": "en", "changes": [{cell: value}, {}, {}]})  # no full calculation
+            return r.get("errors")
+        self.assertIsNone(edited("B6", 7))  # no formula of its own row reads it
+        self.assertEqual(edited("B5", 0), {"S!C5": "#DIV/0!", "S!D5": "#DIV/0!", "T!A1": "#DIV/0!"})
+        self.assertIsNone(edited("B6", 8))  # those are known
+        self.assertEqual(edited("B2", 0), {"P!A7": "#DIV/0!"})  # through what the pivot table shows
+        with mock.patch.object(calc, "run", side_effect=AssertionError("computed twice")):
+            self.assertEqual(self.call("_doc_read", id=aid, tab="T")["values"]["B1"], 10)
+        sheets._CACHE.clear()  # and they are on disk
+        self.assertEqual(sheets.read(aid, "T")["values"]["B1"], 10)
+        self.assertFalse(sheets.read(aid, "P")["stale"])
+        sheets.apply(aid, [{"op": "set", "range": "B2", "values": [[3]]}], by="hermes", base_rev=rev)
+        self.call("_read", id=aid)  # ha_read computes and keeps them too
+        sheets._CACHE.clear()
+        self.assertEqual((sheets.read(aid, "T")["values"]["B1"], sheets.read(aid, "T")["stale"]), (13, False))
+
+    def test_the_open_sheet_is_told_whether_cells_moved_and_the_answer_does_not_say_how(self):
+        aid = pub()
+        tool = self.plugin._doc_edit.__globals__
+        for op, moved in (({"op": "set", "range": "A20", "values": [["x"]]}, False), ({"op": "insert_rows", "at": 3, "n": 1}, True),
+                          ({"op": "sort", "range": "A4:E8", "by": "A", "desc": True}, True)):
+            with mock.patch.dict(tool, _broadcast=mock.Mock(return_value=True)):
+                r = self.call("_doc_edit", id=aid, base_rev=self.call("_doc_read", id=aid)["rev"], ops=[op])
+                self.assertTrue(r.get("ok"), r)
+                self.assertNotIn("moves", r)
+                self.assertEqual(tool["_broadcast"].call_args.args, ("sheet", {"id": aid, "sheet": r["sheet"], "rev": r["rev"], "moved": moved}))
+
     def test_the_guide_stays_short(self):
         g = (ROOT / "plugin" / "hermes_artifacts" / "types" / "sheet" / "GUIDE.md").read_text(encoding="utf-8")
         for word in ('"rules"', '"merge"', "border", "colors"):
             self.assertIn(word, g)
-        self.assertLess(len(g), 3720 + 620)
+        self.assertLess(len(g), 3720 + 620 + 160)  # (+ its Workflow)
+        look = (ROOT / "plugin" / "hermes_artifacts" / "types" / "sheet" / "guides" / "look.md").read_text(encoding="utf-8")
+        for word in sheets.LOOK_KEYS + ("size", "valign", "border_width", "own_view", "dirty"):  # what Hermes can write or is told, named
+            self.assertRegex(look, rf'["`]{word}["`]')
 
 
 NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
@@ -320,7 +434,7 @@ HAND = ('<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Title</t></is></c>
         '<cfvo type="max"/><color rgb="FFF8696B"/><color rgb="FFFFEB84"/><color rgb="FF63BE7B"/></colorScale></cfRule>'
         '<cfRule type="dataBar" priority="3"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar></cfRule></conditionalFormatting>'
         '<conditionalFormatting sqref="B3:B9"><cfRule type="expression" dxfId="2" priority="4"><formula>B3=""</formula></cfRule></conditionalFormatting>')
-WANT_RULES = [{"range": "B3:B9", "if": '=B3=""', "strike": True},
+WANT_RULES = [{"range": "B3:B9", "if": '=B3=""', "strike": True}, {"range": "C3:C9", "bar": "#638ec6"},
               {"range": "A3:A9", "if": '=AND(A3>4,$B3<>"x")', "bold": True, "fg": "#9c0006", "bg": "#ffc7ce"},
               {"range": "C4:C9", "if": '=AND(C4>4,$B4<>"x")', "bold": True, "fg": "#9c0006", "bg": "#ffc7ce"},
               {"range": "C3:C9", "scale": ["#f8696b", "#ffeb84", "#63be7b"]}]
@@ -342,17 +456,31 @@ def _workbook(sheet_xml, styles=STYLES):
 
 
 class XlsxTests(unittest.TestCase):
+    @unittest.skipUnless(NODE, "node is not on PATH")
+    def test_the_look_goes_out_and_comes_back(self):
+        look = {"heights": {"2": 40}, "hidden": {"rows": ["4:5"], "cols": ["C:C"]}, "gridlines": False}
+        fmt = {"A1": {"size": 18, "valign": "middle"}, "B1": {"bd": "tb", "border_width": 3, "border_color": "#aa0000"}, "A2": {"bd": "l"}}
+        out = node("write", {"sheets": [{"name": "S", "cells": {"A1": 1, "A2": 2, "A9": 3}, "fmt": fmt, "look": look, "cols": {"C": 120},
+                                         "rules": [{"range": "A1:A9", "bar": "#5aa2e6"}], "charts": [{"type": "bar", "range": "A1:A2", "at": "D2", "w": 500, "h": 300}]}]})
+        back = out["back"]["sheets"][0]
+        self.assertEqual((back["look"], back["fmt"], back["rules"]), (look, fmt, [{"range": "A1:A9", "bar": "#5aa2e6"}]))
+        path = Path(tempfile.mkdtemp()) / "look.xlsx"  # and as the server reads it
+        path.write_bytes(base64.b64decode(out["b64"]))
+        aid = store.publish(path=str(path), title="L", type="sheet")["id"]
+        self.assertEqual((sheet(aid)["look"], sheet(aid)["fmt"], sheet(aid)["rules"]), (look, fmt, back["rules"]))
+        self.assertIn(f'<xdr:ext cx="{500 * 9525}" cy="{300 * 9525}"/>', out["xml"]["xl/drawings/drawing1.xml"])
+
     def test_python_import(self):
         d = Path(tempfile.mkdtemp())
         (d / "plan.xlsx").write_bytes(_workbook(HAND))
         spec = xlsx_in.to_sheet_json(d / "plan.xlsx")["sheets"][0]
         self.assertEqual(spec["merges"], ["A1:C1", "A9:B10"])  # a one-cell "merge" is none
-        self.assertEqual(spec["formats"], {"A3": {"bd": "tl"}, "B3": {"bd": "br"}})  # any line style: a thin edge; also on an empty cell
+        self.assertEqual(spec["formats"], {"A3": {"bd": "tl", "border_width": 2}, "B3": {"bd": "br"}})  # also on an empty cell
         # the kinds we do not model and a look with nothing we keep are left out; the file's first priority comes last (it wins)
         self.assertEqual(spec["rules"], WANT_RULES)
         aid = store.publish(path=str(d / "plan.xlsx"), title="P", type="sheet")["id"]
         sh = sheet(aid)
-        self.assertEqual((sh["merges"], sh["fmt"]["B3"], len(sh["rules"])), (["A1:C1", "A9:B10"], {"bd": "br"}, 4))
+        self.assertEqual((sh["merges"], sh["fmt"]["B3"], len(sh["rules"])), (["A1:C1", "A9:B10"], {"bd": "br"}, 5))
         (d / "bare.xlsx").write_bytes(_workbook("<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>"))
         self.assertFalse({"merges", "rules", "formats"} & set(xlsx_in.to_sheet_json(d / "bare.xlsx")["sheets"][0]))
 
@@ -399,7 +527,7 @@ class XlsxTests(unittest.TestCase):
         # and a file made by hand, the page reads as the server does
         hand = node("read", base64.b64encode(_workbook(HAND)).decode())["sheets"][0]
         self.assertEqual((hand["merges"], hand["rules"]), (["A1:C1", "A9:B10"], WANT_RULES))
-        self.assertEqual((hand["fmt"]["A3"], hand["fmt"]["B3"]), ({"bd": "tl"}, {"bd": "br"}))
+        self.assertEqual((hand["fmt"]["A3"], hand["fmt"]["B3"]), ({"bd": "tl", "border_width": 2}, {"bd": "br"}))
 
 
 EVAL = r"""

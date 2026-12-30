@@ -13,7 +13,7 @@
   // without a beat for 8 s gets the notice; only after 20 s is it reported stalled, and a later beat undoes it.
   var PROTOCOL = 3, CLOSE_GRACE_MS = 2000, WAIT_MS = 10000, WAIT_START_MS = 10000, TICK_MS = 1000, STALL_BAND_MS = 8000, STALL_REPORT_MS = 20000;
   // What a frame out of sight may do at once; the rest waits until it is shown (dropped if it never is).
-  var PASS = { "storage.get": 1, "storage.list": 1, "callTool": 1, "report": 1, "vendor": 1, "ds.get": 1, "chrome": 1,
+  var PASS = { "storage.get": 1, "storage.list": 1, "report": 1, "vendor": 1, "ds.get": 1, "chrome": 1,
     "history.list": 1, "history.diff": 1, "doc.read": 1, "doc.history": 1, "doc.file": 1, "sheet.read": 1, "sheet.history": 1,
     "sheet.at": 1, "board.read": 1, "board.history": 1, "board.at": 1, "dataset.run": 1, "dataset.call": 1, "dataset.history": 1 };
   var stage = document.createElement("div");
@@ -150,6 +150,11 @@
     if (r.hello < PROTOCOL && pending === r) reveal(r); // an older bridge sends no ready: shown at once
     var ch = new MessageChannel();
     r.port = ch.port1; r.beat = Date.now();
+    /** What a page's message says, all of it, for the browser's own question; null when that would cut it. */
+    function told(text, data) {
+      var all = text + (data == null ? "" : "\n\nAlso sent: " + JSON.stringify(data));
+      return all.length <= 1500 && all.split("\n").length <= 20 && !/[\p{Cf}\u2028\u2029]/u.test(all) ? all : null;
+    }
     function handle(m) {
       if (m.op === "download") { // saved here: the server has no such op, and a Blob does not survive JSON
         try {
@@ -163,6 +168,21 @@
           ch.port1.postMessage({ id: m.id, ok: true, value: { ok: true } });
         } catch (err) { ch.port1.postMessage({ id: m.id, ok: false, error: String(err) }); }
         return;
+      }
+      if (m.op === "ask.open") { // a type's Ask Hermes: Desktop has a composer for it, here the browser asks
+        if (!navigator.userActivation || !navigator.userActivation.isActive) return ch.port1.postMessage({ id: m.id, ok: false, error: "askHere needs a click or a key in the page" });
+        var about = m.args || {}, label = String(about.label || "").slice(0, 120);
+        var question = told("Ask Hermes" + (label ? ": " + label : ""), about.data);
+        if (question === null) return ch.port1.postMessage({ id: m.id, ok: false, error: "too much goes along to show here: open this in Hermes Desktop" });
+        var before = label ? "(" + label + ") " : "", most = 4000 - before.length; // store.py MAX_ASK_TEXT
+        var words = (window.prompt(question, "") || "").trim();
+        while (words.length > most) words = (window.prompt("Too long by " + (words.length - most) + " characters\n\n" + question, words) || "").trim();
+        if (!words) return ch.port1.postMessage({ id: m.id, ok: true, value: { mode: "closed" } });
+        m = { id: m.id, op: "send", args: { text: before + words, data: about.data } };
+      } else if (m.op === "send") { // to Hermes in the person's name: only after their yes
+        var a1 = m.args || {}, message = told(String(a1.text || ""), a1.data);
+        if (message === null) return ch.port1.postMessage({ id: m.id, ok: false, error: "too long to show here: open this in Hermes Desktop" });
+        if (!window.confirm("Send this to Hermes?\n\n" + message)) return ch.port1.postMessage({ id: m.id, ok: true, value: { ok: true, mode: "declined" } });
       }
       fetch("/api/" + encodeURIComponent(B.id) + "/" + encodeURIComponent(m.op), {
         method: "POST",

@@ -22,15 +22,14 @@
 
   --chart-1: #0d9488; --chart-2: #4f46e5; --chart-3: #f59e0b; --chart-4: #e11d48;
   --chart-5: #0284c7; --chart-6: #65a30d; --chart-7: #9333ea; --chart-8: #64748b;
-  --chart-muted: #cbd5e1;
   /* gridlines and the axis: the theme's own line colours (Hermes' when hosted), light and dark alike */
   --chart-grid: var(--color-border-line);
   --chart-axis: var(--color-border-strong);
   --chart-reference: #64748b;
 
   --size-caption: 12px; --size-body: 14px; --size-heading: 15px; --size-title: 26px; --size-display: 38px;
-  --gap-xs: 4px; --gap-sm: 8px; --gap-md: 14px; --gap-lg: 22px; --gap-xl: 36px;
-  --pad-xs: 4px; --pad-sm: 8px; --pad-md: 12px; --pad-lg: 18px; --pad-xl: 24px;
+  --gap-sm: 8px; --gap-md: 14px;
+  --pad-md: 12px; --pad-lg: 18px;
   --radius: 14px;
   /* Hermes' radii for the pages' chrome (its theme sends its scale, on --radius-scalar; these are its defaults):
      icon buttons 4 px, text buttons and fields 2.5 px, then rows 1.6 and 2, menus and popovers 2.4, cards and
@@ -38,6 +37,10 @@
   --kit-r-icon: 4px; --kit-r-btn: 2.5px; --kit-r-sm: 0.1rem; --kit-r-md: 0.125rem; --kit-r-lg: 0.15rem; --kit-r-xl: 0.2rem;
   /* Hermes' fills: a button under the pointer (--chrome-action-hover), a menu row lit (--ui-control-active-background) */
   --color-action-hover: var(--color-hover); --color-active: var(--color-hover);
+  /* Hermes' card, field and selection fills (the host sends them; without a host they follow the theme here) */
+  --color-card: var(--color-panel); --color-input: var(--color-panel); --color-selection: var(--color-accent-soft);
+  /* Ink on an accent fill (the host sends Hermes' own) */
+  --color-accent-fg: var(--color-bg);
   --shadow-card: 0 1px 2px rgba(15, 23, 32, 0.04), 0 1px 1px rgba(15, 23, 32, 0.03);
   --shadow-popover: 0 10px 30px rgba(15, 23, 32, 0.16);
   --dur: 180ms;
@@ -52,7 +55,7 @@
     --color-hover: rgba(230, 237, 245, 0.06);
     --chart-1: #2dd4bf; --chart-2: #818cf8; --chart-3: #fbbf24; --chart-4: #fb7185;
     --chart-5: #38bdf8; --chart-6: #a3e635; --chart-7: #c084fc; --chart-8: #94a3b8;
-    --chart-muted: #314052; --chart-reference: #94a3b8;
+    --chart-reference: #94a3b8;
     --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.02) inset;
     --shadow-popover: 0 10px 30px rgba(0, 0, 0, 0.55);
   }
@@ -65,7 +68,7 @@
   --color-hover: rgba(230, 237, 245, 0.06);
   --chart-1: #2dd4bf; --chart-2: #818cf8; --chart-3: #fbbf24; --chart-4: #fb7185;
   --chart-5: #38bdf8; --chart-6: #a3e635; --chart-7: #c084fc; --chart-8: #94a3b8;
-  --chart-muted: #314052; --chart-reference: #94a3b8;
+  --chart-reference: #94a3b8;
   --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.02) inset;
   --shadow-popover: 0 10px 30px rgba(0, 0, 0, 0.55);
 }
@@ -99,7 +102,12 @@ body { background: var(--color-bg); color: var(--color-fg); font: 400 var(--size
 .kit-menu .kit-ml { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 .kit-mi { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--color-fg-secondary); }
 .kit-mi.is-on { color: var(--color-accent); }
+.kit-menu .is-danger:not(:disabled), .kit-menu .is-danger:not(:disabled) .kit-mi { color: var(--color-bad); }
+.kit-menu .kit-mk { flex: none; padding-left: 16px; font-size: 11px; color: var(--color-fg-muted); white-space: nowrap; } /* an item's keys, at its right */
 .kit-mi svg { width: 14px; height: 14px; }
+.kit-menu .kit-step { display: flex; align-items: center; gap: 8px; padding: 2px 6px 2px 10px; }
+.kit-menu .kit-step button { flex: none; justify-content: center; width: 26px; height: 26px; padding: 0; }
+.kit-step-n { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
 .kit-menu .kit-hint { padding: 4px 10px 6px; font-size: 11px; color: var(--color-fg-muted); }
 .kit-menu .kit-sep { height: 1px; margin: 4px 4px; background: var(--color-border-line); }
 .kit-menu { max-width: calc(100vw - 16px); overscroll-behavior: contain; }
@@ -127,6 +135,8 @@ select.kit-select, .kit-select select { appearance: none; -webkit-appearance: no
 @media (max-width: 759.98px) {
   .kit-toast { left: 50%; bottom: auto; top: 8px; transform: translateX(-50%); max-width: calc(100vw - 32px); }
 }
+/* an action toast asked at the top right (kit.toast's action.top): in the band the chat leaves free above it */
+.kit-toast.kit-toast-top { left: auto; right: 16px; bottom: auto; top: 8px; transform: none; max-width: min(420px, calc(100vw - 32px)); }
 .kit-toast > svg { flex: 0 0 auto; width: 16px; height: 16px; color: var(--color-accent); }
 .kit-toast.is-info > svg { color: var(--color-fg-muted); }
 .kit-toast.is-error > svg { color: var(--color-bad); }
@@ -135,9 +145,12 @@ select.kit-select, .kit-select select { appearance: none; -webkit-appearance: no
   padding: 0; border: 0; border-radius: var(--kit-r-icon); background: transparent; color: var(--color-fg-muted); cursor: pointer; }
 .kit-toast > button:hover { background: var(--color-action-hover); color: var(--color-fg); }
 .kit-toast > button svg { width: 14px; height: 14px; }
+.kit-toast > .kit-toast-act { width: auto; padding: 0 8px; color: var(--color-accent); font: 500 13px/1 var(--font-sans); }
 .kit-empty { display: flex; align-items: center; justify-content: center; min-height: 60vh; color: var(--color-fg-muted); }
 html[data-thumb] .kit-bar, html[data-thumb] .kit-drawer, html[data-thumb] .kit-toast { display: none !important; }
 .kit-btn[hidden] { display: none; }
+/* a comment's numbered mark (bridge.js): over the content, under every toolbar, card and menu (the lowest is at 20) */
+[data-hermes-pin] { z-index: 19 !important; }
 
 /* Scrollbars as Hermes draws its own: 8 px, no arrows, a track of nothing and a thumb that shows on hover, Hermes'
    --dt-scrollbar-thumb (its accent's lightness, no colour) at 18 %, 40 % under the pointer (V6m: 30 and 55 % of the
@@ -164,11 +177,56 @@ html[data-thumb] *::-webkit-scrollbar, html[data-thumb]::-webkit-scrollbar { dis
 /* Keyboard focus as Hermes shows it: the accent's 3 px ring, no outline, on every control of every page.
    Not on a whole surface (a doc's text, a board's or a model's canvas, a sheet's grid and its dropdown list, a
    deck shown full screen, a film's timeline: class kit-surface), whose caret, selection, active cell or own ring
-   shows where the focus is, nor on a bare field whose box shows it (kit-bare: the board's ask line). */
+   shows where the focus is. */
 :where(button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"],
-  [role="option"], [role="slider"], [role="checkbox"], [role="switch"], [role="radio"], [tabindex]):not([contenteditable]):not(.kit-surface):not(.kit-bare):focus-visible {
+  [role="option"], [role="slider"], [role="checkbox"], [role="switch"], [role="radio"], [tabindex]):not([contenteditable]):not(.kit-surface):focus-visible {
   outline: none !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 50%, transparent) !important; }
-.kit-surface:focus, .kit-surface:focus-visible, .kit-bare:focus-visible { outline: none !important; box-shadow: none !important; }
+/* A field as Hermes' own: the border in the accent, no ring (desktop-input-chrome). */
+:where(input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"]), select, textarea):not([contenteditable]):not(.kit-surface):focus-visible {
+  border-color: var(--color-accent) !important; box-shadow: none !important; }
+.kit-surface:focus, .kit-surface:focus-visible { outline: none !important; box-shadow: none !important; }
+
+/* The colour picker (color.js): saturation and brightness, hue, alpha, hex and opacity. */
+.kit-cp { display: flex; flex-direction: column; gap: 8px; }
+.kit-cp-sv { position: relative; height: 150px; border-radius: var(--kit-r-lg); cursor: crosshair; touch-action: none; }
+.kit-cp-knob { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #fff; border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%); pointer-events: none; }
+.kit-cp-row { display: flex; align-items: center; gap: 6px; }
+.kit-cp-row > .kit-cp-hue { flex: 1; }
+.kit-cp-hue, .kit-cp-alpha { -webkit-appearance: none; appearance: none; width: 100%; height: 12px; margin: 0; border-radius: var(--kit-r-lg); }
+.kit-cp-hue { background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red); }
+.kit-cp-alpha { background: linear-gradient(to right, transparent, var(--cp-solid, #000)), repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 8px 8px; }
+.kit-cp-hue::-webkit-slider-thumb, .kit-cp-alpha::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff;
+  border: 1px solid var(--color-border-strong); box-shadow: 0 1px 2px rgb(0 0 0 / 30%); cursor: pointer; }
+.kit-cp-hex, .kit-cp-pct { height: 28px; padding: 0 8px; border: 1px solid var(--color-border-strong); border-radius: var(--kit-r-btn);
+  background: var(--color-input); color: var(--color-fg); font: 12px var(--font-mono); }
+.kit-cp-hex { flex: 1; min-width: 0; }
+.kit-cp-pct { flex: 0 0 64px; width: 64px; }
+.kit-cp-unit { color: var(--color-fg-muted); }
+
+/* The comment control (kit.commentControl) */
+.kit-comment { display: inline-flex; align-items: center; flex: none; }
+.kit-btn.kit-comment-more { min-width: 18px; width: 18px; padding: 0; justify-content: center; }
+
+/* A searchable dropdown (kit.combobox): its button, then a popover of a search field over a listbox. */
+.kit-combo-btn { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; height: 28px; padding: 0 8px;
+  border: 1px solid var(--color-border-line); border-radius: var(--kit-r-btn); background: var(--color-input); color: var(--color-fg); font: inherit; text-align: left; cursor: pointer; }
+.kit-combo-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-combo-btn svg { flex: none; width: 14px; height: 14px; color: var(--color-fg-muted); }
+.kit-combo-btn:disabled { opacity: .55; cursor: default; }
+.kit-combo-pop { position: fixed; z-index: 165; display: flex; flex-direction: column; gap: 4px; width: 260px; max-width: calc(100vw - 16px); padding: 6px;
+  border: 1px solid var(--color-border-line); border-radius: var(--kit-r-lg); background: var(--color-elevated, var(--color-panel)); box-shadow: var(--shadow-popover); }
+.kit-combo-pop[hidden] { display: none; }
+.kit-combo-search { height: 28px; padding: 0 8px; border: 1px solid var(--color-border-line); border-radius: var(--kit-r-btn); background: var(--color-input); color: var(--color-fg); font: inherit; }
+.kit-combo-list { display: flex; flex-direction: column; gap: 1px; max-height: 260px; overflow: auto; }
+.kit-combo-h { margin: 6px 8px 2px; font-size: 11px; font-weight: 600; color: var(--color-fg-muted); }
+.kit-combo-i { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--kit-r-md); background: none; color: var(--color-fg);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.kit-combo-i > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-combo-i .kit-combo-note { color: var(--color-fg-muted); font-size: 12px; }
+.kit-combo-i svg { flex: none; width: 14px; height: 14px; color: var(--color-accent); }
+.kit-combo-i:hover, .kit-combo-i.is-active { background: var(--color-active); }
+.kit-combo-empty { padding: 6px 8px; color: var(--color-fg-muted); }
 
 /* A colour well whose colour paints nothing (kit.noFill): a slash over the panel, never black. */
 input[type=color].kit-nofill::-webkit-color-swatch { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--color-bad, #c0392b) calc(50% - 1px),

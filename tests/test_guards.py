@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import threading
 import unittest
 import uuid
@@ -530,7 +531,11 @@ class InvariantTests(_Base):
                 kw = chat()
                 aid = self.page(kw)
                 store.publish(aid=aid, base=True, files={rel: body}, by="user")
-                self.assertTrue(json.loads(self.p._read({"id": aid, "path": rel}, **kw))["ok"])
+                read = json.loads(self.p._read({"id": aid, "path": rel}, **kw))
+                while "rest" in read:  # a long one: on to its end, as the result says
+                    lines = read["rest"].split("lines=")[1].split(";")[0]
+                    read = json.loads(self.p._read({"id": aid, "path": rel, "lines": lines}, **kw))
+                self.assertTrue(read["ok"], read)
                 r = self.pub(kw, id=aid, base=True, files={rel: body + " mine"})
                 self.assertTrue(r["ok"], r)
 
@@ -567,7 +572,7 @@ class GuideTests(_Base):
         kw = chat()
         self.guide(kw, "slides")
         r = self.pub(kw, type="slides", title="D", files=SLIDES)
-        self.assertEqual(set(r), {"ok", "id", "title", "type", "version"})
+        self.assertEqual(set(r), {"ok", "id", "title", "type", "version", "next"})  # next: the one ha_check
         # and an update of that type later in the chat is not refused
         self.assertTrue(self.pub(kw, id=r["id"], base=True, files={"slides/a.html": "<section id=\"a\">2</section>"})["ok"])
 
@@ -624,17 +629,16 @@ class GuideTests(_Base):
         again = self.pub(kw, title="P2", html="<p>y</p>")
         self.assertNotIn("guide", again)
 
-    def test_compaction_makes_guides_stale_not_refused(self):
+    def test_compaction_makes_guides_stale_and_the_next_new_one_brings_it_again(self):
         old = chat()
         self.guide(old, "slides")
         new = chat()
         self.p._compacted(session_id=new["session_id"], old_session_id=old["session_id"])
         self.assertEqual(self.p._GUIDED[new["task_id"]], {"slides": "stale"})
         self.assertEqual(self.p._GUIDED[old["task_id"]], {"slides": "stale"})
-        bad = self.refused(self.pub(new, type="slides", title="D", files={**SLIDES, "deck.json": "{not json"}),
-                           "bad_json")
-        self.assertIn("deck.json is not valid JSON", bad["error"])
-        self.assertIn("## ", bad["guide"])  # a format fault of a stale type brings the guide again
+        # The compaction may have dropped the guide from the context: a new artifact of that type gets it again.
+        first = self.refused(self.pub(new, type="slides", title="D", files=SLIDES), "guide_first")
+        self.assertIn("## ", first["guide"])
         self.assertEqual(self.p._GUIDED[new["task_id"]], {"slides": "fresh"})
         again = self.refused(self.pub(new, type="slides", title="D", files={**SLIDES, "deck.json": "[1]"}), "bad_json")
         self.assertNotIn("guide", again)
@@ -646,8 +650,25 @@ class GuideTests(_Base):
         self.p._compacted(session_id=kw["session_id"])
         self.assertEqual(self.p._GUIDED[kw["task_id"]], {"board": "stale"})
         r = self.refused(self.pub(kw, type="board", title="B", files={"board.json": {"items": [{"type": "nope"}]}}),
-                         "invalid")
+                         "guide_first")
         self.assertIn("guide", r)
+
+    def test_after_compaction_a_format_fault_of_an_update_brings_the_guide(self):
+        kw = chat()
+        self.guide(kw, "slides")
+        aid = self.pub(kw, type="slides", title="D", files=SLIDES)["id"]
+        self.p._compacted(session_id=kw["session_id"])
+        bad = self.refused(self.pub(kw, id=aid, base=True, files={"deck.json": "{not json"}), "bad_json")
+        self.assertIn("deck.json is not valid JSON", bad["error"])
+        self.assertIn("## ", bad["guide"])
+
+    def test_after_compaction_a_new_page_gets_its_guide_again(self):
+        kw = chat()
+        self.assertIn("guide", self.pub(kw, title="P", html="<p>x</p>"))
+        self.p._compacted(session_id=kw["session_id"])
+        r = self.pub(kw, title="P2", html="<p>y</p>")
+        self.assertIn("guide", r)
+        self.assertEqual(r["conduct"], self.p.CONDUCT_RULE)
 
     def test_a_child_task_is_guided_once_on_its_own(self):
         parent = chat()

@@ -71,7 +71,7 @@ class PopupFitTests(unittest.TestCase):
         self.assertIn("useFit(ref, 38)", section("function PopMenu(", "function MenuRow("))
         self.assertIn("useFit(ref, top, 6)", section("function TileTip(", "function NewTile("))
         # PopMenu carries the card menu (with its confirm row), Filter, New, the tile's design systems, the
-        # title menu and its Export submenu, the comment menu and the trash row's confirm.
+        # title menu and its Edit and View submenus, the comment menu and the trash row's confirm.
         for name in ("function CardMenu(", "function FilterMenu(", "function NewMenu(", "function TileDsMenu(", "function TitleMenu("):
             start = SRC.index(name)
             self.assertIn("jsx(PopMenu,", SRC[start:start + 6000], name)
@@ -175,14 +175,14 @@ class CommentPinTests(unittest.TestCase):
         out = run_node(stub_module(EXPORTS), body)
         self.assertEqual(out, {"rect": {"x": 600, "y": 425, "w": 120, "h": 30}, "sameAnchor": True, "bad": True, "none": None})
         # a new pick starts empty (its words are the draft's own), as a selection's draft and a reply do
-        self.assertIn("const text = draft?.text || '', send = draft?.send !== false", section("function CommentPopover(", "function DockView("))
-        self.assertIn("useEffect(() => { if (docked) setText('') }, [docked && draft?.anchor])", section("function CommentsPanel(", "function Viewer("))
+        self.assertIn("text: draft.text || '', setText: text => editDraft(draft.id, { text })", section("function DraftForm(", "function CommentForm("))
+        self.assertIn("jsx(DraftForm, { ctx, art, draft })", section("function CommentsPanel(", "function Viewer("))
         self.assertNotIn("'@Hermes '", SRC)
         bridge = (PLUGIN / "hermes_artifacts" / "assets" / "bridge.js").read_text("utf-8")
         # watched every frame (a scroll, a resize, a pan, a re-layout), gone when no longer drawn (V6h)
         self.assertIn('emit("picked-rect", { rect: p.box ? boxRect(p.el, p.box()) : pickRect(p.el), k: p.k });', bridge)
         self.assertIn('if (!w) { emit("picked-rect", { gone: true, k: p.k }); return; }', bridge)
-        self.assertIn("if (followed.length || pins.length) watchRaf = requestAnimationFrame(watch);", bridge)
+        self.assertIn("if (followed.length || pins.length || ring) watchRaf = requestAnimationFrame(watch);", bridge)
 
     def test_the_pin_never_covers_its_element_when_there_is_room(self):
         # 0.20 click-through: the pin sat on the last letters of "Site survey" and the line above. Now it goes
@@ -286,7 +286,7 @@ class CommentPinTests(unittest.TestCase):
         self.assertIn("const PIN = 26", SRC)
         self.assertIn("const PIN_GAP = 6", SRC)
         self.assertIn("const PIN_EDGE = 4", SRC)
-        self.assertIn('rect: pickRect(el), k: k });', bridge)
+        self.assertIn('pickedPart({ el: el, sel: selectorOf(el) }, label, pickRect(el), alt === true);', bridge)
         self.assertNotIn("function inked(", bridge)
 
     def test_the_pin_is_drawn_over_the_box(self):
@@ -323,7 +323,7 @@ class CommentPinTests(unittest.TestCase):
         self.assertEqual(out["out"], [])
         self.assertEqual(out["docked"], [True, True, True, True, True, False])  # the whole stage: the box is in the list
         panel = section("function CommentsPanel(", "function Viewer(")
-        self.assertIn("draft && (!draft.rect || docked)", panel)  # the docked box is written in the list
+        self.assertIn("draft && !draft.closed && (!draft.rect || docked)", panel)  # the docked box is written in the list
         self.assertIn("$panelCover.set(mode.cover)", panel)
         self.assertIn("$panelCover.set(0)", panel)  # closed or gone: nothing covered
         self.assertIn("top: 0, right: 0, bottom: 0, left: 0, zIndex: 30, background: C.bg", section("function panelStyle(", "/** Whether the new comment's box"))  # opaque, all of it
@@ -701,7 +701,8 @@ class CommentsPanelLayoutTests(unittest.TestCase):
     ends where the list begins and the page inside lays out for what is seen. Acceptance round 2: in a row under
     700 px (the pane beside a chat, a 400 px window) the floating list covered 40-70 % of the page and opened by
     itself. There it never opens by itself, and open it is the whole stage, opaque, with Back to the artifact;
-    it steps aside while an element is picked. Nothing of the page is ever half covered."""
+    it steps aside while an element is picked. Side by side with the reference (2026-12-25): docked at 760 px it left
+    half the page, so from 700 to 900 px it floats over the page's right, only when the person opens it."""
 
     def styles(self):
         body = """
@@ -718,16 +719,16 @@ class CommentsPanelLayoutTests(unittest.TestCase):
         s = self.styles()
         self.assertEqual(s["min"], 700)
         for a in s["at"]:
-            full = a["w"] < 700
-            # opened here: the whole stage (cover: all of it) or docked beside it (cover: none), never a part
-            self.assertEqual(a["mode"], {"full": full, "off": False, "hidden": False, "cover": a["w"] if full else 0}, a["w"])
-            # picking: the whole-stage list steps aside and covers nothing; a docked one stays as it is
-            self.assertEqual(a["picking"], {"full": full, "off": False, "hidden": full, "cover": 0})
-            self.assertEqual(a["pickStyle"]["display"], "none" if full else "flex")
+            full, narrow = a["w"] < 700, a["w"] < 900
+            floats = narrow and not full
+            # opened here: the whole stage (cover: all of it), over the page's right, or docked beside it (cover: none)
+            self.assertEqual(a["mode"], {"full": full, "float": floats, "off": False, "hidden": False, "cover": a["w"] if full else 348 if floats else 0}, a["w"])
+            # picking: a list over the page steps aside and covers nothing; a docked one stays as it is
+            self.assertEqual(a["picking"], {"full": full, "float": floats, "off": False, "hidden": narrow, "cover": 0})
+            self.assertEqual(a["pickStyle"]["display"], "none" if narrow else "flex")
             # remembered open, not opened in this view: only where it docks
-            self.assertEqual(a["notHere"], {"full": full, "off": full, "hidden": full, "cover": 0})
-            self.assertEqual(a["notHereStyle"]["display"], "none" if full else "flex")
-            self.assertIn(a["mode"]["cover"], (0, a["w"]))
+            self.assertEqual(a["notHere"], {"full": full, "float": floats, "off": narrow, "hidden": narrow, "cover": 0})
+            self.assertEqual(a["notHereStyle"]["display"], "none" if narrow else "flex")
         panel = section("function CommentsPanel(", "function Viewer(")
         self.assertIn("mode.full ? jsx(IconButton, { icon: 'back', title: t('backToArtifact')", panel)
         self.assertIn("useEffect(() => { $panelHere.set(false) }, [art?.id, docked])", section("function Viewer(", "function Toast("))
@@ -756,7 +757,7 @@ class CommentsPanelLayoutTests(unittest.TestCase):
             outer.style.width = a.w + 'px'
             aside.removeAttribute('style'); put(aside, style)
             const f = frame.getBoundingClientRect(), p = aside.getBoundingClientRect(), r = row.getBoundingClientRect()
-            out.push({ w: a.w, floats: mode.full, hidden: mode.hidden, cover: mode.cover, row: r.width, fl: f.left, fr: f.right, pl: p.left, pr: p.right, pw: p.width,
+            out.push({ w: a.w, floats: mode.full || mode.float, hidden: mode.hidden, cover: mode.cover, row: r.width, fl: f.left, fr: f.right, pl: p.left, pr: p.right, pw: p.width,
               inner: frame.contentDocument.documentElement.clientWidth })
           }
           return out
@@ -769,7 +770,7 @@ class CommentsPanelLayoutTests(unittest.TestCase):
         for o in out:
             self.assertEqual(o["row"], o["w"], o)  # nothing pushes the row past its width
             if not o["floats"]:
-                # docked (700-1600): the frame ends where the list begins, both inside the row, the page laid
+                # docked (900-1600): the frame ends where the list begins, both inside the row, the page laid
                 # out for exactly what is seen
                 self.assertLessEqual(o["fr"], o["pl"], o)
                 self.assertLessEqual(o["pr"], o["w"], o)
@@ -778,8 +779,12 @@ class CommentsPanelLayoutTests(unittest.TestCase):
             elif o["hidden"]:
                 self.assertEqual(o["pw"], 0, o)  # picking: nothing over the page
                 self.assertEqual(o["fr"] - o["fl"], o["w"], o)
+            elif o["w"] >= 700:
+                # over the page's right, whose frame keeps the whole width
+                self.assertEqual(o["fr"] - o["fl"], o["w"], o)
+                self.assertEqual((o["w"] - o["pl"], o["w"] - o["pr"], o["cover"]), (348, 8, 348), o)
             else:
-                # the whole stage: all of the frame under it, none of it beside it (never half covered)
+                # the whole stage: all of the frame under it, none of it beside it
                 self.assertEqual(o["fr"] - o["fl"], o["w"], o)
                 self.assertEqual((o["pl"], o["pw"]), (o["fl"], o["w"]), o)
                 self.assertEqual(o["cover"], o["w"], o)
@@ -793,12 +798,14 @@ class ErrorTextTests(unittest.TestCase):
         body = """
         const cases = ['storage_unavailable', new Error('503: {"detail":"storage_unavailable"}'), new Error('runtime_draining'),
           new TypeError('Failed to fetch'), new Error('invalid_params'), new Error('no_session'), '',
-          new Error("an artifact 'x' exists again; delete or rename it first")]
+          new Error("an artifact 'x' exists again; delete or rename it first"),
+          new Error(`Error invoking remote method 'api': Error: 409: {"detail":"x is in use by another program"}`)]
         console.log(JSON.stringify(cases.map(c => m.errText(c))))
         """
         out = run_node(stub_module(EXPORTS), body)  # the stub translate returns the key
         self.assertEqual(out[:7], ["errStorage", "errStorage", "errDraining", "errOffline", "errGeneric", "errGeneric", "errGeneric"])
         self.assertEqual(out[7], "an artifact 'x' exists again; delete or rename it first")
+        self.assertEqual(out[8], "x is in use by another program")  # without Electron's own words
 
     def test_offline_only_when_no_answer_came(self):
         # A server's own sentence about a timeout is its sentence; "offline" is a request that got no answer.
@@ -844,6 +851,9 @@ class DisposeTests(unittest.TestCase):
         d = stub_module(EXPORTS)
         (d / "sdk.mjs").write_text(sdk, "utf-8")
         body = """
+        // navigator.locks: a newer node has it, an older one not
+        const locks = { held: 0, request(name, hold) { this.held++; return Promise.resolve(hold()).then(() => { this.held-- }) } }
+        Object.defineProperty(globalThis, 'navigator', { value: WITH_LOCKS ? { locks } : {}, configurable: true })
         const listeners = new Map()
         globalThis.window = { location: { hash: '#/', replace() {} }, addEventListener() {}, removeEventListener() {}, navigation: null }
         globalThis.document = { addEventListener() {}, removeEventListener() {} }
@@ -854,18 +864,22 @@ class DisposeTests(unittest.TestCase):
           setInterval: () => (timers++, () => timers--), setTimeout: (f, ms) => { const i = setTimeout(f, ms); return () => clearTimeout(i) },
           addEventListener: (t, ty, fn) => () => {}, onDispose: fn => disposers.push(fn) }
         const ret = m.default.register(ctx)
-        const before = m.$selected.n()
+        const before = m.$selected.n(), lockedBefore = locks.held
         disposers.forEach(f => f())
+        await new Promise(done => setTimeout(done, 20))
         const after = m.$selected.n()
         ret() // a second call does nothing
-        console.log(JSON.stringify({ n: disposers.length, same: disposers[0] === ret, before, after, again: m.$selected.n() }))
+        console.log(JSON.stringify({ n: disposers.length, same: disposers[0] === ret, before, after, again: m.$selected.n(), locks: [lockedBefore, locks.held] }))
         """
-        out = run_node(d, body)
-        self.assertEqual(out["n"], 1)
-        self.assertTrue(out["same"])
-        self.assertGreater(out["before"], 0)
-        self.assertEqual(out["after"], 0)
-        self.assertEqual(out["again"], 0)
+        for with_locks in ("true", "false"):
+            with self.subTest(with_locks=with_locks):
+                out = run_node(d, body.replace("WITH_LOCKS", with_locks))
+                self.assertEqual(out["n"], 1)
+                self.assertTrue(out["same"])
+                self.assertGreater(out["before"], 0)
+                self.assertEqual(out["after"], 0)
+                self.assertEqual(out["again"], 0)
+                self.assertEqual(out["locks"], [1, 0] if with_locks == "true" else [0, 0])  # the window's name is free again
 
     def test_the_cleanup_stops_what_the_host_does_not_track(self):
         reg = section("  register(ctx) {", "\n}\n")
@@ -954,7 +968,7 @@ class GalleryPerfTests(unittest.TestCase):
         body = """
         globalThis.window = { location: { hash: '#/', replace() {} }, addEventListener() {}, removeEventListener() {} }
         const asked = []
-        const ctx = { rest: async p => { asked.push(p); return { html: '<p>' + p + '</p>' } } }
+        const ctx = { rest: async p => { if (p === '/document-frame') return { html: 'DOCUMENT_ID' }; asked.push(p); return { html: '<p>' + p + '</p>' } } }
         const a = { id: 'a', version: 1, updated: 10, title: 'Plan' }
         await m.fetchHtml(ctx, 'a', 1, { stamp: m.htmlStamp(a) }); await m.fetchHtml(ctx, 'a', 1, { stamp: m.htmlStamp(a) })
         const once = asked.length
@@ -970,15 +984,33 @@ class GalleryPerfTests(unittest.TestCase):
         out = run_node(stub_module(EXPORTS), body)
         self.assertEqual(out, {"once": 1, "meta": 3, "left": ["ab"], "again": 5})
         self.assertIn("dropHtml(art.id) // its document carries the title", section("async function patchMeta(", "/** Text to the system clipboard"))
-        self.assertEqual(SRC.count("dropHtml(art.id) // the id may come back as another artifact"), 2)  # the card's and the title's Delete
+        self.assertIn("dropHtml(art.id) // the id may come back as another artifact", section("async function deleteArtifact(", "\n}\n"))
+        self.assertEqual(SRC.count("await deleteArtifact(ctx, art)"), 2)  # the card's and the title's Delete
         self.assertIn("fetchHtml(ctx, art.id, fv, { page, stamp: htmlStamp(art) })", section("function Viewer(", "function Toast("))
         self.assertIn("fetchHtml(ctx, art.id, art.version, { thumb: true, stamp: htmlStamp(art) })", SRC)
+
+    def test_a_document_is_not_kept_as_its_own_address_after_one_failed_ask_for_the_small_page(self):
+        # Chromium shows nothing of an address over 2 MB, and the address is cached: a chance failure left it blank
+        out = run_node(stub_module(EXPORTS), """
+        globalThis.window = { location: { hash: '#/', replace() {} }, addEventListener() {}, removeEventListener() {} }
+        const opened = async fails => {
+          let asked = 0
+          const rest = async path => {
+            if (path !== '/document-frame') return { html: 'x'.repeat(2e6) }
+            if (asked++ < fails) throw new Error('500: broken')
+            return { html: 'DOCUMENT_ID' }
+          }
+          return (await m.fetchHtml({ rest }, 'id' + fails, 1)).length < 1000
+        }
+        console.log(JSON.stringify([await opened(9), await opened(1)]))
+        """)
+        self.assertEqual(out, [False, True])
 
     def test_the_html_cache_is_dropped_only_by_reload(self):
         viewer = section("function Viewer(", "function Toast(")
         self.assertNotIn("if (nonce) htmlCache", viewer)
         self.assertIn("reloadAsked.delete(art.id) || LIVE_TYPES.has(art.type)", viewer)
-        self.assertIn("reloadAsked.add(art.id); $nonce.set($nonce.get() + 1)", section("function TitleMenu(", "function TitleButton("))
+        self.assertIn("reloadShown(ctx, art.id)", section("function TitleMenu(", "function TitleButton("))
 
     def test_an_unchanged_artifact_keeps_its_object(self):
         body = """
@@ -1169,7 +1201,7 @@ class ClickThroughTests(unittest.TestCase):
         self.assertIn("if (a.kind !== 'convert') askedEdit(art)", SRC)
 
     def test_move_to_marks_where_it_is(self):
-        menu = section("function CardMenu(", "/** The title on a card")
+        menu = section("function MoveMenu(", "function CardMenu(")
         self.assertIn("checked: !art.folder, disabled: !art.folder", menu)
         self.assertIn("checked: art.folder === f, disabled: art.folder === f", menu)
         self.assertNotIn("inNoFolder", SRC)
@@ -1275,10 +1307,11 @@ class ServerContractTests(unittest.TestCase):
         self.assertEqual(out["ok"][1]["ms"], 15000)
         self.assertEqual(out["ok"][2], {"message": "Hi", "kind": "info", "ms": None})
         self.assertEqual(out["bad"], [None] * 9)
-        self.assertTrue(out["pass"])  # a frame out of sight is answered at once (and shows nothing)
+        self.assertTrue(out["pass"])  # a frame out of sight is answered at once, its note waits until it is shown
         self.assertTrue(out["grace"])  # a page going away shows nothing
         handler = section("if (m.op === 'notify') {", "if (m.op === 'vendor') {")
-        self.assertIn("if (!F.hidden(rec) && noteGate(rec.notes || (rec.notes = { times: [], msg: '' }), note.message, Date.now())) toast(noteText(art.title, note.message), note.kind, note.ms)", handler)
+        self.assertIn("if (noteGate(rec.notes || (rec.notes = { times: [], msg: '' }), note.message, Date.now())) toast(noteText(art.title, note.message), note.kind, note.ms)", handler)
+        self.assertIn("if (F.hidden(rec)) F.hold(rec, say)", handler)
         self.assertIn("return reply({ ok: true, value: { ok: true } })", handler)
         self.assertIn("...(ms ? { durationMs: ms } :", section("function toast(", "function errText("))
 
@@ -1328,7 +1361,27 @@ class ThemeModeTests(unittest.TestCase):
         self.assertEqual(out["txt"], ["rgb(254, 254, 254)", "rgba(248, 248, 248, 0.5)", "rgb(1, 2, 3)", "weird(1)"])
         mode = section("function hostMode()", "function modeOf(")
         self.assertIn("de.dataset?.hermesMode", mode)  # Hermes' own signal (as its previews read it) first
-        self.assertIn("rgbText(c)", section("function hostTheme()", "function hostMode()"))  # the vars sent as rgb()
+        theme = section("function hostTheme()", "function hostMode()")
+        self.assertIn("rgbText(c)", theme)  # the vars sent as rgb()
+        # ink on an accent fill, the same variables as the plugin's own chrome (C.onAccent), kept readable
+        self.assertIn("accentFg: readableInk(color('--dt-midground-foreground') || color('--dt-primary-foreground'), accent)", theme)
+
+    def test_ink_on_accent_stays_readable(self):
+        """The stock GitHub palette's dark mode puts white on rgb(79, 158, 94): 3.3:1, under the 4.5:1 small text
+        needs. The theme's own ink is kept when it reads, else black or white, whichever reads better."""
+        body = "console.log(JSON.stringify({" \
+               "github: m.contrastRatio([255, 255, 255], [79, 158, 94]), extremes: m.contrastRatio([0, 0, 0], [255, 255, 255]), " \
+               "githubInk: m.readableInk('rgb(255, 255, 255)', 'rgb(79, 158, 94)'), " \
+               "darkAccentInk: m.readableInk('rgb(22, 22, 22)', 'rgb(0, 0, 160)'), " \
+               "kept: [m.readableInk('rgb(22, 22, 22)', 'rgb(133, 133, 255)'), m.readableInk('rgb(255, 255, 255)', 'rgb(0, 83, 253)')], " \
+               "unread: [m.readableInk(null, 'rgb(0, 0, 0)'), m.readableInk('rgb(1, 1, 1)', null), m.readableInk('weird(1)', 'rgb(0, 0, 0)')] }))"
+        out = run_node(stub_module("\nexport { contrastRatio, readableInk }\n"), body)
+        self.assertAlmostEqual(out["github"], 3.29, 2)
+        self.assertAlmostEqual(out["extremes"], 21, 6)
+        self.assertEqual(out["githubInk"], "rgb(0, 0, 0)")  # black reads 6.4:1 on that green
+        self.assertEqual(out["darkAccentInk"], "rgb(255, 255, 255)")
+        self.assertEqual(out["kept"], ["rgb(22, 22, 22)", "rgb(255, 255, 255)"])  # Hermes Portal dark, Nous
+        self.assertEqual(out["unread"], [None, "rgb(1, 1, 1)", "weird(1)"])
 
     @unittest.skipUnless(B.AVAILABLE, "Chrome or node is not installed")
     def test_in_chrome_every_form_tells_light_from_dark(self):

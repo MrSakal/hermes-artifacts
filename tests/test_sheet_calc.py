@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import time
 import unittest
 from pathlib import Path
@@ -35,7 +36,7 @@ def pub(book=None):
 
 
 def disk(aid):
-    return json.loads(sheets._state_path(aid).read_text(encoding="utf-8"))
+    return sheets._read_state(sheets._state_path(aid))
 
 
 @unittest.skipUnless(NODE, "node is not on PATH")
@@ -75,6 +76,14 @@ class CalcTests(unittest.TestCase):
         self.assertEqual(r["values"], {"B1": 5400, "B2": 10800})
         self.assertFalse(r["stale"])
         self.assertFalse(sheets.read(self.aid, "Costs")["stale"])  # the whole workbook was computed at once
+
+    def test_one_sheet_taken_back_makes_the_sheets_that_read_it_be_computed_again(self):
+        first = sheets.read(self.aid, "Costs", agent=True)["rev"]
+        sheets.apply(self.aid, [{"op": "set", "range": "B3", "values": [[600]]}], by="user", sheet="Costs", base_rev=first)
+        sheets.apply(self.aid, [{"op": "set", "range": "A9", "values": [["x"]]}], by="hermes", sheet="Costs", base_rev=first + 1)
+        self.assertEqual(sheets.read(self.aid, "My plan", agent=True)["values"]["B1"], 5400)
+        self.assertTrue(sheets.restore(self.aid, "Costs", first)["ok"])
+        self.assertEqual(sheets.read(self.aid, "My plan", agent=True)["values"]["B1"], 5100)
 
     def test_error_values(self):
         v = sheets.read(self.aid, agent=True)["values"]

@@ -36,6 +36,8 @@
     t = t.replace(/\r\n?/g, '\n');
     t = t.replace(/\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, '$1');
     t = t.replace(/`([^`\n]*)`/g, '$1');
+    t = t.replace(/<u>([^\n]+?)<\/u>/g, '$1');
+    t = t.replace(/~~([^~\n]+)~~/g, '$1');
     t = t.replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, '$1');
     t = t.replace(/\*(?=[^\s*])([^*\n]*?[^\s*])\*/g, '$1');
     return t;
@@ -72,7 +74,7 @@
     return { w: r2(longest * cw), h: r2(lines.length * LINE_H * p), lines: lines };
   }
 
-  // The inline marks as the page draws them (code first, then links, bold, italic): one token per
+  // The inline marks as the page draws them (code first, then links, underline, strike, bold, italic): one token per
   // character shown, with its style.
   var LIST_LINE = /^(- |\d+\. )(.*)$/;
   function styledTokens(s) {
@@ -100,6 +102,8 @@
       m.url = url;
       wrap(1, m[0].length - m[1].length - 1, 'href')(at, m, kill);
     });
+    pass(/<u>([^\n]+?)<\/u>/g, wrap(3, 4, 'u'));
+    pass(/~~([^~\n]+)~~/g, wrap(2, 2, 's'));
     pass(/\*\*([^*\n]+)\*\*/g, wrap(2, 2, 'b'));
     pass(/\*([^*\n]+)\*/g, wrap(1, 1, 'i'));
     return toks;
@@ -108,10 +112,12 @@
     var out = [], cur = null;
     for (var i = 0; i < toks.length; i++) {
       var t = toks[i];
-      if (cur && !!cur.b === !!t.b && !!cur.i === !!t.i && !!cur.code === !!t.code && (cur.href || null) === (t.href || null)) { cur.t += t.c; continue; }
+      if (cur && !!cur.b === !!t.b && !!cur.i === !!t.i && !!cur.u === !!t.u && !!cur.s === !!t.s && !!cur.code === !!t.code && (cur.href || null) === (t.href || null)) { cur.t += t.c; continue; }
       cur = { t: t.c };
       if (t.b) cur.b = true;
       if (t.i) cur.i = true;
+      if (t.u) cur.u = true;
+      if (t.s) cur.s = true;
       if (t.code) cur.code = true;
       if (t.href) cur.href = t.href;
       out.push(cur);
@@ -917,9 +923,10 @@
         obst.push({ x: +o.x, y: +o.y, w: +o.w, h: +o.h });
       }
     }
-    var res = via.length ? viaRoute(A, B, fs, ts, via) : plainRoute(A, B, fs, ts, obst);
+    var elbow = opts.route !== 'straight' && opts.route !== 'curved';
+    var res = !elbow ? directRoute(A, B, fs, ts, via) : via.length ? viaRoute(A, B, fs, ts, via) : plainRoute(A, B, fs, ts, obst);
     var pts = res.pts, n = pts.length;
-    if (opts.lane && !via.length && !A.pt && !B.pt && n > 1) pts = laneShift(pts, num(opts.lane), A, res.fa, B, res.fb);
+    if (elbow && opts.lane && !via.length && !A.pt && !B.pt && n > 1) pts = laneShift(pts, num(opts.lane), A, res.fa, B, res.fb);
     var d0 = n > 1 ? legDir(pts[0], pts[1]) : -1, d1 = n > 1 ? legDir(pts[n - 2], pts[n - 1]) : -1;
     var fromSide = A.pt ? DIR_SIDE[d0 < 0 ? res.fa : d0] : DIR_SIDE[res.fa];
     var toSide = B.pt ? DIR_SIDE[d1 < 0 ? res.fb : (d1 + 2) % 4] : DIR_SIDE[res.fb];
@@ -935,7 +942,38 @@
         pts[n - 1] = [r2(B.rect.x + e.x), r2(B.rect.y + e.y)];
       }
     }
-    return finish(pts, r, fromSide, toSide);
+    return opts.route === 'curved' ? curve(pts, res.fa, res.fb, fromSide, toSide) : finish(pts, elbow ? r : 0, fromSide, toSide);
+  }
+
+  // From side to side with no corners: a straight or a curved arrow, through its waypoints.
+  // shortcut: it goes round nothing and shares no lane, make it look for a free side when that is asked for.
+  function directRoute(A, B, fs, ts, via) {
+    function spot(p) { return { x: p[0], y: p[1], w: 0, h: 0 }; }
+    var fa = fs != null ? fs : facing(A.rect, via.length ? spot(via[0]) : B.rect)[0];
+    var fb = ts != null ? ts : facing(via.length ? spot(via[via.length - 1]) : A.rect, B.rect)[1];
+    return { pts: [anchorOf(A, fa)].concat(via, [anchorOf(B, fb)]), fa: fa, fb: fb };
+  }
+
+  // The curve that leaves and arrives square to its sides, or through its bend. `pts`: the curve in short pieces.
+  // shortcut: one bend, the first; a spline through all when a curved arrow is given more.
+  function curve(ends, fa, fb, fromSide, toSide) {
+    var S = ends[0], T = ends[ends.length - 1], bend = ends.length > 2 ? ends[1] : null, pts = [], i;
+    var far = Math.max(24, (Math.abs(T[0] - S[0]) + Math.abs(T[1] - S[1])) * 0.4), c1, c2;
+    if (bend) {
+      var q = [2 * bend[0] - (S[0] + T[0]) / 2, 2 * bend[1] - (S[1] + T[1]) / 2];
+      c1 = [(S[0] + 2 * q[0]) / 3, (S[1] + 2 * q[1]) / 3]; c2 = [(T[0] + 2 * q[0]) / 3, (T[1] + 2 * q[1]) / 3];
+    } else {
+      c1 = [S[0] + DX[fa] * far, S[1] + DY[fa] * far]; c2 = [T[0] + DX[fb] * far, T[1] + DY[fb] * far];
+    }
+    for (i = 0; i <= 24; i++) {
+      var t = i / 24, m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t;
+      pts.push([r2(a * S[0] + b * c1[0] + c * c2[0] + d * T[0]), r2(a * S[1] + b * c1[1] + c * c2[1] + d * T[1])]);
+    }
+    var out = finish(pts, 0, fromSide, toSide);
+    out.d = 'M' + S.map(fmt).join(' ') + ' C' + c1.concat(c2, T).map(fmt).join(' ');
+    out.mid = out.labelAt = { x: pts[12][0], y: pts[12][1] };
+    out.bends = bend ? 1 : 0;
+    return out;
   }
 
   // A route from its points: the drawn path, the middle, where a label sits, the length.
@@ -1168,7 +1206,7 @@
     }
     var a = end(arrow.from), b = end(arrow.to);
     if (!a || !b) return null;
-    return route(a, b, { fromSide: arrow.fromSide, toSide: arrow.toSide, via: arrow.via, obstacles: obstacles, r: r, lane: lane,
+    return route(a, b, { route: arrow.route, fromSide: arrow.fromSide, toSide: arrow.toSide, via: arrow.via, obstacles: obstacles, r: r, lane: lane,
       fromAt: slot && slot.from, toAt: slot && slot.to });
   }
 
@@ -1276,6 +1314,26 @@
     return o;
   }
 
+  // Whether segments a-b and c-d cross (touching counts).
+  function segsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+    function side(px, py, qx, qy, rx, ry) { var v = (qx - px) * (ry - py) - (qy - py) * (rx - px); return v > 0 ? 1 : v < 0 ? -1 : 0; }
+    if (Math.max(ax, bx) < Math.min(cx, dx) || Math.max(cx, dx) < Math.min(ax, bx) ||
+        Math.max(ay, by) < Math.min(cy, dy) || Math.max(cy, dy) < Math.min(ay, by)) return false;   // also keeps collinear, apart ones apart
+    return side(ax, ay, bx, by, cx, cy) * side(ax, ay, bx, by, dx, dy) <= 0 && side(cx, cy, dx, dy, ax, ay) * side(cx, cy, dx, dy, bx, by) <= 0;
+  }
+  /** Whether the eraser's move from (ax, ay) to (bx, by) comes within tol of a pen stroke's line (its width counted). */
+  function penCrosses(item, ax, ay, bx, by, tol) {
+    var pts = penPts(item), reach = (tol >= 0 ? tol : 4) + (item.width > 0 ? item.width : 3) / 2;
+    if (pts.length === 1) pts.push(pts[0]);
+    for (var i = 0; i + 1 < pts.length; i++) {
+      var c = pts[i], d = pts[i + 1];
+      if (segsCross(ax, ay, bx, by, c[0], c[1], d[0], d[1]) ||
+          Math.min(segDist(ax, ay, c[0], c[1], d[0], d[1]), segDist(bx, by, c[0], c[1], d[0], d[1]),
+            segDist(c[0], c[1], ax, ay, bx, by), segDist(d[0], d[1], ax, ay, bx, by)) <= reach) return true;
+    }
+    return false;
+  }
+
   function hit(item, x, y, tol, itemsById) {
     if (!item) return false;
     tol = tol >= 0 ? tol : 4;
@@ -1342,6 +1400,11 @@
   }
 
   // ---------- arranging
+
+  /** The shift that puts a moved box's top-left corner on the board's grid (cell in board units). */
+  function snapToGrid(m, cell) {
+    return { dx: Math.round(m.x / cell) * cell - m.x, dy: Math.round(m.y / cell) * cell - m.y };
+  }
 
   function snap(m, others, tol) {
     tol = tol >= 0 ? tol : 6;
@@ -1431,7 +1494,7 @@
     return { zoom: zoom, x: x, y: y, tx: -x * zoom, ty: -y * zoom };
   }
 
-  // What reads badly: blocks covering each other, a block sticking out of the section it sits
+  // What reads badly: blocks covering each other (words or a sticker lying whole on a block are meant to), a block sticking out of the section it sits
   // in, a block tight against that section's edge. Worst first, at most 20.
   function issues(items) {
     var get = lookup(items), list = [], secs = [], out = [], i, j;
@@ -1448,6 +1511,7 @@
         for (j = i + 1; j < list.length; j++) {
           var q = list[j];
           if (q.it.type === 'section' || (p.it.group && p.it.group === q.it.group)) continue;
+          if ((p.it.type === 'text' && contains(q.b, p.b)) || (q.it.type === 'text' && contains(p.b, q.b))) continue;
           var ow = Math.min(p.b.x + p.b.w, q.b.x + q.b.w) - Math.max(p.b.x, q.b.x);
           var oh = Math.min(p.b.y + p.b.h, q.b.y + q.b.h) - Math.max(p.b.y, q.b.y);
           if (ow > 4 && oh > 4) out.push({ kind: 'overlap', ids: [p.it.id, q.it.id], rank: 0, score: ow * oh });
@@ -1481,7 +1545,6 @@
     stripMarks: stripMarks,
     shapePath: shapePath,
     shapeInset: shapeInset,
-    shapePoly: shapePoly,
     shapeEdge: shapeEdge,
     bounds: bounds,
     tableLayout: tableLayout,
@@ -1496,9 +1559,11 @@
     penPath: penPath,
     simplify: simplify,
     hit: hit,
+    penCrosses: penCrosses,
     inRect: inRect,
     members: members,
     snap: snap,
+    snapToGrid: snapToGrid,
     align: align,
     fit: fit,
     issues: issues

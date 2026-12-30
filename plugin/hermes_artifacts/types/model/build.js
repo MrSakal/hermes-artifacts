@@ -1,13 +1,13 @@
 /* hermes-artifacts: the builder of the `model` (3D) artifact type.
    Turns a declarative model.json (millimetres, Z up, degrees) into a THREE.Group, validates it, exports it
-   (GLB, STL, OBJ, PLY) and measures it (takeoff). Pure geometry: no renderer, no DOM. Uses the global
+   (GLB, STL, OBJ, PLY) and measures its parts (quantities.js makes the table); mesh files are read by files.js. Pure geometry: no renderer, no DOM. Uses the global
    THREE from types/vendor/three.bundle.js, looked up lazily (this file may load before the bundle).
    Classic script: window.modelKit; under node: module.exports. */
 (function (root) {
   'use strict';
 
   var DEG = Math.PI / 180;
-  var LIMITS = { parts: 2000, instances: 100000, exprLen: 200, meshFaces: 5000, json: 1000000, pathPoints: 2000, hullPoints: 5000 };
+  var LIMITS = { parts: 2000, instances: 100000, exprLen: 200, meshFaces: 5000, json: 1000000, pathPoints: 2000, hullPoints: 5000, drawnTriangles: 10000000, shapeTriangles: 1000000, hiddenElements: 5000, areaPoints: 500, sections: 6 };
   var KINDS = ['box', 'cyl', 'cone', 'sphere', 'torus', 'prism', 'extrude', 'lathe', 'sweep', 'loft', 'hull', 'mesh', 'file', 'group', 'ref'];
   var PRESETS = {
     aluminium: { color: '#c4c8cc', metal: 0.85, rough: 0.35, opacity: 1 },
@@ -25,7 +25,9 @@
   var ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
   var PARAM_RE = /^[a-z][A-Za-z0-9_]{0,31}$/;
   var HEX_RE = /^#[0-9a-fA-F]{6}$/;
-  var SRC_RE = /^meshes\/[A-Za-z0-9_-]{1,64}\.(glb|stl|obj|ply|3mf)$/i;
+  var FILES = (root && root.modelFiles) || require('./files.js');
+  var ELEMENTS = (root && root.modelElements) || require('./elements.js');
+  var SRC_RE = new RegExp('^meshes/[A-Za-z0-9_-]{1,64}\\.(' + FILES.EXTENSIONS.join('|') + ')$', 'i');
   var UNITS = { mm: 1, cm: 10, m: 1000, 'in': 25.4 };
   var EDGE_ANGLE = 25;          // degrees between face normals that makes a drawn edge
   var EDGE_TRI_BUDGET = 30000;  // no edges for a geometry with more triangles than this
@@ -332,13 +334,23 @@
     var sweep = a1 - a0, n = Math.max(2, Math.ceil(Math.abs(sweep) / (2 * Math.PI / segsFor(r)))), out = [];
     for (var k = withStart ? 0 : 1; k <= (withEnd ? n : n - 1); k++) {
       var a = a0 + sweep * k / n;
-      out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      out.push(k ? onArc([cx + r * Math.cos(a), cy + r * Math.sin(a)], cx, cy, r, a - sweep / n / 2, sweep / n) : [cx + r * Math.cos(a), cy + r * Math.sin(a)]);
     }
     return out;
   }
+  /** Marks a point: the side that comes to it from the point before stands for an arc (its middle and how far it turns). */
+  function onArc(point, cx, cy, r, middle, turn) { point.arc = { cx: cx, cy: cy, r: r, middle: middle, turn: turn }; return point; }
+  /** An outline the other way round, its arcs too. */
+  function reversed(points) {
+    var last = points.length - 1;
+    return points.map(function (_, i) {
+      var point = points[last - i].slice(), side = points[(last - i + 1) % points.length].arc;
+      return side ? onArc(point, side.cx, side.cy, side.r, side.middle, -side.turn) : point;
+    });
+  }
   function circlePts(cx, cy, r) {
     var n = segsFor(r), out = [];
-    for (var k = 0; k < n; k++) { var a = 2 * Math.PI * k / n; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+    for (var k = 0; k < n; k++) { var step = 2 * Math.PI / n, a = step * k; out.push(onArc([cx + r * Math.cos(a), cy + r * Math.sin(a)], cx, cy, r, a - step / 2, step)); }
     return out;
   }
   function polyArea(p) {
@@ -357,7 +369,7 @@
       var l = out[out.length - 1];
       if (!l || Math.abs(l[0] - q[0]) > eps || Math.abs(l[1] - q[1]) > eps) out.push(q);
     });
-    while (out.length > 1 && Math.abs(out[0][0] - out[out.length - 1][0]) <= eps && Math.abs(out[0][1] - out[out.length - 1][1]) <= eps) out.pop();
+    while (out.length > 1 && Math.abs(out[0][0] - out[out.length - 1][0]) <= eps && Math.abs(out[0][1] - out[out.length - 1][1]) <= eps) out[0].arc = out.pop().arc || out[0].arc;
     return out;
   }
   function pointInPoly(pt, poly) {
@@ -368,7 +380,7 @@
     }
     return inside;
   }
-  // circular arc from p0 through pm to p1: interior points only; null when collinear
+  // circular arc from p0 through pm to p1, without p0; null when collinear
   function arcThrough(p0, pm, p1) {
     var ax = p0[0], ay = p0[1], bx = pm[0], by = pm[1], cx = p1[0], cy = p1[1];
     var d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
@@ -383,7 +395,7 @@
     var s = ((a1 - a0) % TAU + TAU) % TAU, sm = ((am - a0) % TAU + TAU) % TAU;
     var sweep = sm < s ? s : s - TAU, swm = sm < s ? sm : sm - TAU;
     // sampled in two halves so the arc passes exactly through the via point
-    return arcPts(ux, uy, r, a0, a0 + swm, false, false).concat([pm], arcPts(ux, uy, r, a0 + swm, a0 + sweep, false, false));
+    return arcPts(ux, uy, r, a0, a0 + swm, false, true).concat(arcPts(ux, uy, r, a0 + swm, a0 + sweep, false, true));
   }
   function filletPts(A, P, B, r) {
     var ux = A[0] - P[0], uy = A[1] - P[1], vx = B[0] - P[0], vy = B[1] - P[1];
@@ -425,12 +437,13 @@
     for (var i = 1; i < nodes.length; i++) {
       var nd = nodes[i], prev = V[V.length - 1].p;
       var arc = nd.via ? arcThrough(prev, nd.via, nd.p) : null;
-      V.push({ p: nd.p, fr: nd.via ? null : nd.fr, arcIn: arc && arc.length ? arc : null });
+      if (arc) nd.p.arc = arc.pop().arc;
+      V.push({ p: nd.p, fr: nd.via ? null : nd.fr, arcIn: arc });
     }
     var sc = 1e-7 * polyScale(V.map(function (v) { return v.p; }));
     var last = V[V.length - 1];
     if (V.length > 1 && Math.abs(last.p[0] - V[0].p[0]) <= sc && Math.abs(last.p[1] - V[0].p[1]) <= sc) {
-      V[0].arcIn = last.arcIn;
+      V[0].arcIn = last.arcIn; V[0].p.arc = last.p.arc;
       if (last.arcIn) V[0].fr = null;
       V.pop();
     }
@@ -502,14 +515,13 @@
     if (c.errs > e0 || !pts) return null;
     if (centred && isObj(spec) && (spec.rect != null || spec.rrect != null) && a) {
       var hx = a[0] / 2, hy = a[1] / 2;
-      pts = pts.map(function (q) { return [q[0] - hx, q[1] - hy]; });
+      pts = pts.map(function (q) { var moved = [q[0] - hx, q[1] - hy]; return q.arc ? onArc(moved, q.arc.cx - hx, q.arc.cy - hy, q.arc.r, q.arc.middle, q.arc.turn) : moved; });
     }
     pts = dedupe(pts);
     if (pts.length < 3) { c.err(path, 'needs at least 3 distinct points'); return null; }
     var ar = polyArea(pts), s = polyScale(pts);
     if (Math.abs(ar) < 1e-9 * s * s) { c.err(path, 'the outline has no area'); return null; }
-    if (ar < 0) pts.reverse();
-    return pts;
+    return ar < 0 ? reversed(pts) : pts;
   }
   // vertex k at -90 + 180/n + k*360/n degrees: a flat edge at the bottom
   function ngonPts(cx, cy, r, n) {
@@ -528,7 +540,7 @@
         c.warn(path + '[' + i + ']', 'the hole is not inside the outline; it was left out');
         return;
       }
-      out.push(hp.slice().reverse());
+      out.push(reversed(hp));
     });
     return out;
   }
@@ -570,7 +582,7 @@
         if (lo) {
           var minR = Math.min.apply(null, lo.map(function (q) { return q[0]; }));
           if (minR < -1e-9) c.err(path + '.profile', 'a lathe profile is in (radius, z): radius must be >= 0 (got ' + fmt(minR) + ')');
-          else lo = lo.map(function (q) { return [Math.max(0, q[0]), q[1]]; });
+          else lo.forEach(function (q) { q[0] = Math.max(0, q[0]); });
         }
         R = { o: lo, a: c.num(p.angle, path + '.angle', { def: 360, gt: 0, le: 360 }) };
         break;
@@ -623,7 +635,22 @@
         c.err(path + '.kind', 'not a geometry kind');
     }
     if (c.errs > e0) return null;
+    var triangles = expectedTriangles(gk, R);
+    if (triangles > LIMITS.shapeTriangles) { c.err(path, 'too detailed: about ' + Math.round(triangles) + ' triangles in one shape, at most ' + LIMITS.shapeTriangles + ' (use fewer points)'); return null; }
     return { gk: gk, R: R };
+  }
+  /** About how many triangles a shape of listed points will have, known before it is built; 0: a kind that stays small. */
+  function expectedTriangles(gk, R) {
+    if (['sweep', 'lathe', 'extrude'].indexOf(gk) < 0) return 0;
+    var points = (R.holes || []).reduce(function (sum, hole) { return sum + hole.length; }, R.o.length);
+    if (gk === 'sweep') return 2 * points * (R.s ? smoothSteps(R.p) : R.p.length);
+    if (gk === 'lathe') return 2 * points * latheSteps(R);
+    return points * (R.b > 0 ? 16 : 4);
+  }
+  function smoothSteps(path) { return Math.max(32, Math.min(512, path.length * 16)); }
+  function latheSteps(R) {
+    var widest = R.o.reduce(function (most, p) { return Math.max(most, p[0]); }, 0);
+    return Math.max(3, Math.ceil(segsFor(widest) * R.a / 360));
   }
   function resolvePlacement(c, p, path) {
     var pl = {
@@ -724,6 +751,7 @@
   function edgeMaterial() {
     if (!edgeMat) {
       var THREE = T();
+      // the page recolours it to the theme's text colour; black is for builds without a page (node, tests)
       edgeMat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 });
       edgeMat.name = 'edges';
     }
@@ -764,47 +792,55 @@
       if (idx) fn(idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)); else fn(i, i + 1, i + 2);
     }
   }
-  function triCount(geo) {
-    if (!geo || !geo.attributes || !geo.attributes.position) return 0;
-    return Math.floor((geo.index ? geo.index.count : geo.attributes.position.count) / 3);
-  }
-  // volume (signed) and area of a geometry under an optional matrix
+  var triCount = FILES.triangleCount;
+  // volume (signed, about the first corner: exact far from the origin too) and area of a geometry under an optional matrix
   function measure(geo, m) {
     var THREE = T(), pos = geo.attributes.position, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-    var e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), vol = 0, area = 0;
+    var first = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), vol = 0, area = 0;
+    if (pos.count) first.fromBufferAttribute(pos, 0);
+    if (m) first.applyMatrix4(m);
     forTris(geo, function (i, j, k) {
       a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, j); c.fromBufferAttribute(pos, k);
       if (m) { a.applyMatrix4(m); b.applyMatrix4(m); c.applyMatrix4(m); }
+      a.sub(first); b.sub(first); c.sub(first);
       vol += a.dot(e1.copy(b).cross(c)) / 6;
       area += e1.subVectors(b, a).cross(e2.subVectors(c, a)).length() / 2;
     });
     return { vol: vol, area: area };
   }
+  function tableSize(entries) { var n = 16; while (n < entries * 2) n *= 2; return n; }
+  /** The corners of a geometry by place: corners at one place (within a millionth of its size) get one number. */
+  function weld(geo) {
+    var pos = geo.attributes.position, n = pos.count;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    var bb = geo.boundingBox, eps = Math.hypot(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) * 1e-6 + 1e-9;
+    var at = new Float64Array(n * 3), numbers = new Int32Array(n), size = tableSize(n), table = new Int32Array(size).fill(-1), count = 0;
+    for (var i = 0; i < n; i++) {
+      var x = Math.round((pos.getX(i) - bb.min.x) / eps), y = Math.round((pos.getY(i) - bb.min.y) / eps), z = Math.round((pos.getZ(i) - bb.min.z) / eps);
+      at[i * 3] = x; at[i * 3 + 1] = y; at[i * 3 + 2] = z;
+      var slot = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & (size - 1), o;
+      while ((o = table[slot]) >= 0 && (at[o * 3] !== x || at[o * 3 + 1] !== y || at[o * 3 + 2] !== z)) slot = (slot + 1) & (size - 1);
+      if (o >= 0) numbers[i] = numbers[o]; else { table[slot] = i; numbers[i] = count++; }
+    }
+    return { numbers: numbers, count: count };
+  }
   function isClosed(geo) {
     if (geo.userData.mkClosed !== undefined) return geo.userData.mkClosed;
-    var pos = geo.attributes.position;
-    if (!geo.boundingBox) geo.computeBoundingBox();
-    var bb = geo.boundingBox, diag = Math.hypot(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z);
-    var eps = diag * 1e-6 + 1e-9, ids = new Map(), remap = new Int32Array(pos.count);
-    for (var i = 0; i < pos.count; i++) {
-      var key = Math.round(pos.getX(i) / eps) + ',' + Math.round(pos.getY(i) / eps) + ',' + Math.round(pos.getZ(i) / eps);
-      var id = ids.get(key);
-      if (id === undefined) { id = ids.size; ids.set(key, id); }
-      remap[i] = id;
-    }
-    var M = ids.size, edges = new Map(), closed = true, any = false;
+    var corners = weld(geo), number = corners.numbers, size = tableSize(triCount(geo) * 3), any = false, closed = true;
+    var keys = new Float64Array(size).fill(-1), uses = new Int32Array(size), turns = new Int32Array(size);
     function edge(a, b) {
-      var k = a < b ? a * M + b : b * M + a, e = edges.get(k);
-      if (!e) { e = [0, 0]; edges.set(k, e); }
-      e[0]++; e[1] += a < b ? 1 : -1;
+      var key = a < b ? a * corners.count + b : b * corners.count + a;
+      var slot = (Math.imul(Math.min(a, b), 73856093) ^ Math.imul(Math.max(a, b), 19349663)) & (size - 1);
+      while (keys[slot] !== -1 && keys[slot] !== key) slot = (slot + 1) & (size - 1);
+      keys[slot] = key; uses[slot]++; turns[slot] += a < b ? 1 : -1;
     }
     forTris(geo, function (i, j, k) {
-      var a = remap[i], b = remap[j], c = remap[k];
+      var a = number[i], b = number[j], c = number[k];
       if (a === b || b === c || a === c) return;
       any = true;
       edge(a, b); edge(b, c); edge(c, a);
     });
-    edges.forEach(function (e) { if (e[0] % 2 !== 0 || e[1] !== 0) closed = false; });
+    for (var s = 0; s < size && closed; s++) if (uses[s] % 2 !== 0 || turns[s] !== 0) closed = false;
     geo.userData.mkClosed = any && closed;
     return geo.userData.mkClosed;
   }
@@ -871,8 +907,7 @@
     },
     lathe: function (THREE, R) {
       var pts = R.o, m = pts.length, full = R.a >= 359.999;
-      var maxR = Math.max.apply(null, pts.map(function (p) { return p[0]; }));
-      var S = Math.max(3, Math.ceil(segsFor(maxR) * R.a / 360)), rings = full ? S : S + 1, pos = [], idx = [];
+      var S = latheSteps(R), rings = full ? S : S + 1, pos = [], idx = [];
       for (var j = 0; j < rings; j++) {
         var th = j * R.a / S * DEG, co = Math.cos(th), si = Math.sin(th);
         for (var i = 0; i < m; i++) pos.push(pts[i][0] * co, pts[i][0] * si, pts[i][1]);
@@ -897,8 +932,7 @@
       var P = R.p.map(function (q) { return new V3(q[0], q[1], q[2]); });
       if (R.s && P.length >= 2) {
         var curve = new THREE.CatmullRomCurve3(P, R.c && P.length >= 3, 'centripetal');
-        var N = Math.max(32, Math.min(512, P.length * 16));
-        P = curve.getPoints(N);
+        P = curve.getPoints(smoothSteps(P));
       }
       var pts = [], eps = 1e-6;
       P.forEach(function (q) { if (!pts.length || pts[pts.length - 1].distanceTo(q) > eps) pts.push(q); });
@@ -1037,12 +1071,91 @@
     return s.slice(best).concat(s.slice(0, best));
   }
 
+  // ---------------------------------------------------------------- true amounts of round shapes
+  // A round shape is drawn with flat facets; its amounts come from its radii. trueShapes: a geometry -> {volume, area,
+  // reach(x, y, z): how far the shape goes that way from its own zero}, or {approximate: true} where no formula is known.
+  // A geometry that is not in it is flat: its mesh is the shape.
+  var trueShapes = new WeakMap();
+  /** An outline with its arcs whole: its area and length, and both times their distance from the y axis (for a turned shape). */
+  function outlineSums(points) {
+    var sums = { area: 0, length: 0, areaX: 0, lengthX: 0 };
+    points.forEach(function (to, i) {
+      var from = points[(i + points.length - 1) % points.length], twice = from[0] * to[1] - to[0] * from[1], arc = to.arc, long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      sums.area += twice / 2; sums.areaX += (from[0] + to[0]) * twice / 6;
+      if (!arc) { sums.length += long; sums.lengthX += long * (from[0] + to[0]) / 2; return; }
+      var turn = Math.abs(arc.turn), half = turn / 2, bow = arc.r * arc.r / 2 * (turn - Math.sin(turn)) * Math.sign(arc.turn); // between the side and the arc
+      var bowAt = 4 * arc.r * Math.pow(Math.sin(half), 3) / 3 / (turn - Math.sin(turn)), lineAt = arc.r * Math.sin(half) / half;
+      sums.area += bow; sums.areaX += bow * (arc.cx + bowAt * Math.cos(arc.middle));
+      sums.length += arc.r * turn; sums.lengthX += arc.r * turn * (arc.cx + lineAt * Math.cos(arc.middle));
+    });
+    return sums;
+  }
+  function outlineReach(points, x, y) {
+    var long = Math.hypot(x, y), way = Math.atan2(y, x);
+    return points.reduce(function (most, p) {
+      var arc = p.arc, off = arc ? Math.abs(Math.atan2(Math.sin(way - arc.middle), Math.cos(way - arc.middle))) : Infinity;
+      return Math.max(most, p[0] * x + p[1] * y, arc && off <= Math.abs(arc.turn) / 2 + 1e-9 ? arc.cx * x + arc.cy * y + arc.r * long : -Infinity);
+    }, -Infinity);
+  }
+  function hasArc(points) { return points.some(function (p) { return p.arc; }); }
+  /** outline and holes drawn out along `way` (a vector as long as the solid); x, y: the outline's axes. */
+  function drawnOut(loops, x, y, way) {
+    var area = 0, length = 0, depth = way.length();
+    loops.forEach(function (loop) { var sums = outlineSums(loop); area += sums.area; length += sums.length; }); // a hole goes the other way round: less than zero
+    return { volume: area * depth, area: 2 * area + length * depth, reach: function (a, b, c) {
+      return outlineReach(loops[0], a * x.x + b * x.y + c * x.z, a * y.x + b * y.y + c * y.z) + Math.max(0, a * way.x + b * way.y + c * way.z);
+    } };
+  }
+  /** An outline in (radius, z) turned about Z from X on by `degrees`. */
+  function turned(outline, degrees) {
+    var sums = outlineSums(outline), angle = Math.min(degrees, 360) * DEG, full = degrees >= 359.999;
+    return { volume: angle * sums.areaX, area: angle * sums.lengthX + (full ? 0 : 2 * sums.area), reach: function (a, b, c) {
+      var flat = Math.hypot(a, b), way = (Math.atan2(b, a) + 2 * Math.PI) % (2 * Math.PI);
+      return outlineReach(outline, full || way <= angle ? flat : flat * Math.max(Math.cos(way), Math.cos(way - angle)), c);
+    } };
+  }
+  function trueShape(kind, R) {
+    var THREE = T(), rough = { approximate: true };
+    switch (kind) {
+      case 'box': {
+        if (!R.r) return null;
+        var r = Math.min(R.r, Math.min(R.s[0], R.s[1], R.s[2]) / 2 * 0.999), s = R.s.map(function (v) { return v - 2 * r; }), faces = 2 * (s[0] * s[1] + s[1] * s[2] + s[2] * s[0]), edges = s[0] + s[1] + s[2];
+        return { volume: s[0] * s[1] * s[2] + faces * r + Math.PI * r * r * edges + 4 / 3 * Math.PI * r * r * r, area: faces + 2 * Math.PI * r * edges + 4 * Math.PI * r * r,
+          reach: function (a, b, c) { return [a, b, c].reduce(function (sum, v, i) { return sum + R.s[i] / 2 * v + s[i] / 2 * Math.abs(v); }, r * Math.hypot(a, b, c)); } };
+      }
+      case 'cyl': return turned([[0, 0], [R.r, 0], [R.r2, R.h], [0, R.h]], 360);
+      case 'sphere': return turned([[0, -R.r], onArc([0, R.r], 0, 0, R.r, 0, Math.PI)], 360);
+      case 'torus': return R.t > R.r ? rough : turned([onArc([R.r + R.t, 0], R.r, 0, R.t, Math.PI, 2 * Math.PI)], 360);
+      case 'lathe': return turned(R.o, R.a);
+      case 'extrude': {
+        var loops = [R.o].concat(R.holes);
+        if (R.b > 0) return rough; // a rounded bevel
+        return loops.some(hasArc) ? drawnOut(loops, new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, R.d)) : null;
+      }
+      case 'sweep': {
+        var all = [R.o].concat(R.holes), ends = R.p.map(function (p) { return new THREE.Vector3().fromArray(p); });
+        if (R.p.length > 2) return R.s || all.some(hasArc) ? rough : null;
+        if (!all.some(hasArc)) return null;
+        var way = ends[1].sub(ends[0]), along = way.clone().normalize(), y = Math.abs(along.z) > 0.999 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1); // the axes as the sweep's builder takes them
+        y.addScaledVector(along, -y.dot(along)).normalize();
+        return drawnOut(all, new THREE.Vector3().crossVectors(y, along), y, way);
+      }
+      case 'loft': return R.secs.some(function (section) { return hasArc(section.o); }) ? rough : null;
+      default: return null;
+    }
+  }
+  /** A true shape's box where `matrix` puts it: [low, high]. */
+  function trueBounds(shape, matrix) {
+    var m = matrix.elements;
+    return [-1, 1].map(function (sign) { return [0, 1, 2].map(function (i) { return m[12 + i] + sign * shape.reach(sign * m[i], sign * m[4 + i], sign * m[8 + i]); }); });
+  }
+
   // ---------------------------------------------------------------- caches
   var geoCache = new Map();   // key -> {geo, gen}
   var edgeCache = new WeakMap();
   var mirrorCache = new WeakMap();
   var fileCache = new Map();  // src -> {data, promise, object, error, fit: {}}
-  var gen = 0, latestGeos = new Set(), latestMats = new Set(), lastBuilt = null;
+  var fileSerial = 0, gen = 0, latestGeos = new Set(), latestMats = new Set(), lastBuilt = null;
 
   // signature of a part's shape before resolution: its raw shape fields and the values of the
   // params they use. A hit skips resolution (profile sampling, hole checks) entirely.
@@ -1072,6 +1185,8 @@
     var geo = BUILDERS[gk](T(), R);
     geo.userData.mkKey = key;
     geo.computeBoundingBox(); geo.computeBoundingSphere();
+    var shape = trueShape(gk, R);
+    if (shape) trueShapes.set(geo, shape);
     geoCache.set(key, { geo: geo, gen: st.gen });
     st.stats.rebuilt++;
     st.geos.add(geo);
@@ -1100,8 +1215,10 @@
       s['xyz'.indexOf(axis)] = -1;
       g.applyMatrix4(new THREE.Matrix4().makeScale(s[0], s[1], s[2]));
       if (!isLine) flipWinding(g);
-      g.userData = { mkMirrorOf: geo.userData.mkKey || null };
+      g.userData = {}; // not the clone's: it is the original's own object
       g.computeBoundingBox(); g.computeBoundingSphere();
+      var shape = trueShapes.get(geo);
+      if (shape) trueShapes.set(g, shape.approximate ? shape : Object.assign({}, shape, { reach: function (x, y, z) { return shape.reach(s[0] * x, s[1] * y, s[2] * z); } }));
       m[axis] = g;
     }
     if (st) st.geos.add(m[axis]);
@@ -1109,135 +1226,15 @@
   }
 
   // ---------------------------------------------------------------- files
-  function extOf(name) { var m = /\.([A-Za-z0-9]+)$/.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; }
-  function b64ToBytes(s) {
-    if (typeof atob === 'function') {
-      var bin = atob(s), out = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-      return out;
-    }
-    return new Uint8Array(Buffer.from(s, 'base64'));
-  }
-  function toBytes(d) {
-    if (d instanceof ArrayBuffer) return new Uint8Array(d);
-    if (ArrayBuffer.isView(d)) return new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
-    if (typeof d === 'string') {
-      if (d.slice(0, 5) === 'data:') {
-        var comma = d.indexOf(','), meta = d.slice(5, comma), body = d.slice(comma + 1);
-        if (/;base64$/i.test(meta)) return b64ToBytes(body.replace(/\s+/g, ''));
-        return new TextEncoder().encode(decodeURIComponent(body));
-      }
-      return new TextEncoder().encode(d);
-    }
-    throw new Error('the file content is not bytes or text');
-  }
-  function toAB(d) { var b = toBytes(d); return b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b.buffer : b.slice().buffer; }
-  function toText(d) {
-    if (typeof d === 'string' && d.slice(0, 5) !== 'data:') return d;
-    return new TextDecoder().decode(toBytes(d));
-  }
-  function checkGltfJson(json) {
-    var used = [].concat(json.extensionsUsed || [], json.extensionsRequired || []);
-    if (used.indexOf('KHR_draco_mesh_compression') >= 0) throw new Error('Draco-compressed glTF is not supported: export it again without Draco compression');
-    (json.buffers || []).forEach(function (b) {
-      if (b.uri && b.uri.slice(0, 5) !== 'data:') throw new Error('this .gltf refers to an outside file (' + b.uri + '); use a single .glb');
-    });
-    (json.images || []).forEach(function (b) {
-      if (b.uri && b.uri.slice(0, 5) !== 'data:') throw new Error('this .gltf refers to an outside image (' + b.uri + '); use a single .glb');
-    });
-  }
-  function glbJson(ab) {
-    var dv = new DataView(ab);
-    if (ab.byteLength < 20 || dv.getUint32(0, true) !== 0x46546C67) throw new Error('not a GLB file');
-    var len = dv.getUint32(12, true);
-    return JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 20, len)));
-  }
-  /** Normals a file left out, or wrote as zeros (many STL exporters do): computed from the faces. */
-  function needNormals(geo) {
-    var n = geo.attributes.normal;
-    if (n) {
-      var a = n.array, step = Math.max(3, Math.floor(a.length / 300 / 3) * 3);
-      for (var i = 0; i + 2 < a.length; i += step) if (a[i] || a[i + 1] || a[i + 2]) return;
-    }
-    geo.computeVertexNormals();
-  }
-  function meshFrom(THREE, geo) {
-    needNormals(geo);
-    var mat = fileMaterial();
-    if (geo.attributes.color) {
-      mat = mat.clone(); mat.vertexColors = true; mat.color.set(0xffffff);
-    }
-    return new THREE.Mesh(geo, mat);
-  }
-  function parseFileData(ext, data) {
-    var THREE = T();
-    return Promise.resolve().then(function () {
-      var ab, obj;
-      switch (ext) {
-        case 'glb':
-        case 'gltf': {
-          var input;
-          if (ext === 'glb') { ab = toAB(data); checkGltfJson(glbJson(ab)); input = ab; } else { input = toText(data); checkGltfJson(JSON.parse(input)); }
-          var loader = new THREE.GLTFLoader();
-          if (THREE.MeshoptDecoder) loader.setMeshoptDecoder(THREE.MeshoptDecoder);
-          return loader.parseAsync(input, '').then(function (gltf) {
-            var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]);
-            if (!sc) throw new Error('the glTF file has no scene');
-            var drop = [];
-            sc.traverse(function (o) { if (o.isLight || o.isCamera) drop.push(o); });
-            drop.forEach(function (o) { o.parent && o.parent.remove(o); });
-            return sc;
-          });
-        }
-        case 'stl':
-          obj = meshFrom(THREE, new THREE.STLLoader().parse(toAB(data)));
-          break;
-        case 'ply': {
-          var pg = new THREE.PLYLoader().parse(toAB(data));
-          if (!pg.index) {
-            // PLYLoader returns an indexed geometry when the file has faces
-            throw new Error('the PLY file has no faces (a point cloud cannot be shown as a solid)');
-          }
-          obj = meshFrom(THREE, pg);
-          break;
-        }
-        case 'obj': {
-          obj = new THREE.OBJLoader().parse(toText(data));
-          var drop = [];
-          obj.traverse(function (o) {
-            if (o.isMesh) {
-              needNormals(o.geometry);
-              o.material = o.geometry.attributes.color ? meshFrom(THREE, o.geometry).material : fileMaterial();
-            } else if (o.isLine || o.isPoints) drop.push(o);
-          });
-          drop.forEach(function (o) { o.parent && o.parent.remove(o); });
-          break;
-        }
-        case '3mf':
-          obj = new THREE.ThreeMFLoader().parse(toAB(data));
-          break;
-        default:
-          throw new Error('unsupported file type ".' + ext + '" (use glb, stl, obj, ply or 3mf)');
-      }
-      var g = new THREE.Group();
-      g.add(obj);
-      return g;
-    }).then(function (o) {
-      var tris = 0;
-      o.traverse(function (m) { if (m.isMesh) tris += triCount(m.geometry); });
-      if (!tris) throw new Error('the file has no triangles');
-      return o;
-    });
-  }
   function convGroup(THREE, unit, up) {
     var g = new THREE.Group();
     g.name = 'file-units';
+    g.userData.fileUnits = true;
     if (up === 'y') g.rotation.x = Math.PI / 2;
     var s = UNITS[unit] || 1;
     g.scale.set(s, s, s);
     return g;
   }
-  function fileDefaults(ext) { return ext === 'glb' || ext === 'gltf' ? { unit: 'm', up: 'y' } : { unit: 'mm', up: 'z' }; }
 
   // ---------------------------------------------------------------- matrices
   function arrayMats(THREE, a) {
@@ -1260,11 +1257,14 @@
     obj.scale.set(pl.scale[0], pl.scale[1], pl.scale[2]);
     obj.updateMatrix();
   }
+  /** A matrix as its mirror image has it: mirrored, with the shape itself mirrored too. */
+  function mirrorMatrix(m, axis) {
+    var THREE = T(), M = new THREE.Matrix4().makeScale(axis === 'x' ? -1 : 1, axis === 'y' ? -1 : 1, axis === 'z' ? -1 : 1);
+    return new THREE.Matrix4().multiplyMatrices(M, m).multiply(M);
+  }
   function mirrorObject(st, o, axis) {
-    var THREE = T(), s = [1, 1, 1];
-    s['xyz'.indexOf(axis)] = -1;
-    var M = new THREE.Matrix4().makeScale(s[0], s[1], s[2]);
-    function mm(m) { return new THREE.Matrix4().multiplyMatrices(M, m).multiply(M); }
+    var THREE = T();
+    function mm(m) { return mirrorMatrix(m, axis); }
     function walk(src) {
       var c;
       if (src.isInstancedMesh) {
@@ -1281,8 +1281,11 @@
       } else c = new THREE.Group();
       c.name = src.name;
       c.visible = src.visible;
-      c.userData = Object.assign({}, src.userData, { mirror: axis });
-      if (c.userData.part) { c.userData.part = false; c.userData.mirrorOf = src.userData.partId; }
+      c.userData = Object.assign({}, src.userData, { mirror: axis, mirrorAxes: (src.userData.mirrorAxes || []).concat(axis) });
+      if (c.userData.part || c.userData.mirrorOf) {
+        c.userData.part = false; c.userData.mirrorOf = src.userData.partId;
+        (st.copies[src.userData.partId] = st.copies[src.userData.partId] || []).push(c);
+      }
       src.updateMatrix();
       mm(src.matrix).decompose(c.position, c.quaternion, c.scale);
       src.children.forEach(function (ch) { c.add(walk(ch)); });
@@ -1307,14 +1310,16 @@
       if (p.kind === 'group' && Array.isArray(p.parts)) collectIds(st, p.parts, pp + '.parts', p.id != null ? groups.concat(String(p.id)) : groups);
     });
   }
+  // A table keyed by part ids: no prototype, so ids such as "constructor" or "__proto__" are plain keys.
+  function idTable() { return Object.create(null); }
   // groups that (through refs inside them) end up containing themselves
   function refCycles(st) {
-    var edges = {}, bad = [];
+    var edges = idTable(), bad = [];
     st.refs.forEach(function (r) {
       var t = st.idx[String(r.spec.of)];
       if (!t) return;
       var tgt = t.spec;
-      var seen = {};
+      var seen = idTable();
       while (tgt && tgt.kind === 'ref' && !seen[tgt.of]) { seen[tgt.of] = 1; var nx = st.idx[String(tgt.of)]; tgt = nx && nx.spec; }
       if (!tgt || tgt.kind !== 'group' || tgt.id == null) return;
       r.target = String(tgt.id);
@@ -1328,7 +1333,7 @@
     }
     st.refs.forEach(function (r) {
       if (!r.target) return;
-      if (r.groups.some(function (g) { return reaches(r.target, g, {}); })) bad.push(r.spec);
+      if (r.groups.some(function (g) { return reaches(r.target, g, idTable()); })) bad.push(r.spec);
     });
     return bad;
   }
@@ -1336,8 +1341,8 @@
     var pr = params(model, overrides);
     var st = {
       model: model, mode: mode, build: mode === 'build', values: pr.values, defs: pr.defs, look: lookupFrom(pr.values),
-      problems: pr.problems.slice(), idx: {}, dups: [], refs: [], total: 0, partCount: 0, instances: 0,
-      byId: {}, records: [], geos: new Set(), mats: new Set(), quiet: 0, viaRef: 0, groupStack: [],
+      problems: pr.problems.slice(), idx: idTable(), dups: [], refs: [], total: 0, partCount: 0, instances: 0,
+      byId: idTable(), copies: idTable(), drawn: 0, records: [], geos: new Set(), mats: new Set(), quiet: 0, viaRef: 0, groupStack: [], broughtIn: new Map(),
       stats: { parts: 0, instances: 0, triangles: 0, rebuilt: 0, cached: 0 }, fileEntries: {}
     };
     if (isObj(model) && Array.isArray(model.parts)) collectIds(st, model.parts, 'parts', []);
@@ -1345,7 +1350,7 @@
     return st;
   }
   function followRef(c, st, p, path) {
-    var cur = p, mat = p.mat, seen = {}, tag = p.tag;
+    var cur = p, mat = p.mat, seen = idTable(), tag = p.tag;
     seen[String(p.id)] = 1;
     while (cur.kind === 'ref') {
       var curPath = cur === p ? path : st.idx[String(cur.id)].path;
@@ -1360,6 +1365,25 @@
     }
     if (st.badRefs.indexOf(p) >= 0) { c.err(path + '.of', 'refers to a group that contains this reference'); return null; }
     return { spec: cur, path: st.idx[String(cur.id)].path, mat: mat, tag: tag };
+  }
+  /** How many parts one build of `p` makes: what a reference refers to and what a group holds, their copies counted. As models.py. */
+  function broughtIn(st, p) {
+    if (st.broughtIn.has(p)) return st.broughtIn.get(p);
+    st.broughtIn.set(p, 0); // met again on the way: a circle, refused on its own
+    var found = 1, target = p.kind === 'ref' && st.idx[String(p.of)];
+    if (target) found = broughtIn(st, target.spec);
+    if (p.kind === 'group' && Array.isArray(p.parts)) {
+      found = Math.max(1, p.parts.filter(isObj).reduce(function (sum, child) { return sum + broughtIn(st, child) * copiesOf(st, child); }, 0));
+    }
+    st.broughtIn.set(p, found);
+    return found;
+  }
+  function copiesOf(st, p) {
+    var c = new Ctx(st, null);
+    st.quiet++; // what is wrong with it is said where the part itself is read
+    var arr = p.array != null ? resolveArray(c, p.array, '') : null, mirrored = resolveMirror(c, p.mirror, '');
+    st.quiet--;
+    return (arr ? arr.count : 1) * (mirrored ? 2 : 1);
   }
   function walkList(st, list, path, parent, inh) {
     if (list == null) return;
@@ -1392,11 +1416,12 @@
     if (!st.viaRef) {
       st.partCount++;
       if (st.partCount > LIMITS.parts) { c.err(path, 'over the limit of ' + LIMITS.parts + ' parts'); return null; }
-      if (arr) {
-        var inst = count * inh.mult;
-        if (st.instances + inst > LIMITS.instances) { c.err(path + '.array', 'over the limit of ' + LIMITS.instances + ' array instances in the model'); return null; }
-        st.instances += inst;
+      var instances = inh.mult * count * (mir ? 2 : 1) * broughtIn(st, p);
+      if (st.instances + instances > LIMITS.instances) {
+        c.err(path + (arr ? '.array' : p.kind === 'ref' ? '.of' : ''), 'over the limit of ' + LIMITS.instances + ' instances in the model (arrays, mirrors and references counted)');
+        return null;
       }
+      if (p.kind !== 'group' || !(p.parts || []).length) st.instances += instances; // a group's parts are counted as they come
     }
     var eff = p, effPath = path, matSpec = p.mat, tag = p.tag;
     if (p.kind === 'ref') {
@@ -1423,12 +1448,40 @@
   function checkFile(c, st, p, path) {
     var src = p.src;
     if (typeof src !== 'string' || !src) { c.err(path + '.src', 'is required'); return null; }
-    if (!SRC_RE.test(src)) c.err(path + '.src', 'must be meshes/<name>.<glb|stl|obj|ply|3mf>');
+    if (!SRC_RE.test(src)) c.err(path + '.src', 'must be meshes/<name>.<' + FILES.EXTENSIONS.join('|') + '>');
     if (st.files && !hasOwn(st.files, src)) c.err(path + '.src', 'no file "' + src + '" in the artifact');
     if (p.unit != null && !hasOwn(UNITS, String(p.unit))) c.err(path + '.unit', 'must be "mm", "cm", "m" or "in"');
     if (p.up != null && ['y', 'z'].indexOf(String(p.up).toLowerCase()) < 0) c.err(path + '.up', 'must be "y" or "z"');
     var fit = p.fit != null ? c.vec(p.fit, path + '.fit', 3, { gt: 0 }) : null;
+    if (p.hide != null && !(Array.isArray(p.hide) && p.hide.length <= LIMITS.hiddenElements && p.hide.every(function (k) { return typeof k === 'string'; }))) c.err(path + '.hide', 'must be a list of element keys');
     return { src: src, fit: fit };
+  }
+  /** Whether `triangles` more may be drawn; past the limit the part is left out, with a problem that says so. */
+  function budget(c, st, path, triangles) {
+    if (!fits(c, st, path, triangles)) return false;
+    st.drawn += triangles;
+    return true;
+  }
+  function fits(c, st, path, triangles) {
+    if (st.drawn + triangles <= LIMITS.drawnTriangles) return true;
+    st.problems.push({ part: c.part, path: path, msg: 'left out: with it the model would draw more than ' + LIMITS.drawnTriangles / 1e6 + ' million triangles (copies counted)' });
+    return false;
+  }
+  /** A file's tree with every mesh drawn `places.length` times at once: one draw call a mesh however many copies. */
+  function instanced(wrap, places) {
+    var THREE = T(), meshes = [];
+    wrap.updateMatrixWorld(true);
+    wrap.traverse(function (o) { if (o.isMesh) meshes.push(o); });
+    meshes.forEach(function (mesh) {
+      var many = new THREE.InstancedMesh(mesh.geometry, mesh.material, places.length), back = mesh.matrixWorld.clone().invert();
+      places.forEach(function (place, k) { many.setMatrixAt(k, back.clone().multiply(place).multiply(mesh.matrixWorld)); });
+      many.name = mesh.name; many.visible = mesh.visible; many.userData = mesh.userData;
+      many.position.copy(mesh.position); many.quaternion.copy(mesh.quaternion); many.scale.copy(mesh.scale);
+      many.computeBoundingBox(); many.computeBoundingSphere();
+      mesh.children.slice().forEach(function (child) { many.add(child); });
+      mesh.parent.add(many); mesh.parent.remove(mesh);
+    });
+    return wrap;
   }
   function buildObject(c, st, p, path, eff, effPath, pl, arr, mir, matSpec, tag, inh, count, mult) {
     var THREE = T(), ek = eff.kind, obj, geo = null, mats = arr ? arrayMats(THREE, arr) : null;
@@ -1465,15 +1518,19 @@
       if (c.failed) return null;
       var ent = st.fileEntries[chk.src];
       if (!ent || ent.error) { c.err(effPath + '.src', ent ? ent.error : 'no file "' + chk.src + '" in the artifact'); return null; }
-      var ext = extOf(chk.src), dd = fileDefaults(ext);
+      var ext = FILES.extOf(chk.src), dd = FILES.defaults(ext);
       var unit = eff.unit != null ? String(eff.unit) : dd.unit, up = eff.up != null ? String(eff.up).toLowerCase() : dd.up;
-      var conv = convGroup(THREE, unit, up), body = ent.object.clone();
+      var conv = convGroup(THREE, unit, up), body = ent.object.clone(), hide = p.hide || eff.hide;
       conv.add(body);
       var wrap = new THREE.Group(), fitG = new THREE.Group();
       wrap.name = 'file';
       fitG.name = 'file-fit';
       fitG.add(conv);
       wrap.add(fitG);
+      if (Array.isArray(hide) && hide.length) {
+        var hidden = new Set(hide);
+        body.traverse(function (o) { var element = ent.elements[o.userData.element]; if (element && hidden.has(element.key)) o.visible = false; });
+      }
       if (chk.fit) {
         var fk = unit + up, size = ent.fit[fk];
         if (!size) {
@@ -1494,7 +1551,8 @@
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { st.mats.add(m); });
         if (showEdges && p.edges != null) { var eg = edgesFor(st, o.geometry); if (eg) o.add(edgeObject(THREE, eg)); }
       });
-      obj = inst ? copies(wrap) : wrap;
+      if (!budget(c, st, path, ent.triangles * mult)) return null;
+      obj = !inst ? wrap : ent.moves || (showEdges && p.edges != null) ? copies(wrap) : instanced(wrap, inst);
     } else {
       var sig = shapeSig(st, eff), hit = sig && geoCache.get(sig);
       if (hit) {
@@ -1505,9 +1563,11 @@
         var p0 = st.problems.length;
         var rs = resolveShape(c, eff, effPath);
         if (!rs) return null;
+        if (!fits(c, st, path, expectedTriangles(rs.gk, rs.R) * mult)) return null;
         try { geo = getGeo(st, rs.gk, rs.R); } catch (e) { c.err(effPath, e.message || String(e)); return null; }
         if (sig) geoCache.set(sig, { geo: geo, gen: st.gen, warns: st.problems.slice(p0).map(function (w) { return { path: w.path, msg: w.msg }; }) });
       }
+      if (!budget(c, st, path, triCount(geo) * mult)) return null;
       var mat = getMat(c, st, matSpec, path + '.mat');
       if (inst) {
         obj = new THREE.InstancedMesh(geo, mat, count);
@@ -1539,12 +1599,13 @@
     obj.userData.kind = p.kind;
     obj.userData.tag = tag != null ? String(tag) : null;
     if (inst) obj.userData.count = count;
-    if (bool(p.hidden)) obj.visible = false;
+    if (bool(p.hidden)) { obj.visible = false; obj.userData.hidden = true; }
+    if (st.viaRef && ek === 'file' && ent.elements.some(function (element) { return element.exact || element.approximate; })) obj.userData.rough = true; // a reference takes over the shape, not the elements' amounts
     if (!st.viaRef) {
       st.byId[p.id] = obj;
       st.stats.parts++;
       if (arr) st.stats.instances += count * inh.mult;
-      st.records.push({ id: String(p.id), name: obj.name, kind: p.kind, gkind: ek, mat: matSpec != null ? (typeof matSpec === 'string' ? matSpec : 'custom') : null, tag: obj.userData.tag, count: mult, obj: obj, hidden: !obj.visible || !!inh.hidden });
+      st.records.push({ id: String(p.id), name: obj.name, kind: p.kind, gkind: ek, mat: matSpec != null ? (typeof matSpec === 'string' ? matSpec : 'custom') : null, tag: obj.userData.tag, count: mult, obj: obj, elements: ek === 'file' ? ent.elements : null, hidden: !obj.visible || !!inh.hidden });
     }
     var out = [obj];
     if (mir) {
@@ -1588,10 +1649,17 @@
     if (model.dims != null) {
       if (c.list(model.dims, 'dims', 0)) model.dims.forEach(function (d, i) {
         var dp = 'dims[' + i + ']';
-        if (!isObj(d)) { c.err(dp, 'a dimension is {"from", "to", "offset"} or {"part", "axis"}'); return; }
+        if (!isObj(d)) { c.err(dp, 'a dimension is {"from", "to", "offset"}, {"part", "axis"}, {"angle": [3 points]} or {"area": [points]}'); return; }
         if (d.part != null) {
           if (!hasOwn(st.idx, String(d.part))) c.err(dp + '.part', 'no part with id "' + d.part + '"');
           if (['x', 'y', 'z'].indexOf(String(d.axis)) < 0) c.err(dp + '.axis', 'must be "x", "y" or "z"');
+        } else if (d.angle != null) {
+          if (c.list(d.angle, dp + '.angle', 3, 3, 'points')) d.angle.forEach(function (p, k) { c.vec(p, dp + '.angle[' + k + ']', 3, { pad: 0 }); });
+        } else if (d.area != null) {
+          areaOutlines(d.area).forEach(function (outline, k) {
+            var op = dp + '.area[' + k + ']';
+            if (c.list(outline, op, 3, LIMITS.areaPoints, 'points')) outline.forEach(function (p, n) { c.vec(p, op + '[' + n + ']', 3, { pad: 0 }); });
+          });
         } else {
           c.vec(d.from, dp + '.from', 3, { pad: 0 });
           c.vec(d.to, dp + '.to', 3, { pad: 0 });
@@ -1600,15 +1668,46 @@
         if (d.text != null && typeof d.text !== 'string') c.err(dp + '.text', 'must be text');
       });
     }
+    if (model.lengths != null) {
+      if (!isObj(model.lengths)) c.err('lengths', 'is {"unit": "mm" | "cm" | "m" | "in" | "ft", "digits": 0 to 4}');
+      else {
+        if (model.lengths.unit != null && !hasOwn(LENGTH_UNITS, model.lengths.unit)) c.err('lengths.unit', 'must be "mm", "cm", "m", "in" or "ft"');
+        if (model.lengths.digits != null && [0, 1, 2, 3, 4].indexOf(model.lengths.digits) < 0) c.err('lengths.digits', 'must be 0 to 4');
+      }
+    }
     if (model.views != null) {
       if (c.list(model.views, 'views', 0)) model.views.forEach(function (v, i) {
         var vp = 'views[' + i + ']';
         if (!isObj(v)) { c.err(vp, 'a view is {"id", "name", "cam", "target"}'); return; }
-        c.vec(v.cam, vp + '.cam', 3);
-        c.vec(v.target, vp + '.target', 3, { pad: 0, def: [0, 0, 0] });
+        checkView(c, v, vp);
       });
     }
+    if (isObj(model.show)) checkView(c, model.show, 'show');
+    else if (model.show != null && !(model.views || []).some(function (v) { return isObj(v) && v.id === model.show; })) c.err('show', 'must be a view or the id of one of the views');
     return P;
+  }
+  // mm in one of each unit a length can be shown in (model.lengths)
+  var LENGTH_UNITS = { mm: 1, cm: 10, m: 1000, 'in': 25.4, ft: 304.8 };
+  /** The outlines of an area dimension: one outline of points, or a list of them (a hole goes round the other way). */
+  function areaOutlines(area) {
+    if (!Array.isArray(area)) return [area];
+    return Array.isArray(area[0]) && Array.isArray(area[0][0]) ? area : [area];
+  }
+  /** A saved view: a camera, a section, what is hidden or picked out; each may be left out (view-state.js applies it). */
+  function checkView(c, v, path) {
+    if (v.cam != null) c.vec(v.cam, path + '.cam', 3);
+    c.vec(v.target, path + '.target', 3, { pad: 0, def: [0, 0, 0] });
+    (Array.isArray(v.section) ? v.section : v.section == null ? [] : [v.section]).forEach(function (s, i, all) {
+      var sp = path + '.section' + (Array.isArray(v.section) ? '[' + i + ']' : '');
+      if (i === LIMITS.sections) c.err(path + '.section', 'at most ' + LIMITS.sections + ' cuts (' + all.length + ')');
+      if (isObj(s) && s.box != null) { if (c.list(s.box, sp + '.box', 2, 2, 'corners')) s.box.forEach(function (p, k) { c.vec(p, sp + '.box[' + k + ']', 3, { pad: 0 }); }); return; }
+      if (!isObj(s) || (s.normal == null && ['x', 'y', 'z'].indexOf(s.axis) < 0)) { c.err(sp, 'is {"axis": "x" | "y" | "z", "at": mm}, {"normal": [x, y, z], "at": mm} or {"box": [low, high]}'); return; }
+      if (s.normal != null) c.vec(s.normal, sp + '.normal', 3, { pad: 0 });
+      c.num(s.at, sp + '.at');
+    });
+    ['hide', 'ghost', 'isolate', 'select', 'layersOff'].forEach(function (key) {
+      if (v[key] != null && !(Array.isArray(v[key]) && v[key].every(function (x) { return typeof x === 'string'; }))) c.err(path + '.' + key, 'must be a list of ids');
+    });
   }
 
   // ---------------------------------------------------------------- build
@@ -1627,41 +1726,112 @@
       if (!files || !hasOwn(files, src)) return null;
       var data = files[src], ent = fileCache.get(src);
       if (!ent || ent.data !== data) {
-        ent = { data: data, object: null, error: null, fit: {} };
-        ent.promise = parseFileData(extOf(src), data).then(function (o) { ent.object = o; }, function (e) { ent.error = (e && e.message) || String(e); });
+        ent = { serial: ++fileSerial, data: data, object: null, elements: [], outside: [], triangles: 0, moves: false, error: null, fit: {} };
+        ent.promise = FILES.parse(FILES.extOf(src), data, fileMaterial()).then(function (read) {
+          ent.object = read.object; ent.elements = read.elements; ent.outside = read.outside; ent.triangles = read.triangles;
+          read.object.traverse(function (o) { if (o.isSkinnedMesh || (o.animations && o.animations.length)) ent.moves = true; });
+        }, function (e) { ent.error = (e && e.message) || String(e); });
         fileCache.set(src, ent);
       }
       st.fileEntries[src] = ent;
       return ent.promise;
     }));
   }
+  // What the build of a top-level part depends on: its text, the values of the params and the materials it names and the
+  // files it shows. null: always built again (a ref shows another part).
+  // shortcut: a change inside a group builds that whole group again, reuse inside groups when one of 1000+ parts is slow
+  var usedNames = new Map();
+  function topSignature(st, part) {
+    var raw = JSON.stringify(part), used = usedNames.get(raw);
+    if (!used) {
+      used = { ref: /"kind":"ref"/.test(raw), words: Array.from(new Set(raw.match(/[a-z][A-Za-z0-9_]*/g))), mats: (raw.match(/"mat":"(?:[^"\\]|\\.)*"/g) || []).map(function (m) { return JSON.parse(m.slice(6)); }),
+        srcs: (raw.match(/"src":"[^"]*"/g) || []).map(function (m) { return m.slice(7, -1); }) };
+      if (usedNames.size > 20000) usedNames.clear();
+      usedNames.set(raw, used);
+    }
+    if (used.ref) return null;
+    var materials = isObj(st.model.materials) ? st.model.materials : {};
+    return raw + used.words.map(function (w) { return hasOwn(st.values, w) ? '|' + w + '=' + st.values[w] : ''; }).join('') +
+      used.mats.map(function (m) { return hasOwn(materials, m) ? '|' + JSON.stringify(materials[m]) : ''; }).join('') +
+      used.srcs.map(function (src) { return st.fileEntries[src] ? '|' + st.fileEntries[src].serial : ''; }).join('');
+  }
+  /** Builds a top-level part apart, with everything it adds to the build kept together: what reusing it needs. */
+  function buildTop(st, part, index, signature) {
+    var before = { problems: st.problems.length, records: st.records.length, parts: st.partCount, instances: st.instances, drawn: st.drawn, stats: st.stats.instances };
+    var all = { geos: st.geos, mats: st.mats }, holder = new (T().Group)();
+    st.geos = new Set(); st.mats = new Set();
+    (walkPart(st, part, 'parts[' + index + ']', { mat: null, tag: null, mult: 1 }) || []).forEach(function (o) { holder.add(o); });
+    var top = { signature: signature, index: index, objects: holder.children.slice(), info: sceneInfo(holder), geos: st.geos, mats: st.mats,
+      problems: st.problems.slice(before.problems), records: st.records.slice(before.records), copies: {},
+      parts: st.partCount - before.parts, instances: st.instances - before.instances, drawn: st.drawn - before.drawn, shownInstances: st.stats.instances - before.stats };
+    top.records.forEach(function (r) { if (st.copies[r.id]) top.copies[r.id] = st.copies[r.id]; });
+    st.geos = all.geos; st.mats = all.mats;
+    return top;
+  }
+  function reuseTop(st, top, index) {
+    top.index = index;
+    top.problems.forEach(function (p) { st.problems.push(p); });
+    top.records.forEach(function (r) { st.records.push(r); st.byId[r.id] = r.obj; });
+    Object.keys(top.copies).forEach(function (id) { st.copies[id] = top.copies[id]; });
+    st.partCount += top.parts; st.instances += top.instances; st.drawn += top.drawn;
+    st.stats.parts += top.records.length; st.stats.instances += top.shownInstances; st.stats.cached += top.records.length;
+    return top;
+  }
+  /** Builds a model. opts: {files, values (param overrides), previous (the last build: its unchanged top-level parts are
+   *  taken over as they are, out of its root)}. */
+  var SLICE_MS = 12;
   function build(model, opts) {
     opts = opts || {};
     var t0 = now();
     var st = newState(isObj(model) ? model : {}, opts.values, 'build');
     st.files = opts.files || {};
     if (!isObj(model)) st.problems.push({ part: null, path: '', msg: 'model.json must be a JSON object' });
-    return loadFiles(st, st.files).then(function () {
+    return loadFiles(st, st.files).then(async function () {
       var THREE = T();
       gen++;
       st.gen = gen;
-      var rootObj = new THREE.Group();
-      rootObj.name = isObj(model) && typeof model.title === 'string' ? model.title : 'model';
+      var rootObj = new THREE.Group(), box = new THREE.Box3(), tops = new Map(), list = st.model.parts;
+      var old = opts.previous && opts.previous._tops && !st.dups.length ? opts.previous._tops : new Map();
+      rootObj.name = typeof st.model.title === 'string' ? st.model.title : 'model';
       rootObj.userData.modelRoot = true;
-      if (isObj(model) && model.parts != null && !Array.isArray(model.parts)) st.problems.push({ part: null, path: 'parts', msg: 'must be a list of parts' });
-      else walkList(st, model && model.parts, 'parts', rootObj, { mat: null, tag: null, mult: 1 });
+      if (list != null && !Array.isArray(list)) st.problems.push({ part: null, path: 'parts', msg: 'must be a list of parts' });
+      var built = [], until = now() + SLICE_MS;
+      for (var index = 0; Array.isArray(list) && index < list.length; index++) {
+        // the first build of a page leaves it free in between; a later one, mostly taken over, is shown at once
+        if (opts.sliced && now() > until) { await new Promise(function (done) { setTimeout(done, 0); }); until = now() + SLICE_MS; }
+        var part = list[index], id = isObj(part) && part.id != null ? String(part.id) : null, signature = id === null ? null : topSignature(st, part), known = old.get(id);
+        var same = signature !== null && known && known.signature === signature && (known.index === index || !known.problems.length);
+        var top = same ? reuseTop(st, known, index) : buildTop(st, part, index, signature);
+        if (id !== null) tops.set(id, top);
+        built.push(top);
+      }
+      // only now, with every part built, are the old build's objects taken over: a failed build leaves the old one whole.
+      // All leave its root at once: one by one is 10 ms of 2,000 parts
+      var oldRoot = opts.previous && opts.previous.root;
+      if (oldRoot) { oldRoot.children.forEach(function (o) { o.parent = null; }); oldRoot.children = []; }
+      built.forEach(function (top) {
+        top.objects.forEach(function (o) { rootObj.add(o); });
+        top.geos.forEach(function (g) { st.geos.add(g); });
+        top.mats.forEach(function (m) { st.mats.add(m); });
+        st.stats.triangles += top.info.triangles;
+        if (top.info.bbox) box.union(new THREE.Box3(new THREE.Vector3().fromArray(top.info.bbox.min), new THREE.Vector3().fromArray(top.info.bbox.max)));
+      });
       rootObj.updateMatrixWorld(true);
-      var info = sceneInfo(rootObj);
-      st.stats.triangles = info.triangles;
-      st.stats.bbox = info.bbox;
+      st.stats.bbox = box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
       st.stats.ms = now() - t0;
       // bookkeeping for dispose and cache eviction
       latestGeos = st.geos; latestMats = st.mats;
-      geoCache.forEach(function (e, k) { if (e.gen < gen - 2) geoCache.delete(k); });
-      var built = { root: rootObj, byId: st.byId, problems: st.problems, stats: st.stats, params: st.defs, values: st.values, _records: st.records, _geos: st.geos, _mats: st.mats };
-      lastBuilt = built;
-      return built;
+      geoCache.forEach(function (e, k) { if (e.gen < gen - 2 && !st.geos.has(e.geo)) geoCache.delete(k); });
+      lastBuilt = { root: rootObj, byId: st.byId, copies: st.copies, problems: st.problems, stats: st.stats, params: st.defs, values: st.values, outside: outsideFiles(st),
+        _records: st.records, _geos: st.geos, _mats: st.mats, _tops: tops };
+      return lastBuilt;
     });
+  }
+  /** What the model's mesh files point to outside themselves ({src: [names]}): never fetched, for the page to say. */
+  function outsideFiles(st) {
+    var out = {};
+    Object.keys(st.fileEntries).forEach(function (src) { if (st.fileEntries[src].outside.length) out[src] = st.fileEntries[src].outside; });
+    return out;
   }
   // world-relative matrices of every visible mesh under root (instances expanded)
   function meshItems(rootObj, opts) {
@@ -1671,7 +1841,7 @@
     var inv = rootObj.matrixWorld.clone().invert(), out = [], t = new THREE.Matrix4();
     (function walk(o, part) {
       if (!o.visible && !opts.hidden) return;
-      if (o.userData && (o.userData.edges || o.userData.noExport)) return;
+      if (o.userData && o.userData.edges) return;
       if (o.userData && o.userData.partId != null && (o.userData.part || o.userData.mirrorOf)) part = o;
       if (o.isMesh && o.geometry && o.geometry.attributes.position) {
         var base = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
@@ -1816,58 +1986,181 @@
     });
     return new Uint8Array(buf);
   }
+  /** Reads a file that is brought in: its size, and what is kept of it (kept: {ext, bytes}). */
   function importMesh(name, bytes) {
-    var ext = extOf(name);
-    return parseFileData(ext, bytes).then(function (obj) {
-      var THREE = T(), d = fileDefaults(ext), conv = convGroup(THREE, d.unit, d.up);
-      conv.add(obj);
-      var wrap = new THREE.Group();
-      wrap.name = String(name).replace(/^.*[\\/]/, '');
-      wrap.add(conv);
-      wrap.updateMatrixWorld(true);
-      var info = sceneInfo(wrap), out = { object: wrap, triangles: info.triangles, bbox: info.bbox, unit: d.unit, up: d.up };
+    var ext = FILES.extOf(name);
+    return FILES.parse(ext, bytes, fileMaterial()).then(function (read) {
+      var THREE = T(), d = FILES.defaults(ext), conv = convGroup(THREE, d.unit, d.up);
+      conv.add(read.object);
+      var info = sceneInfo(new THREE.Group().add(conv)), out = { triangles: info.triangles, bbox: info.bbox, unit: d.unit, up: d.up, outside: read.outside, elements: read.elements };
       if (info.bbox && d.unit === 'mm') {
-        var ext3 = Math.max(info.bbox.max[0] - info.bbox.min[0], info.bbox.max[1] - info.bbox.min[1], info.bbox.max[2] - info.bbox.min[2]);
-        if (ext3 > 0 && ext3 < 5) out.suggestUnit = 'm';
+        var longest = Math.max(info.bbox.max[0] - info.bbox.min[0], info.bbox.max[1] - info.bbox.min[1], info.bbox.max[2] - info.bbox.min[2]);
+        if (longest > 0 && longest < 5) out.suggestUnit = 'm';
       }
-      return out;
+      conv.remove(read.object);
+      return FILES.keep(ext, bytes, read).then(function (kept) {
+        read.object.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+        return Object.assign(out, { kept: kept });
+      });
     });
   }
 
-  // ---------------------------------------------------------------- takeoff
-  function takeoff(model, built) {
-    var THREE = T();
-    if (!built || !built._records) return [];
-    built.root.updateMatrixWorld(true);
-    var inv = built.root.matrixWorld.clone().invert(), t = new THREE.Matrix4();
-    return built._records.filter(function (r) { return r.kind !== 'group'; }).map(function (r) {
-      var o = r.obj, vol = 0, area = 0, closed = true, box = new THREE.Box3(), v = new THREE.Vector3(), any = false;
-      var wm = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), ws = new THREE.Vector3(), wq = new THREE.Quaternion(), wp = new THREE.Vector3();
-      wm.decompose(wp, wq, ws);
-      var oi = o.matrixWorld.clone().invert(), S = new THREE.Matrix4().makeScale(ws.x, ws.y, ws.z);
-      (function walk(x, top) {
-        if (x.userData.edges) return;
-        if (!top && (x.userData.part || (x.userData.index != null && x.userData.index > 0))) return;
-        if (x.isMesh) {
-          var rel = new THREE.Matrix4().multiplyMatrices(oi, x.matrixWorld);
-          if (x.isInstancedMesh) { x.getMatrixAt(0, t); rel.multiply(t); }
-          var full = new THREE.Matrix4().multiplyMatrices(wm, rel), local = new THREE.Matrix4().multiplyMatrices(S, rel);
-          var ms = measure(x.geometry, full);
-          vol += ms.vol; area += ms.area; any = true;
-          if (!isClosed(x.geometry)) closed = false;
-          var pos = x.geometry.attributes.position;
-          for (var i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(local));
-        }
-        x.children.forEach(function (ch) { walk(ch, false); });
-      })(o, true);
-      var volume = any && closed ? Math.abs(vol) : null;
-      return {
-        id: r.id, name: r.name, kind: r.kind, mat: r.mat, tag: r.tag, count: r.count, hidden: r.hidden,
-        volume: volume, area: any ? area : null,
-        size: box.isEmpty() ? [0, 0, 0] : [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z],
-        volumeTotal: volume == null ? null : volume * r.count, areaTotal: any ? area * r.count : null
-      };
+  // ---------------------------------------------------------------- amounts
+  /** `work(geometry, turn and scale)`, done once for each turn and scale a geometry is shown with. */
+  function onceFor(work) {
+    var done = new WeakMap(); // geometry -> {turn and scale: result}
+    return function (geo, matrix) {
+      var turn = matrix.clone().setPosition(0, 0, 0), key = turn.elements.map(function (x) { return +x.toPrecision(7); }).join(), of = done.get(geo);
+      if (!of) { of = {}; done.set(geo, of); }
+      return of[key] || (of[key] = work(geo, turn));
+    };
+  }
+  var measureOnce = onceFor(measure);
+  var boxOnce = onceFor(function (geo, turn) { return new (T().Box3)().setFromBufferAttribute(geo.clone().applyMatrix4(turn).attributes.position); });
+  /** Meshes that are open one by one may close a body together (a glTF element with two materials is two meshes). */
+  function closedTogether(meshes) {
+    if (meshes.every(function (m) { return isClosed(m.geometry); })) return true;
+    var first = meshes[0];
+    if (meshes.length < 2 || !meshes.every(function (m) { return m.parent === first.parent && m.matrix.equals(first.matrix); })) return false;
+    var bare = meshes.map(function (m) {
+      var geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, plain = new (T().BufferGeometry)();
+      return plain.setAttribute('position', geo.attributes.position);
     });
+    var whole = T().BufferGeometryUtils.mergeGeometries(bare);
+    return !!whole && isClosed(whole);
+  }
+  /** Where a mesh of a part stands in the world: each of its copies, but only the first of the part's own array. */
+  function placesOf(mesh, part) {
+    if (!mesh.isInstancedMesh) return [mesh.matrixWorld];
+    var holder = mesh, places = [];
+    while (holder !== part && holder.userData.partId == null) holder = holder.parent;
+    for (var i = 0; i < (holder === part ? 1 : mesh.count); i++) {
+      var place = new (T().Matrix4)();
+      mesh.getMatrixAt(i, place);
+      places.push(place.premultiply(mesh.matrixWorld));
+    }
+    return places;
+  }
+  /** Volume (null when open), area and size (along the part's own axes) of some meshes of a part, one piece of it: by its
+      formula where the builder made a round shape, else by the mesh; approximate: a round one that has none. */
+  function quantities(built, part, meshes) {
+    if (!meshes.length) return { volume: null, area: null, size: [0, 0, 0], closed: false, approximate: false };
+    var THREE = T(), inv = built.root.matrixWorld.clone().invert(), toPart = partAxes(built, part);
+    var volume = 0, area = 0, approximate = false, box = new THREE.Box3(), corner = new THREE.Vector3();
+    meshes.forEach(function (mesh) {
+      var shape = trueShapes.get(mesh.geometry);
+      placesOf(mesh, part).forEach(function (place) {
+        var inModel = new THREE.Matrix4().multiplyMatrices(inv, place), local = toPart.clone().multiply(place), exact = shape && !shape.approximate && trueSums(shape, inModel);
+        var sums = exact || measureOnce(mesh.geometry, inModel);
+        if (shape && !exact) approximate = true;
+        volume += sums.vol * Math.sign(inModel.determinant()); area += sums.area; // turned inside out by a scale below zero, it still adds
+        if (shape && shape.reach) trueBounds(shape, local).forEach(function (end) { box.expandByPoint(corner.fromArray(end)); });
+        else box.union(boxOnce(mesh.geometry, local).clone().translate(corner.setFromMatrixPosition(local)));
+      });
+    });
+    var closed = closedTogether(meshes);
+    return { volume: closed ? Math.abs(volume) : null, area: area, size: box.getSize(new THREE.Vector3()).toArray(), closed: closed, approximate: approximate };
+  }
+  /** A true shape's {vol, area} where `matrix` puts it; null when it is stretched there: its round faces have another area. */
+  function trueSums(shape, matrix) {
+    var m = matrix.elements, longs = [0, 4, 8].map(function (c) { return Math.hypot(m[c], m[c + 1], m[c + 2]); }), volume = shape.volume * matrix.determinant();
+    var even = longs.every(function (long) { return Math.abs(long - longs[0]) < 1e-6 * longs[0]; });
+    return even ? { vol: volume, area: shape.area * longs[0] * longs[0] } : null;
+  }
+  /** Whether `object` holds a copy of `part` that its own array made, not its first. */
+  function isLaterCopy(object, part) { return object.parent === part && object.userData.index > 0; }
+  /** The meshes of one piece of a part, without what other parts in it hold (of an element: without what its elements do) and
+      without the copies of its own array; what a reference took over, with its arrays and mirrors, is the part's own. */
+  function ownMeshes(object, stopAt) {
+    var out = [];
+    (function walk(x, top) {
+      if (x.userData.edges || (!top && (stopAt(x) || x.userData.hidden || isLaterCopy(x, object)))) return;
+      if (x.isMesh) out.push(x);
+      x.children.forEach(function (child) { walk(child, false); });
+    })(object, true);
+    return out;
+  }
+  /** Leads from the world to a part's own axes, its scale kept: what its size is measured along. */
+  function partAxes(built, part) {
+    var THREE = T(), scale = new THREE.Vector3().setFromMatrixScale(built.root.matrixWorld.clone().invert().multiply(part.matrixWorld));
+    return new THREE.Matrix4().makeScale(scale.x, scale.y, scale.z).multiply(part.matrixWorld.clone().invert());
+  }
+  function elementMeshes(object) { return ownMeshes(object, function (x) { return x.userData.element != null; }); }
+  function measureRecord(built, r) {
+    var q = quantities(built, r.obj, ownMeshes(r.obj, function (x) { return x.userData.part; }));
+    if (r.gkind === 'group') r.obj.traverse(function (x) { if (x.userData.rough) q.approximate = true; });
+    return { id: r.id, approximate: q.approximate, name: r.name, kind: r.kind, mat: r.mat, tag: r.tag, count: r.count, hidden: r.hidden, closed: q.closed,
+      volume: q.volume, area: q.area, size: q.size, length: Math.max.apply(null, q.size),
+      volumeTotal: q.volume == null ? null : q.volume * r.count, areaTotal: q.area == null ? null : q.area * r.count };
+  }
+  /** An element's true amounts as they show: {volume, area, size (along the axes `toAxes` leads to from the world)}; null when
+      its part is stretched, so what was round no longer is, or turned against those axes. */
+  function trueAmounts(object, exact, toAxes) {
+    while (object && !object.userData.fileUnits) object = object.parent;
+    if (!object) return null;
+    var m = toAxes.clone().multiply(object.matrixWorld).elements, longs = [0, 4, 8].map(function (c) { return Math.hypot(m[c], m[c + 1], m[c + 2]); }), scale = longs[0];
+    var size = [0, 1, 2].map(function (r) { return Math.abs(m[r]) * exact.size[0] + Math.abs(m[r + 4]) * exact.size[1] + Math.abs(m[r + 8]) * exact.size[2]; });
+    var even = longs.every(function (long) { return Math.abs(long - scale) < 1e-6 * scale; }), straight = [0, 4, 8].every(function (c, i) { return Math.max(Math.abs(m[c]), Math.abs(m[c + 1]), Math.abs(m[c + 2])) > longs[i] * (1 - 1e-9); });
+    return even && straight ? { volume: exact.volume * scale * scale * scale, area: exact.area * scale * scale, size: size } : null;
+  }
+  /** The box in the world round some objects, the round shapes the builder made whole: {box, approximate}. */
+  function trueBox(objects) {
+    var THREE = T(), whole = new THREE.Box3(), rough = [], place = new THREE.Matrix4();
+    objects.forEach(function (object) {
+      object.updateWorldMatrix(true, true);
+      object.traverse(function (mesh) {
+        if (!mesh.isMesh || mesh.userData.edges) return;
+        var shape = trueShapes.get(mesh.geometry), one = new THREE.Box3();
+        if (!shape || shape.approximate) one.copy(new THREE.Box3().setFromObject(mesh));
+        else for (var i = 0; i < (mesh.isInstancedMesh ? mesh.count : 1); i++) {
+          if (mesh.isInstancedMesh) { mesh.getMatrixAt(i, place); place.premultiply(mesh.matrixWorld); } else place.copy(mesh.matrixWorld);
+          trueBounds(shape, place).forEach(function (p) { one.expandByPoint(new THREE.Vector3().fromArray(p)); });
+        }
+        whole.union(one);
+        if (shape && shape.approximate) rough.push(one);
+      });
+    });
+    var touches = rough.some(function (one) { return ['min', 'max'].some(function (end) { return [0, 1, 2].some(function (i) { return Math.abs(one[end].getComponent(i) - whole[end].getComponent(i)) < 0.01; }); }); });
+    return { box: whole, approximate: touches };
+  }
+  /** The size of `box`, the box in the world round some objects: {size, approximate}. items: [{object, elements (its part's)}]. */
+  function sizeOf(items, box) {
+    var THREE = T(), rounds = [], known = trueBox(items.map(function (item) { return item.object; })), size = known.box.getSize(new THREE.Vector3()).toArray(), touches = known.approximate, own = null;
+    items.forEach(function (item) {
+      if (item.elements) item.object.traverse(function (o) { var e = item.elements[o.userData.element]; if (e && (e.exact || e.approximate)) rounds.push({ object: o, exact: e.exact }); });
+    });
+    rounds.forEach(function (round) {
+      var around = new THREE.Box3();
+      elementMeshes(round.object).forEach(function (mesh) { around.expandByObject(mesh); });
+      var gaps = around.min.toArray().concat(around.max.toArray()).map(function (v, i) { return Math.abs(v - (i < 3 ? box.min : box.max).getComponent(i % 3)); });
+      var amounts = round.exact && trueAmounts(round.object, round.exact, new THREE.Matrix4()), shown = around.getSize(new THREE.Vector3()).toArray();
+      if (amounts && Math.max.apply(null, gaps) < 0.01) own = amounts.size;
+      else if (Math.min.apply(null, gaps) < 0.01 && !(amounts && amounts.size.every(function (v, i) { return Math.abs(v - shown[i]) < 0.05; }))) touches = true;
+    });
+    return own ? { size: own, approximate: false } : { size: size, approximate: touches };
+  }
+  /** 'storey / class' of an element that came from an IFC file, else null. */
+  function buildingPlace(props) { return props && props.GlobalId && props.Class ? (props.Storey || '-') + ' / ' + props.Class : null; }
+  /** The amounts of the elements inside a file part that have a shape of their own, one at a time (a building has thousands):
+      rows as measureRecord's, id "<part>/<key>". */
+  function* measureElements(built, r) {
+    var objects = [];
+    (function walk(o) {
+      if (isLaterCopy(o, r.obj)) return;
+      if (r.elements && r.elements[o.userData.element]) objects.push(o);
+      o.children.forEach(walk);
+    })(r.obj);
+    for (var i = 0; i < objects.length; i++) {
+      var o = objects[i], element = r.elements[o.userData.element];
+      var meshes = elementMeshes(o);
+      if (!meshes.length) continue;
+      var q = quantities(built, r.obj, meshes), mat = [].concat(meshes[0].material)[0], amounts = element.exact && trueAmounts(o, element.exact, partAxes(built, r.obj));
+      if (amounts) Object.assign(q, amounts, { closed: true });
+      yield { id: r.id + '/' + element.key, name: element.name, kind: 'element', mat: r.mat || (mat && mat.name) || null, tag: r.tag, count: r.count, hidden: r.hidden || !o.visible, closed: q.closed,
+        volume: q.volume, area: q.area, size: q.size, length: Math.max.apply(null, q.size),
+        volumeTotal: q.volume == null ? null : q.volume * r.count, areaTotal: q.area * r.count, building: buildingPlace(element.props),
+        approximate: element.approximate || !!element.exact && !amounts, volumeInFile: element.approximate ? ELEMENTS.volumeInFile(element.props) : null };
+    }
   }
 
   function profile(spec, values) {
@@ -1879,7 +2172,7 @@
 
   var api = {
     version: 1,
-    KINDS: KINDS.slice(), PRESETS: PRESETS, LIMITS: LIMITS, EDGE_ANGLE: EDGE_ANGLE,
+    KINDS: KINDS.slice(), PRESETS: PRESETS, LENGTH_UNITS: LENGTH_UNITS, areaOutlines: areaOutlines, LIMITS: LIMITS, EDGE_ANGLE: EDGE_ANGLE,
     evalExpr: evalExpr, exprNames: exprNames, params: function (model, values) { return params(model, values); },
     validate: validate, build: build, material: function (spec, model) { return material(spec, model); },
     edgeMaterial: edgeMaterial, profile: profile, profilePoints: function (spec, values) {
@@ -1888,7 +2181,7 @@
       return pts;
     },
     exportGLB: exportGLB, exportSTL: exportSTL, exportOBJ: exportOBJ, exportPLY: exportPLY,
-    importMesh: importMesh, takeoff: takeoff, dispose: dispose, meshItems: meshItems
+    importMesh: importMesh, measureRecord: measureRecord, measureElements: measureElements, sizeOf: sizeOf, ownMeshes: elementMeshes, dispose: dispose, meshItems: meshItems, mirrorMatrix: mirrorMatrix
   };
   if (root) root.modelKit = api;
   if (typeof module === 'object' && module && module.exports) module.exports = api;

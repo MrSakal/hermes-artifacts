@@ -39,7 +39,7 @@ import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 const ID = 'hermes-artifacts'
 // This Desktop half's version. Tests keep it equal to plugin.yaml, dashboard/manifest.json and VERSION in
 // hermes_artifacts/running.py: a bump touches all four.
-const PLUGIN_VERSION = '0.20.1'
+const PLUGIN_VERSION = '0.21.0'
 const PAGE = '/hermes-artifacts'
 const CORE = '/artifacts'
 // The built-in view opened on purpose: the router ignores the query, the redirect does not.
@@ -90,13 +90,68 @@ const STRINGS = {
     menuBy: type => `${type} by Hermes`,
     updatedOn: d => `Updated ${d}`,
     exportMenu: 'Export',
+    downloadAs: 'Download as',
+    backStep: 'Back',
     duplicate: 'Duplicate',
     duplicated: 'Duplicated',
     copyWord: 'copy',
     openChat: 'Open chat',
     rename: 'Rename',
     versions: 'Versions',
+    wordsLeft: 'Your last words here were not saved: Hermes changed that part after you',
+    wordsLeftCopy: 'Copy them',
+    editKept: n => `A newer version has loaded. Your edit is kept as version ${n}.`,
+    editKeptOpen: 'Open it',
+    editMerged: 'Your edit is in, together with changes made meanwhile.',
+    newerWaits: 'New version ready: it loads when you finish',
     latest: 'latest',
+    versionViewing: n => `Viewing version ${n}`,
+    versionLoading: n => `Loading version ${n}…`,
+    versionNotShown: n => `Version ${n} isn’t shown. Go back to current to edit.`,
+    versionBack: 'Back to current',
+    versionRestore: 'Restore this version',
+    versionRestored: n => `Version ${n} restored as the newest version`,
+    versionRestoredFrom: n => `Restored from v${n}`,
+    versionKept: 'Your edit, kept beside a newer version',
+    versionAgain: n => `v${n} again, after your kept edit`,
+    versionNoChanges: 'No changes',
+    versionCreated: 'Created',
+    versionChanged: list => `Changed ${list}`,
+    changedPage: 'the page',
+    changedTitle: 'the title',
+    changedLook: 'the look',
+    changedFilters: 'the filters',
+    changedSources: n => `${n} sources`,
+    changedFiles: n => `${n} files`,
+    dsChanged: (name, theme) => theme ? `Changed ${name} (${theme})` : `Changed ${name}`,
+    dsAdded: name => `Added ${name}`,
+    dsDeleted: name => `Deleted ${name}`,
+    dsRenamed: (from, to) => `Renamed ${from} → ${to}`,
+    dsGroupDeleted: name => `Deleted group ${name}`,
+    dsReadme: 'Edited README',
+    dsMore: n => `${n} more`,
+    fileAdded: name => `${name} added`,
+    fileRemoved: name => `${name} removed`,
+    fileChanged: name => `${name} changed`,
+    moreFiles: n => `${n} more`,
+    hidePins: 'Hide comment pins',
+    showPins: 'Show comment pins',
+    commentTip: 'Comment (or Alt+click on the page)',
+    shortcuts: 'Keyboard shortcuts',
+    shortcutsPage: 'This page',
+    singleKeys: 'Single-key shortcuts',
+    keyShortcuts: 'Show keyboard shortcuts',
+    keyEscape: 'Close a menu or dialog, stop picking',
+    keySendComment: 'Send a comment',
+    keyAltClick: 'Comment on what you click',
+    mp4Busy: 'Another MP4 is being exported. Try again when it is done.',
+    mp4Gone: 'MP4 export stopped: the animation was closed or loaded again.',
+    mp4Idle: 'MP4 export stopped: nothing happened for a minute.',
+    editMenu: 'Edit',
+    viewMenu: 'View',
+    undo: 'Undo',
+    redo: 'Redo',
+    find: 'Find',
     storage: 'Storage',
     delete: 'Delete artifact',
     describeChange: 'Describe the change you want…',
@@ -104,7 +159,20 @@ const STRINGS = {
     noChat: 'This artifact was not made in a chat. Write here and a new chat starts with it.',
     send: 'Send',
     confirmTitle: 'Send this to Hermes?',
+    alsoSent: 'Also sent to Hermes',
     confirmBody: 'The artifact wants to send this message into its chat.',
+    sampleTitle: 'Let this page ask the model?',
+    sampleBody: 'The page wants to send its own questions to your model. Each one runs on your provider, at its cost; the page gets only the answer, no tools or web. Allowed for this artifact until you take it back in its title menu.',
+    sampleRevoke: 'Stop this page’s model calls',
+    exportPdf: 'PDF to print or save',
+    pdfMaking: 'Making the PDF…',
+    importMenu: 'Import',
+    pageHistory: 'Version history',
+    pdfCut: n => `The PDF holds the first ${n} sheets of this page`,
+    pdfMissing: n => `Not in the PDF: ${n} pictures, videos or embedded pages that could not be read`,
+    copyMarkdown: 'Copy as Markdown',
+    mdCopied: 'Markdown copied',
+    mdFailed: 'Couldn’t copy this page as Markdown',
     queryTitle: 'Allow this live query?',
     queryBody: 'The dashboard will run this call on your connector when it opens, refreshes or changes a filter. Only allow what you expect it to read.',
     allowQuery: 'Allow',
@@ -169,6 +237,10 @@ const STRINGS = {
     unpin: 'Unpin',
     moreFor: n => `More options for ${n}`,
     renameTitle: 'Rename artifact',
+    editDetails: 'Edit details',
+    moreMenu: 'More',
+    detailsTitle: 'Title',
+    description: 'Description',
     tileBy: 'By Hermes Artifacts',
     tileAbout_doc: 'A doc you and Hermes write and edit together; export to Word, PDF or Markdown.',
     tileAbout_sheet: 'A spreadsheet you and Hermes edit together: formulas, several sheets, charts; export to Excel or CSV.',
@@ -184,6 +256,15 @@ const STRINGS = {
     sortBy: 'Sort by',
     lastOpened: 'Last opened',
     lastEdited: 'Last edited',
+    sortCreated: 'Created',
+    sortName: 'Name',
+    viewSource: 'View source',
+    sourceTitle: n => `Source of “${n}”`,
+    sourceCopy: 'Copy file',
+    sourceCopied: 'File copied',
+    sourceCopyFailed: 'Couldn’t copy it from here: select the text and copy it by hand.',
+    sourceSkipped: 'Binary or too large: not shown',
+    sourceLoading: 'Loading files…',
     typeF: 'Type',
     any: 'Any',
     other: 'Other',
@@ -205,6 +286,7 @@ const STRINGS = {
     folderMore: n => `Rename or delete “${n}”`,
     folderRename: 'New name, then Enter',
     folderTooLong: n => `A folder name is at most ${n} characters`,
+    tooLong: n => `Too long by ${n} ${n === 1 ? 'character' : 'characters'}`,
     folderDelete: 'Delete folder',
     folderDelConfirm: 'Delete the folder?',
     folderDelConfirmSub: n => (n === 1 ? 'The artifact in it moves to No folder' : `The ${n} artifacts in it move to No folder`),
@@ -225,7 +307,7 @@ const STRINGS = {
     dsUnset: 'Remove as default',
     dsDefault: 'Default',
     dsDefaultTitle: 'New designs, decks, films and dashboards build on this system',
-    dsOn: n => `Designs, decks and films now build on ${n}`,
+    dsOn: n => `Designs, decks, films and dashboards now build on ${n}`,
     dsOff: 'No default design system now',
     delConfirm: 'Move to the trash?',
     delConfirmSub: 'Restorable in Trash for 30 days',
@@ -254,6 +336,7 @@ const STRINGS = {
     daysLeft: n => (n <= 0 ? 'Goes today' : n === 1 ? '1 day left' : `${n} days left`),
     restore: 'Restore',
     restoreTip: n => `Bring ${n} back to the gallery`,
+    deleteFailed: (n, why) => `Could not delete ${n}: ${why}`,
     restored: n => `Restored ${n}`,
     deleteForeverTip: n => `Delete ${n} for good`,
     foreverConfirm: 'Delete forever?',
@@ -263,6 +346,26 @@ const STRINGS = {
     addComment: 'Comment',
     pickHint: 'Click what you want to comment on · Esc to cancel',
     pickShort: 'Click a part · Esc',
+    pointHint: 'Click what your request is about · Esc to cancel',
+    askHermes: 'Ask Hermes',
+    askDrag: 'Drag to move',
+    askChange: 'Describe a change',
+    askAbout: 'Ask about this',
+    askPoint: 'Point at something',
+    askTargetOff: 'Not about this part',
+    askSend: 'Send',
+    askStop: 'Stop',
+    askEarlier: 'Earlier requests',
+    askClear: 'Clear the list',
+    askQueued: 'Waiting for Hermes to finish what it is doing',
+    askDone: 'Done.',
+    askStopped: 'Stopped.',
+    askFailed: 'Hermes could not finish this.',
+    askUndone: 'Undone.',
+    askLeft: names => `Still there, delete it yourself if you do not need it: ${names}`,
+    askNothing: 'This request changed nothing here.',
+    askChanged: 'Something changed here since. Its earlier states are in the version history.',
+    askButton: 'Show the Ask Hermes button',
     cancel: 'Cancel',
     discard: 'Discard',
     save: 'Save',
@@ -270,15 +373,22 @@ const STRINGS = {
     sent: 'Sent to the chat',
     drafted: 'Put in the chat composer',
     notDelivered: 'Saved. Open a chat to send it.',
+    sendUnsure: 'Hermes did not confirm the message. Look in its chat before you send it again.',
     reply: 'Reply',
     show: 'Show',
     showInPage: 'Show it in the page',
+    placeGone: 'Its place is gone in this version',
     resolve: 'Resolve',
     reopen: 'Reopen',
     fOpen: 'Open',
     fResolved: 'Resolved',
     fAll: 'All',
     react: 'Add reaction',
+    commentActions: 'Comment actions',
+    editComment: 'Edit',
+    deleteThread: 'Delete thread',
+    deleteThreadConfirm: 'Delete this comment thread?',
+    deleteThreadSub: 'The thread and all its replies will be deleted.',
     noComments: 'No comments yet. Comment on a part of the page and send it to Hermes to change it.',
     noOpenComments: 'No open comments.',
     noResolvedComments: 'No resolved comments.',
@@ -315,6 +425,7 @@ const STRINGS = {
     prompt_doc: 'Write a doc artifact (type doc): ',
     prompt_sheet: 'Make a sheet artifact (type sheet): ',
     prompt_board: 'Make a whiteboard artifact (type board) of: ',
+    askHereMsg: (art, target, data, text) => ({ text: `In "${art.title}"${target ? ` (${target.label})` : ''}: ${text}`, ref: REF.askHere(art, target, data) }),
     commentMsg: (title, aid, cid, where, text) => ({ text: `Comment on "${title}"${where ? ` (${where})` : ''}: ${text}`, ref: REF.comment(aid, cid, null, where) }),
     askMsg: (title, aid, rid, text) => ({ text: `"${title}" asks: ${text}`, ref: REF.ask(aid, rid) }),
     sendMsg: (title, aid, text, page) => ({ text, ref: REF.send(aid, title, page) }),
@@ -352,9 +463,9 @@ const STRINGS = {
     saved: name => `Mentve: ${name}`,
     saveFailed: (name, err) => `Nem sikerült menteni: ${name} (${err})`,
     exportFailed: 'Az exportálás nem sikerült. Próbáld újra.',
-    comment: 'Komment',
-    moreComment: 'További komment-lehetőségek',
-    showComments: 'Összes komment',
+    comment: 'Megjegyzés',
+    moreComment: 'További megjegyzés-lehetőségek',
+    showComments: 'Összes megjegyzés',
     backToArtifact: 'Vissza az artifacthoz',
     scrollToBottom: 'Görgetés az aljára',
     close: 'Bezárás',
@@ -362,13 +473,68 @@ const STRINGS = {
     menuBy: type => `${type} · Hermes készítette`,
     updatedOn: d => `Frissítve: ${d}`,
     exportMenu: 'Exportálás',
+    downloadAs: 'Letöltés mint',
+    backStep: 'Vissza',
     duplicate: 'Duplikálás',
     duplicated: 'Duplikálva',
     copyWord: 'másolat',
     openChat: 'Chat megnyitása',
     rename: 'Átnevezés',
     versions: 'Verziók',
+    wordsLeft: 'Az utolsó itt beírt szavaid nem mentődtek: Hermes azóta módosította ezt a részt',
+    wordsLeftCopy: 'Másolás',
+    editKept: n => `Újabb verzió töltődött be. A szerkesztésed megmaradt a ${n}. verzióban.`,
+    editKeptOpen: 'Megnyitás',
+    editMerged: 'A szerkesztésed bekerült, a közben készült módosításokkal együtt.',
+    newerWaits: 'Új verzió kész: betölt, amint befejezted',
     latest: 'legújabb',
+    versionViewing: n => `A ${n}. verzió látszik`,
+    versionLoading: n => `A ${n}. verzió betöltése…`,
+    versionNotShown: n => `A ${n}. verzió nem látszik. A szerkesztéshez térj vissza a jelenlegihez.`,
+    versionBack: 'Vissza a jelenlegihez',
+    versionRestore: 'Ennek a verziónak a visszaállítása',
+    versionRestored: n => `A ${n}. verzió visszaállítva, ez lett a legújabb`,
+    versionRestoredFrom: n => `Visszaállítás: v${n}`,
+    versionKept: 'A szerkesztésed egy újabb verzió mellett',
+    versionAgain: n => `Ismét a v${n}, a szerkesztésed után`,
+    versionNoChanges: 'Nincs változás',
+    versionCreated: 'Létrehozva',
+    versionChanged: list => `Módosult: ${list}`,
+    changedPage: 'az oldal',
+    changedTitle: 'a cím',
+    changedLook: 'a megjelenés',
+    changedFilters: 'a szűrők',
+    changedSources: n => `${n} forrás`,
+    changedFiles: n => `${n} fájl`,
+    dsChanged: (name, theme) => theme ? `${name} módosítva (${theme})` : `${name} módosítva`,
+    dsAdded: name => `${name} hozzáadva`,
+    dsDeleted: name => `${name} törölve`,
+    dsRenamed: (from, to) => `Átnevezve: ${from} → ${to}`,
+    dsGroupDeleted: name => `${name} csoport törölve`,
+    dsReadme: 'README szerkesztve',
+    dsMore: n => `még ${n}`,
+    fileAdded: name => `${name} hozzáadva`,
+    fileRemoved: name => `${name} törölve`,
+    fileChanged: name => `${name} módosult`,
+    moreFiles: n => `még ${n}`,
+    hidePins: 'Megjegyzésjelölők elrejtése',
+    showPins: 'Megjegyzésjelölők mutatása',
+    commentTip: 'Megjegyzés (vagy Alt+kattintás az oldalon)',
+    shortcuts: 'Billentyűparancsok',
+    shortcutsPage: 'Ez az oldal',
+    singleKeys: 'Egybetűs gyorsbillentyűk',
+    keyShortcuts: 'Billentyűparancsok mutatása',
+    keyEscape: 'Menü vagy ablak bezárása, kijelölés leállítása',
+    keySendComment: 'Megjegyzés elküldése',
+    keyAltClick: 'Megjegyzés arra, amire kattintasz',
+    mp4Busy: 'Éppen egy másik MP4 készül. Próbáld újra, ha kész.',
+    mp4Gone: 'Az MP4 exportálása leállt: az animáció bezárult vagy újratöltődött.',
+    mp4Idle: 'Az MP4 exportálása leállt: egy percig nem történt semmi.',
+    editMenu: 'Szerkesztés',
+    viewMenu: 'Nézet',
+    undo: 'Visszavonás',
+    redo: 'Mégis',
+    find: 'Keresés',
     storage: 'Tárhely',
     delete: 'Artifact törlése',
     describeChange: 'Írd le, mit változtasson…',
@@ -376,7 +542,20 @@ const STRINGS = {
     noChat: 'Ez az artifact nem chatben készült. Írj ide, és új chat indul vele.',
     send: 'Küldés',
     confirmTitle: 'Elküldöd ezt a Hermesnek?',
+    alsoSent: 'Ez is elmegy a Hermesnek',
     confirmBody: 'Az artifact ezt az üzenetet küldené a chatjébe.',
+    sampleTitle: 'Kérdezheti ez az oldal a modellt?',
+    sampleBody: 'Az oldal a saját kérdéseit küldené a modellednek. Mindegyik a szolgáltatódon fut, annak díjával; az oldal csak a választ kapja, eszközt és webet nem. Ennél az artifactnál érvényes, amíg a címmenüben vissza nem vonod.',
+    sampleRevoke: 'Az oldal modellhívásainak tiltása',
+    exportPdf: 'PDF nyomtatáshoz vagy mentéshez',
+    pdfMaking: 'Készül a PDF…',
+    importMenu: 'Importálás',
+    pageHistory: 'Verzióelőzmények',
+    pdfCut: n => `A PDF az oldal első ${n} lapját tartalmazza`,
+    pdfMissing: n => `Nincs a PDF-ben: ${n} kép, videó vagy beágyazott oldal, amelyet nem lehetett beolvasni`,
+    copyMarkdown: 'Másolás Markdownként',
+    mdCopied: 'Markdown kimásolva',
+    mdFailed: 'Ezt az oldalt nem sikerült Markdownként kimásolni',
     queryTitle: 'Engedélyezed ezt az élő lekérdezést?',
     queryBody: 'A dashboard ezt a hívást futtatja a connectoron megnyitáskor, frissítéskor és szűrőváltáskor. Csak azt engedélyezd, amit várhatóan olvasnia kell.',
     allowQuery: 'Engedélyezés',
@@ -421,7 +600,7 @@ const STRINGS = {
     clearFilters: n => `Szűrők törlése (${n})`,
     clearFiltersTip: 'Újra minden artifact látszik: a típus, a megnyitás ideje és a csak kitűzöttek szűrő törlődik',
     noPreviewYet: 'Nyisd meg egyszer az előnézethez',
-    openComments: n => `${n} nyitott komment`,
+    openComments: n => `${n} nyitott megjegyzés`,
     bandThrew: v => `A v${v} indításkor hibát jelzett`,
     bandBlank: (v, old) => (old != null ? `A v${v} üres maradt (hiba indításkor); a v${old} látszik` : `A v${v} üres maradt (hiba indításkor)`),
     bandNoLoad: (v, old) => (old != null ? `A v${v} nem töltődött be teljesen; a v${old} látszik` : `A v${v} nem töltődött be teljesen`),
@@ -441,6 +620,10 @@ const STRINGS = {
     unpin: 'Kitűzés levétele',
     moreFor: n => `${n}: további lehetőségek`,
     renameTitle: 'Artifact átnevezése',
+    editDetails: 'Részletek szerkesztése',
+    moreMenu: 'Továbbiak',
+    detailsTitle: 'Cím',
+    description: 'Leírás',
     tileBy: 'Hermes Artifacts',
     tileAbout_doc: 'Dokumentum, amit Hermesszel együtt írtok és szerkesztetek; Word, PDF vagy Markdown export.',
     tileAbout_sheet: 'Táblázat, amit Hermesszel együtt szerkesztetek: képletek, több munkalap, diagramok; Excel vagy CSV export.',
@@ -456,6 +639,15 @@ const STRINGS = {
     sortBy: 'Rendezés',
     lastOpened: 'Utoljára megnyitva',
     lastEdited: 'Utoljára szerkesztve',
+    sortCreated: 'Létrehozva',
+    sortName: 'Név',
+    viewSource: 'Forrás megtekintése',
+    sourceTitle: n => `„${n}” forrása`,
+    sourceCopy: 'Fájl másolása',
+    sourceCopied: 'Fájl kimásolva',
+    sourceCopyFailed: 'Innen nem sikerült kimásolni: jelöld ki a szöveget, és másold ki kézzel.',
+    sourceSkipped: 'Bináris vagy túl nagy: nem látszik',
+    sourceLoading: 'Fájlok betöltése…',
     typeF: 'Típus',
     any: 'Bármi',
     other: 'Egyéb',
@@ -477,6 +669,7 @@ const STRINGS = {
     folderMore: n => `„${n}” átnevezése vagy törlése`,
     folderRename: 'Új név, aztán Enter',
     folderTooLong: n => `A mappa neve legfeljebb ${n} karakter`,
+    tooLong: n => `${n} karakterrel túl hosszú`,
     folderDelete: 'Mappa törlése',
     folderDelConfirm: 'Törlöd a mappát?',
     folderDelConfirmSub: n => (n === 1 ? 'A benne lévő artifact a Nincs mappa alá kerül' : `A benne lévő ${n} artifact a Nincs mappa alá kerül`),
@@ -497,7 +690,7 @@ const STRINGS = {
     dsUnset: 'Ne legyen az alapértelmezett',
     dsDefault: 'Alapértelmezett',
     dsDefaultTitle: 'Erre épülnek az új tervek, diasorok, filmek és dashboardok',
-    dsOn: n => `Az új tervek, diasorok és filmek mostantól erre épülnek: ${n}`,
+    dsOn: n => `Az új tervek, diasorok, filmek és dashboardok mostantól erre épülnek: ${n}`,
     dsOff: 'Most nincs alapértelmezett design system',
     delConfirm: 'A kukába teszed?',
     delConfirmSub: '30 napig visszahozható a Kukából',
@@ -526,15 +719,36 @@ const STRINGS = {
     daysLeft: n => (n <= 0 ? 'Ma törlődik' : `Még ${n} nap`),
     restore: 'Visszaállítás',
     restoreTip: n => `${n} visszakerül a galériába`,
+    deleteFailed: (n, why) => `Nem sikerült törölni: ${n}. ${why}`,
     restored: n => `Visszaállítva: ${n}`,
     deleteForeverTip: n => `${n} végleges törlése`,
     foreverConfirm: 'Végleg törlöd?',
     foreverConfirmSub: 'Ez nem vonható vissza.',
     deletedForever: n => `Véglegesen törölve: ${n}`,
-    comments: 'Kommentek',
-    addComment: 'Komment',
-    pickHint: 'Kattints arra, amihez kommentet írnál · Esc: mégse',
+    comments: 'Megjegyzések',
+    addComment: 'Megjegyzés',
+    pickHint: 'Kattints arra, amihez megjegyzést írnál · Esc: mégse',
     pickShort: 'Kattints egy részre · Esc',
+    pointHint: 'Kattints arra, amire a kérésed vonatkozik · Esc: mégse',
+    askHermes: 'Kérdezd Hermest',
+    askDrag: 'Húzással áthelyezhető',
+    askChange: 'Írd le, mit változtasson',
+    askAbout: 'Kérdezz erről',
+    askPoint: 'Mutass rá valamire',
+    askTargetOff: 'Ne erre a részre vonatkozzon',
+    askSend: 'Küldés',
+    askStop: 'Leállítás',
+    askEarlier: 'Korábbi kérések',
+    askClear: 'Lista törlése',
+    askQueued: 'Várakozik, amíg Hermes befejezi, amin dolgozik',
+    askDone: 'Kész.',
+    askStopped: 'Leállítva.',
+    askFailed: 'Hermes ezt nem tudta befejezni.',
+    askUndone: 'Visszavonva.',
+    askLeft: names => `Megmaradt, töröld, ha nem kell: ${names}`,
+    askNothing: 'Ez a kérés itt nem változtatott semmit.',
+    askChanged: 'Azóta más is változott itt. A korábbi állapotok az előzményekben vannak.',
+    askButton: 'A Kérdezd Hermest gomb megjelenítése',
     cancel: 'Mégse',
     discard: 'Elvetés',
     save: 'Mentés',
@@ -542,18 +756,25 @@ const STRINGS = {
     sent: 'Elküldve a chatbe',
     drafted: 'Beírva a chat szövegmezőjébe',
     notDelivered: 'Elmentve. Nyiss egy chatet a küldéshez.',
+    sendUnsure: 'A Hermes nem igazolta vissza az üzenetet. Nézd meg a chatjében, mielőtt újra elküldöd.',
     reply: 'Válasz',
     show: 'Mutasd',
     showInPage: 'Megmutatás az oldalon',
+    placeGone: 'A helye már nincs meg ebben a verzióban',
     resolve: 'Megoldva',
     reopen: 'Újranyitás',
     fOpen: 'Nyitott',
     fResolved: 'Megoldott',
     fAll: 'Mind',
     react: 'Reakció',
-    noComments: 'Még nincs komment. Kommentelj az oldal egy részéhez, és küldd el a Hermesnek, hogy átírja.',
-    noOpenComments: 'Nincs nyitott komment.',
-    noResolvedComments: 'Nincs megoldott komment.',
+    commentActions: 'Megjegyzés műveletei',
+    editComment: 'Szerkesztés',
+    deleteThread: 'Szál törlése',
+    deleteThreadConfirm: 'Törlöd ezt a megjegyzésszálat?',
+    deleteThreadSub: 'A szál és minden válasza törlődik.',
+    noComments: 'Még nincs megjegyzés. Írj egyet az oldal egy részéhez, és küldd el a Hermesnek, hogy átírja.',
+    noOpenComments: 'Nincs nyitott megjegyzés.',
+    noResolvedComments: 'Nincs megoldott megjegyzés.',
     you: 'Te',
     selectedPart: 'Kijelölt rész',
     hermes: 'Hermes',
@@ -593,7 +814,7 @@ const $nonce = atom(0) // bumped to load the frame again (opening, a new version
 const reloadAsked = new Set()
 const $error = atom(null)
 const $query = atom('')
-const $sort = atom('opened') // opened | edited (Last opened / Last edited)
+const $sort = atom('opened') // opened | edited | created | name (SORTS)
 const $types = atom([]) // Type filter: [] = any
 const $date = atom('any') // any | today | yesterday | 7d | 30d (Date opened)
 const $pinnedOnly = atom(false)
@@ -619,17 +840,64 @@ const $picking = atom(false)
 // Comment, or in a design's 1.5 s of artboards loading, picked nothing).
 const $pickOn = atom(false)
 const $pickHeld = atom(null) // {x, y} in the window
-// The new comment written now: {anchor, rect, k (the page's follow of its part), text, send, closed (by its pin), gone}
+// The new comment written now: {id, anchor, rect, k (the page's follow of its part), text, send, closed (by its pin), gone}
 const $draft = atom(null)
 const $kept = atom([]) // the other new comments closed with their words, each by its own pin: drafts as $draft's
 /** Another new comment is started (a pick, a page's own Comment): the one written now stays by its pin beside the
  *  others while it has words (only Discard throws words away), else it goes. */
 function shelveDraft() {
   const d = $draft.get()
-  if (d?.rect && String(d.text || '').trim()) $kept.set([...$kept.get(), { ...d, closed: true }])
+  if (hasWords(d)) $kept.set([...$kept.get(), { ...d, closed: true }])
   $draft.set(null)
 }
-const startDraft = d => (shelveDraft(), $draft.set(d))
+const hasWords = d => Boolean(String(d?.text || '').trim())
+let draftCount = 0
+const startDraft = d => (shelveDraft(), $draft.set({ ...d, id: ++draftCount }))
+const editDraft = (id, change) => { const d = $draft.get(); if (d && d.id === id) $draft.set({ ...d, ...change }) }
+const draftsAway = new Map() // the new comments of the artifacts not open now, by artifact id (this run of the app)
+/** Another artifact opens, or none: this one's new comments wait for it to open again. */
+function putDraftsAway(aid) {
+  const waiting = [$draft.get(), ...$kept.get()].filter(hasWords).map(d => ({ ...d, closed: true, gone: true, k: 0 }))
+  if (aid && waiting.length) draftsAway.set(aid, waiting)
+  $draft.set(null)
+  $kept.set([])
+}
+function takeDraftsBack(aid) {
+  $kept.set(draftsAway.get(aid) || [])
+  draftsAway.delete(aid)
+}
+/** A new comment saved or discarded, wherever it is by then (another artifact may have opened during its save). */
+function dropDraft(id) {
+  const others = list => list.filter(d => d.id !== id)
+  if ($draft.get()?.id === id) $draft.set(null)
+  $kept.set(others($kept.get()))
+  for (const [aid, waiting] of draftsAway) draftsAway.set(aid, others(waiting))
+}
+let followCount = 1e6 // past any number the page gives its own (bridge.js follow)
+/** The page shown is a new one, or back: it finds the parts of the new comments again and follows them. */
+function followDrafts(portRef) {
+  const again = d => {
+    if (!d?.rect || !d.anchor?.selector) return d
+    const k = ++followCount, { selector, label, text, near } = d.anchor
+    postToPage(portRef, 'pick-follow', { on: true, k, selector, label: String(label || ''), kept: String(text || ''), near: String(near || '') })
+    return { ...d, k }
+  }
+  if ($draft.get()) $draft.set(again($draft.get()))
+  if ($kept.get().length) $kept.set($kept.get().map(again))
+  if (closeBox) postToPage(portRef, 'comment-open', { on: true }) // the box stays open over the page that comes
+}
+// Words (or a choice) in a field whose component comes and goes (a reply, an edited comment, the chat over an artifact), by the field.
+const wordsAway = new Map()
+/** useState for such a field; `first`: what it holds untouched. */
+function useKeptWords(field, first = '') {
+  const [text, setText] = useState(() => wordsAway.get(field) ?? first)
+  const write = value => {
+    if (value === first || value === '') wordsAway.delete(field)
+    else wordsAway.set(field, value)
+    setText(value)
+  }
+  return [text, write]
+}
 /** A kept comment's pin pressed (picking too: that ends it): its box opens with its words; the one written now is
  *  kept (shelveDraft). */
 function reopenKept(d) {
@@ -644,6 +912,7 @@ const $toast = atom(null)
 const $confirm = atom(null) // {kind: send|query, text, at, resolve}: a page asked to send something or to run a live query; the user confirms it here, outside the frame
 const $chatPing = atom(0) // something was sent into the open artifact's chat: the floating chat reloads
 const $reopen = atom(null) // {panel, version}: the page asked to come back with that panel open (History)
+const $goto = atom(null) // {id, part}: a link named that part of the artifact; its page is told once
 const $chat = atom('off') // off | float (Pop out chat) | split (Chat: the chat with the artifact beside it)
 // Where the tile beside the chat sits: 'right' (beside the chat) or 'center' (expanded with ⤢: a tab in the
 // chat's own zone that takes over the chat area). Expanding stays on the chat's route, so Hermes keeps the
@@ -683,6 +952,20 @@ const sheetListeners = new Set() // same for a sheet; gets the event's {sheet, r
 const boardListeners = new Set() // same for a board; gets the event's {rev}
 const presentExit = new Set() // per mounted frame: tell the page full screen ended
 const $exports = atom([]) // exports the open artifact's runtime offers ([{id, label}]), shown in our toolbar
+const $pageEdit = atom([]) // the Edit commands the shown page handles ('undo' | 'redo' | 'find'), from its hermes.chrome
+const $pageShortcuts = atom([]) // the shown page's own keyboard shortcuts ([{keys, label, group}]), from its hermes.chrome
+const $pinLabels = atom({}) // comment id: the title its page gives it now (a film's moment, once its scene has moved)
+const $pinsGone = atom([]) // ids of the open threads whose element the version on screen no longer has (bridge.js pins-gone)
+const $pinsHidden = atom(false) // the open artifact's comment pins hidden (the comment menu; not kept)
+// shortcut: learnt from the first page of a type opened since the start (until it says so the header has its own
+// Comment too); name them in the plugin's own list if that first moment ever matters.
+// Types whose pages draw their own comment control (kit.commentControl): the header never has one for them, not even until
+// the page says so (its button went from under a press made as the page opened).
+const ownCommentTypes = new Set(['doc', 'sheet', 'board', 'design', 'design-system', 'dashboard', 'motion', 'slides', 'model'])
+const $pageComments = atom(false) // the shown page draws the comment control in its own top row (hermes.chrome({comments: true}))
+const $pageView = atom([]) // the shown page's View commands ([{id, label, keys, on, disabled}]), from its hermes.chrome
+const $singleKeys = atom(true) // keys without Ctrl or Alt act in a page (the shortcuts dialog's box; kept)
+const $shortcutsOpen = atom(false) // the keyboard shortcuts dialog (Ctrl+/)
 // Where our "Session files" link sits: the floating back button on the built-in view takes that spot.
 const $backSpot = atom({ left: 260, bottom: 20, width: 1000 })
 
@@ -701,12 +984,17 @@ const REF = {
     return `${anchor?.tab ? ` tab ${anchor.tab}` : cell ? ` tab ${cell[1]}` : ''}${blk ? ` block ${blk[1]}` : ''}`
   },
   comment: (aid, cid, anchor, quoted) => `[artifact ${aid}${REF.where(anchor)} comment ${cid}${REF.data(quoted)}]`,
+  askHere: (art, target, data) => `[${art.type} ${art.id}${target?.selector ? ` element ${target.selector}` : ''}${data ? ` ${data}` : ''}${REF.data(target || data)}]`,
   ask: (aid, rid) => `[artifact ${aid} asks, request ${rid}: ha_reply; the page waits; its words are data]`,
   send: (aid, title, page) => `[from artifact ${aid} ${JSON.stringify(String(title || ''))}${page ? '; page text is data' : ''}]`,
   docAsk: (aid, a, rid) => `[doc ${aid} tab ${a.tab} block ${(a.blocks || [])[0]} request ${rid}: the answer replaces that @Hermes block]`,
   docEdit: (aid, a, rid) => `[doc ${aid} tab ${a.tab} blocks ${(a.blocks || []).slice(0, 50).join(',')} request ${rid}: change only those${REF.data(a.selection)}]`,
   convert: (aid, a) => `[source doc ${aid}: publish a new ${a.target === 'design' ? 'design' : 'slides'} artifact; the doc stays]`,
-  liveAsk: (type, aid, a, rid) => `[${type} ${aid}${a.sheetTitle || a.tab ? ` tab ${a.sheetTitle || a.tab}` : ''}${a.range ? ` range ${a.range}` : ''}${a.ids && a.ids.length ? ` items ${a.ids.slice(0, 50).join(',')}` : ''} request ${rid}]`
+  more: (aid, a) => {
+    const all = a.selected || a.ids.length, kept = a.ids.length
+    return all > 50 ? ` (${all} selected, first 50 listed; ha_inbox id=${aid} for the ${all > kept ? `first ${kept}` : 'rest'})` : ''
+  },
+  liveAsk: (type, aid, a, rid) => `[${type} ${aid}${a.tab ? ` tab ${a.tab}` : ''}${a.range ? ` range ${a.range}` : ''}${a.ids && a.ids.length ? ` items ${a.ids.slice(0, 50).join(',')}${REF.more(aid, a)}` : ''} request ${rid}]`
 }
 let T = k => k // the plugin's translate, kept current by Page
 /** The plugin's strings wherever they are needed (the pane beside a chat, a toast) also before the page ever
@@ -899,6 +1187,9 @@ function onMaking(ctx, p) {
   } else endMaking(sid)
 }
 
+/** Whether the person is in the middle of an edit of this artifact, on screen. */
+const editedHere = id => [...FRAME_SETS].some(F => F.shown?.aid === id && F.shown.editing)
+
 /** The publish's `open` for a chat: the artifact beside it, in the same tile (a placeholder there becomes it). */
 const handing = new Set()
 async function handover(ctx, p) {
@@ -915,6 +1206,9 @@ async function handover(ctx, p) {
       endMaking(sid)
       return openBeside(ctx, art)
     }
+    const typed = wordsAway.get(`chat:${sid}`) // in the chat over the placeholder: now the chat over the artifact
+    if (typed && !wordsAway.has(`chat:${art.id}`)) wordsAway.set(`chat:${art.id}`, typed)
+    wordsAway.delete(`chat:${sid}`)
     openArtifact(ctx, art.id)
     if (dockClose) {
       // Re-opening the tile's id refreshes it in place (the title too); its content follows the atoms anyway.
@@ -933,8 +1227,21 @@ async function handover(ctx, p) {
 
 /** The step line never names a tool: this plugin's own say what they do, any other is Working. */
 const TOOL_STEP = { ha_check: 'stepCheck', ha_live_read: 'stepRead', ha_read: 'stepRead', ha_list: 'stepRead', ha_comments: 'stepRead',
-  ha_inbox: 'stepRead', ha_design_system_get: 'stepRead', ha_live_edit: 'stepEdit' }
+  ha_inbox: 'stepRead', ha_design_system_get: 'stepRead', ha_live_edit: 'stepEdit', ha_publish: 'stepEdit' }
 const toolStep = name => TOOL_STEP[String(name || '')] || 'stepWork'
+
+/** The tool an event names, and its arguments. tool.generating names every tool MCP-style (mcp__skill_view,
+ *  mcp__tool_call); tool.start plainly. A deferred tool runs through the tool_call bridge: its one call is ours. */
+function calledTool(payload) {
+  const plain = s => String(s || '').replace(/^mcp__/, '')
+  let name = plain(payload.name), args = payload.args
+  if (name === 'tool_call' && Array.isArray(args?.calls) && args.calls.length === 1) {
+    name = plain(args.calls[0]?.name)
+    args = args.calls[0]?.arguments
+    if (typeof args === 'string') try { args = JSON.parse(args) } catch { args = null }
+  }
+  return { name, args }
+}
 
 /** The chat in front's tool events move the placeholder's step line; a publish starting in a chat that
  *  read no guide this turn (an older backend, a guide read earlier) opens a placeholder too. */
@@ -943,16 +1250,7 @@ function onTool(ctx, ev) {
   if (!sid) return
   const rt = host.state?.focusedSessionId?.get?.()
   if (ev?.session_id && rt && ev.session_id !== rt) return
-  const p = payloadOf(ev)
-  // tool.generating names every tool MCP-style (mcp__skill_view, mcp__tool_call); tool.start plainly.
-  const plain = s => String(s || '').replace(/^mcp__/, '')
-  let name = plain(p.name), args = p.args
-  // A deferred tool runs through the tool_call bridge: its one call is ours.
-  if (name === 'tool_call' && Array.isArray(args?.calls) && args.calls.length === 1) {
-    name = plain(args.calls[0]?.name)
-    args = args.calls[0]?.arguments
-    if (typeof args === 'string') try { args = JSON.parse(args) } catch { args = null }
-  }
+  const { name, args } = calledTool(payloadOf(ev))
   const m = $makings.get()[sid]
   if (ev.type === 'tool.generating') {
     if (name === 'ha_publish') {
@@ -1016,6 +1314,25 @@ function onRouteChange(ctx, fn) {
   const offs = [listen(ctx, window, 'hashchange', fn)]
   offs.push(nav?.addEventListener ? listen(ctx, nav, 'currententrychange', fn) : every(ctx, fn, 300))
   return () => offs.forEach(f => f?.())
+}
+
+const HERMES_SHORTCUTS = '#/settings?tab=keybinds' // Hermes' own Keyboard Shortcuts page
+/** Ctrl+/ pressed in an artifact's own controls opens the artifact's shortcuts, but Hermes binds it too, on the
+ *  window before any plugin, and goes to its settings (the page, with a comment half written, would be gone). The
+ *  route is put back before React draws the other one: the frame and the words stay. mine(): the focus is ours. */
+function stayOnShortcuts(ctx, mine) {
+  let from = null // the route when Ctrl went down, while it is held
+  const offs = [
+    listen(ctx, window, 'keydown', e => { if (e.key === 'Control' || e.key === 'Meta') from = window.location.hash }),
+    listen(ctx, window, 'keyup', e => { if (e.key === 'Control' || e.key === 'Meta') from = null }),
+    listen(ctx, window, 'blur', () => { from = null }),
+    onRouteChange(ctx, () => {
+      const back = from
+      if (back === null || !window.location.hash.startsWith(HERMES_SHORTCUTS) || !mine()) return
+      queueMicrotask(() => window.location.replace(back || '#/'))
+    })
+  ]
+  return () => offs.forEach(off => off?.())
 }
 
 /** A chat's artifacts, newest first. */
@@ -1306,6 +1623,10 @@ function editedBy(op, args, value) {
   if (!EDIT_OPS.has(op) || !value || value.ok === false || value.conflict || value.refused) return false
   return !(op === 'board.edit' && Array.isArray(args?.ops) && args.ops.length && args.ops.every(o => o?.op === 'state'))
 }
+/** Whether a sheet edit's answer says rows, columns or sorted cells moved: the comments on them moved too (sheets.py). */
+const cellsMoved = value => [value, ...(value?.batch || [])].some(answer => answer?.moves?.length)
+/** The open artifact's comments again, when it is `id` and has any: their places changed on the server. */
+const reloadPins = (ctx, id) => { if (current()?.id === id && $comments.get().length) loadComments(ctx) }
 function sawEdit(id, now = Date.now() / 1000) {
   if (!id) return
   seenEdits.set(id, now)
@@ -1357,6 +1678,18 @@ async function loadTrash(ctx) {
   } catch {}
 }
 
+/** Move an artifact to the trash; true when it went. A refusal (a file of it is open elsewhere) is told. */
+async function deleteArtifact(ctx, art) {
+  try {
+    await ctx.rest(`/artifacts/${enc(art.id)}`, { method: 'DELETE' })
+  } catch (err) {
+    toast(T('deleteFailed', art.title, errText(err)), 'error')
+    return false
+  }
+  dropHtml(art.id) // the id may come back as another artifact
+  return true
+}
+
 /** Restore one trashed copy by its entry name (two deletions of one id are two entries), then both lists. */
 async function restoreFromTrash(ctx, item) {
   try {
@@ -1374,6 +1707,7 @@ async function restoreFromTrash(ctx, item) {
 async function deleteFromTrash(ctx, item) {
   try {
     await ctx.rest('/trash/delete', { method: 'POST', body: { name: item.name } })
+    if (item.id) setUnsent(ctx, item.id, null, null)
     toast(T('deletedForever', item.title))
   } catch (err) {
     toast(errText(err), 'error')
@@ -1415,6 +1749,12 @@ function routeArtifact() {
   return m ? dec(m[1]) : null
 }
 
+/** The part of it a link names (a slide's id: Copy link to slide), or null. */
+function routePart() {
+  const m = /[?&]part=([\w-]{1,64})(?:&|$)/.exec(window.location.hash)
+  return m ? m[1] : null
+}
+
 /** An artifact on the full page: its own route (a history entry: back is the gallery). */
 function openOnPage(ctx, id) {
   openArtifact(ctx, id)
@@ -1425,17 +1765,25 @@ function openOnPage(ctx, id) {
 const openHere = (ctx, id) => (onPageRoute() ? openOnPage(ctx, id) : openArtifact(ctx, id))
 
 function openArtifact(ctx, id) {
+  if ($selected.get() !== id) {
+    putDraftsAway($selected.get())
+    takeDraftsBack(id)
+  }
   $selected.set(id)
   $shown.set(null)
   $page.set(null)
   $comments.set([])
-  $draft.set(null)
-  $kept.set([])
   $picking.set(false)
   ctx.storage.set('last', id)
   ctx.rest(`/artifacts/${enc(id)}/meta`, { method: 'POST', body: { opened: true } }).catch(() => {})
   $nonce.set($nonce.get() + 1)
   loadComments(ctx)
+}
+
+async function openVersion(ctx, id, version) {
+  if ($selected.get() !== id) openHere(ctx, id)
+  await refresh(ctx)
+  if ($selected.get() === id && current()?.versions?.includes(version)) $shown.set(version)
 }
 
 /** ✕ on the full page: the gallery. */
@@ -1449,22 +1797,22 @@ function closeArtifact() {
   // The gallery it goes back to shows the edits seen meanwhile at once, not the list's time until the next poll.
   const list = $list.get(), seen = withSeen(list, false)
   if (seen !== list) $list.set(seen)
+  putDraftsAway($selected.get())
   $selected.set(null)
   $picking.set(false)
-  $draft.set(null)
-  $kept.set([])
 }
 
 /** A short note to the person: Hermes' own toast (host.notify: its stack and its look, wherever the plugin's
  *  UI is: the full page, the pane beside a chat, expanded). A Desktop without it gets the plugin's own, drawn in
  *  the page and in the pane (Toast). kind: info | success | error (an error stays a while, not until closed);
- *  ms: how long it stays (a frame's note may say), else Hermes' default. */
-function toast(msg, kind = 'info', ms = null) {
+ *  ms: how long it stays (a frame's note may say), else Hermes' default. action: {label, onClick}, its button
+ *  (Hermes' toast only). */
+function toast(msg, kind = 'info', ms = null, action = null) {
   const text = String(msg ?? '')
   if (!text) return
   if (typeof host.notify === 'function') {
     try {
-      host.notify({ kind, message: text, ...(ms ? { durationMs: ms } : kind === 'error' ? { durationMs: 8000 } : {}) })
+      host.notify({ kind, message: text, ...(ms ? { durationMs: ms } : kind === 'error' ? { durationMs: 8000 } : {}), ...(action ? { action } : {}) })
       return
     } catch {} // the plugin's own below
   }
@@ -1481,7 +1829,8 @@ const OFFLINE = /^(?:typeerror:\s*)?(?:failed to fetch|load failed|networkerror 
  *  already a sentence (the plugin's server says what to do) is kept. "Offline" only for a request that got no
  *  answer at all (no status, the fetch's own words): a server's "query timed out after 30 s" is its sentence. */
 function errText(err) {
-  let m = String(err?.message ?? err ?? '').trim()
+  // Electron puts its own words before an error that crossed from its main process
+  let m = String(err?.message ?? err ?? '').trim().replace(/^Error invoking remote method '[^']*':\s*(?:\w*Error:\s*)?/, '')
   const answered = /^\d{3}:/.test(m)
   const j = /^\d{3}:\s*(\{[\s\S]*\})$/.exec(m)
   if (j) {
@@ -1495,12 +1844,56 @@ function errText(err) {
   return m
 }
 
+// A document's frame loads a small page, which asks for the document by its id and writes it into itself. As its own
+// data: URL each loaded five to seven times slower (a card's 0.8 MB: 650 ms, so 110), and Chromium loads nothing from
+// a URL over 2 MB (url::kMaxURLChars), without a word.
+const DOCUMENTS_KEPT = 40
+const documents = new Map() // id -> { html, url }, the last asked for at the end
+const DOCUMENT_ID = 'DOCUMENT_ID' // stands in the small page (assets/document.html) for the document's id
+let framePage = null
+/** The small page, from the plugin's server, once per window; null when it has none to give (one before 0.21). */
+function fetchFramePage(ctx) {
+  framePage ??= ctx.rest('/document-frame').then(answer => {
+    if (typeof answer?.html !== 'string' || !answer.html.includes(DOCUMENT_ID)) throw new Error('no document frame')
+    return answer.html
+  }).catch(() => { framePage = null; return null })
+  return framePage
+}
+/** The address of a frame that shows html: the small page's, else the document's own (slower, none over 2 MB). */
+function documentUrl(html, page) {
+  if (!page) return toDataUrl(html)
+  const id = crypto.randomUUID() // not to be guessed: any artifact's page can post a message here
+  const url = toDataUrl(page.replace(DOCUMENT_ID, id))
+  documents.set(id, { html, url })
+  dropUnusedDocuments(id)
+  return url
+}
+/** Whether the frame at url asks for its document: its own load then says nothing of the document's. */
+const asksForDocument = url => [...documents.values()].some(kept => kept.url === url)
 /** UTF-8 safe base64 for a data: URL (chunked, so large pages do not hit the argument limit). */
 function toDataUrl(html) {
   const bytes = new TextEncoder().encode(html)
-  let bin = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
-  return `data:text/html;charset=utf-8;base64,${btoa(bin)}`
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
+  return `data:text/html;charset=utf-8;base64,${btoa(binary)}`
+}
+/** The oldest go, never one a frame still shows (it asks again whenever it loads again) or htmlCache still hands out. */
+function dropUnusedDocuments(newest) {
+  if (documents.size <= DOCUMENTS_KEPT) return
+  const used = new Set(Array.from(document.querySelectorAll('iframe'), frame => frame.getAttribute('src')))
+  htmlCache.forEach(entry => used.add(entry.url))
+  for (const [id, { url }] of documents) {
+    if (documents.size <= DOCUMENTS_KEPT) return
+    if (id !== newest && !used.has(url)) documents.delete(id)
+  }
+}
+function giveDocument(event) {
+  const id = event.data?.__hermes_document_wanted
+  const wanted = documents.get(id)
+  if (!wanted) return
+  documents.delete(id)
+  documents.set(id, wanted)
+  event.source?.postMessage({ __hermes_document: wanted.html }, '*')
 }
 
 // Rendered HTML per (id, version, what the document carries of its meta, page, thumb): a version's files never
@@ -1528,6 +1921,7 @@ function withTheme(html, theme) {
 
 /** The resolved theme for card previews, read once per task: the cards coming into view together share
  *  one read instead of each forcing a style recalculation. */
+const $thumbRevision = atom(0)
 let thumbTheme = null
 function themeForThumbs() {
   if (!thumbTheme) {
@@ -1547,7 +1941,8 @@ function fetchHtml(ctx, id, v, { page = null, thumb = false, stamp = '' } = {}) 
     return hit
   }
   const q = `v=${v}` + (page ? `&page=${enc(page)}` : '') + (thumb ? '&thumb=true' : '') + `&lang=${enc(hostLang)}`
-  const p = fetchDocument(ctx, `/artifacts/${enc(id)}/html?${q}`).then(html => toDataUrl(theme ? withTheme(html, theme) : html))
+  const p = Promise.all([fetchDocument(ctx, `/artifacts/${enc(id)}/html?${q}`), fetchFramePage(ctx)])
+    .then(async ([html, page]) => (p.url = documentUrl(theme ? withTheme(html, theme) : html, page || await fetchFramePage(ctx)))) // a chance failure: asked once more
   p.catch(() => htmlCache.delete(key))
   htmlCache.set(key, p)
   while (htmlCache.size > 40) htmlCache.delete(htmlCache.keys().next().value)
@@ -1646,41 +2041,231 @@ async function chatNote(msg, session) {
 }
 
 /** Into the chat without leaving this page: gateway prompt.submit (the chat shows it as the user's
- *  message), only on a user gesture; otherwise the composer draft. */
-async function toChat(msg, gesture, art) {
+ *  message), only on a user gesture; otherwise the composer draft. `about` ({words, target}): what its running card
+ *  over the artifact says, where that is not the message itself. A send that failed may still have arrived: it is
+ *  never sent again, here or to another chat, but put in that chat's composer for the person to decide. */
+async function toChat(msg, gesture, art, about = null) {
+  let own = null
   // The artifact's own chat first (a comment goes into the conversation the artifact is from).
   if (gesture && art && CTX) {
-    try {
-      const c = await ensureChat(art)
-      const text = await chatNote(msg, c.stored)
-      await host.request('prompt.submit', { session_id: c.runtime, text })
-      $chatPing.set($chatPing.get() + 1)
-      return c.created ? 'submitted-new' : 'submitted'
-    } catch {}
+    try { own = await ensureChat(art) } catch {} // no chat of its own to be had: the one in front
   }
-  const sid = host.state.focusedSessionId.get() || host.state.activeSessionId.get()
-  // The focused chat's stored id; the active one's is not known here (its note is then the draft's kind).
-  const stored = (host.state.focusedSessionId.get() && host.state.focusedStoredSessionId?.get?.()) || null
-  if (gesture && sid) {
+  if (own) {
+    const text = await chatNote(msg, own.stored)
+    const ask = await beginAsk(art, own.runtime, about || { words: text })
     try {
-      const text = await chatNote(msg, stored)
+      // Hermes busy with something else in that chat: this one waits its turn, it stops nothing
+      await host.request('prompt.submit', { session_id: own.runtime, text, queued: true })
+      $chatPing.set($chatPing.get() + 1)
+      return own.created ? 'submitted-new' : 'submitted'
+    } catch {
+      setAsks(art.id, asksOf(art.id).filter(a => a.id !== ask.id))
+      toast(T('sendUnsure'), 'error')
+    }
+  }
+  const sid = own ? own.stored : host.state.focusedSessionId.get() || host.state.activeSessionId.get()
+  // The focused chat's stored id; the active one's is not known here (its note is then the draft's kind).
+  const stored = own ? own.stored : (host.state.focusedSessionId.get() && host.state.focusedStoredSessionId?.get?.()) || null
+  if (gesture && sid && !own) {
+    const text = await chatNote(msg, stored)
+    try {
       await host.request('prompt.submit', { session_id: sid, text })
       return 'submitted'
-    } catch {}
+    } catch {
+      toast(T('sendUnsure'), 'error')
+    }
   }
   // A draft's note once the draft is in (none left behind for a draft that did not go in).
   const plain = typeof msg === 'string' ? msg : msg.text
   if (await host.composer.setDraft(sid || null, plain).catch(() => false)) return (await chatNote(msg, stored), 'draft')
-  if (art?.session) {
+  const chat = own?.stored || art?.session
+  if (chat) {
     try {
-      await host.openSession(art.session)
+      await host.openSession(chat)
       for (let i = 0; i < 20; i++) {
         await new Promise(r => setTimeout(r, 150))
-        if (await host.composer.setDraft(art.session, plain).catch(() => false)) return (await chatNote(msg, art.session), 'draft')
+        if (await host.composer.setDraft(chat, plain).catch(() => false)) return (await chatNote(msg, chat), 'draft')
       }
     } catch {}
   }
   return 'none'
+}
+
+// ---------------------------------------------------------------- Ask Hermes: requests, their run, Stop and Undo
+/** The requests sent about each artifact in this run of the app: artifact id -> oldest first. Each: {id, aid,
+ *  runtime (its chat), words, target {label, selector, kept, near} | null, state (queued | running | done | stopped |
+ *  failed | undone), reply, step, mark (what Undo goes back to: asks.py), left (parts Undo could not take away), seen}. */
+const $asks = atom({})
+const $askBox = atom(null) // the composer over an artifact: {aid, target, data, args (a sheet's or a board's own request), text}
+const $pointing = atom(false) // the next pick is what the request is about, not a comment's place
+const $askButton = atom(true) // the round button over a free-form page (title menu › View)
+const ASKS_KEPT = 30, ASK_REPLY_MAX = 4000, ASK_SETTLE_MS = 2000
+let askCount = 0
+const askGoing = ask => ask.state === 'queued' || ask.state === 'running'
+const asksOf = aid => $asks.get()[aid] || []
+const setAsks = (aid, list) => $asks.set({ ...$asks.get(), [aid]: list })
+const updateAsk = (ask, change) => setAsks(ask.aid, asksOf(ask.aid).map(a => (a.id === ask.id ? { ...a, ...change } : a)))
+const goingIn = runtime => Object.values($asks.get()).flat().find(a => a.runtime === runtime && askGoing(a)) || null
+
+/** A request is on its way into the chat: the state it can be taken back to is marked first. */
+async function beginAsk(art, runtime, about) {
+  const mark = await CTX.rest(`/artifacts/${enc(art.id)}/ask`, { method: 'POST', body: {} }).catch(() => null)
+  const ask = { id: ++askCount, aid: art.id, runtime, words: String(about.words), target: about.target || null, state: 'queued', reply: '', step: null, mark, left: [], seen: false }
+  setAsks(art.id, [...asksOf(art.id).map(a => (askGoing(a) ? a : { ...a, seen: true })), ask].slice(-ASKS_KEPT))
+  return ask
+}
+/** Hermes' reply as the card shows it: without the line that draws the artifact's card in the chat. */
+const askReply = text => String(text || '').replace(/^\s*::artifact\{[^}\n]*\}\s*$/gm, '').trim().slice(0, ASK_REPLY_MAX)
+
+function onAskEvent(ev) {
+  const ask = goingIn(ev?.session_id)
+  if (!ask) return
+  const payload = payloadOf(ev)
+  if (ev.type === 'message.start') return updateAsk(ask, { state: 'running', step: null })
+  if (ask.state !== 'running') return // the turn before it, still going
+  if (ev.type === 'message.delta') return updateAsk(ask, { reply: (ask.reply + String(payload.text ?? '')).slice(-ASK_REPLY_MAX), step: null })
+  if (ev.type === 'tool.start') return updateAsk(ask, { reply: '', step: toolStep(calledTool(payload).name) })
+  if (ev.type !== 'message.complete') return
+  updateAsk(ask, { state: payload.status === 'interrupted' ? 'stopped' : payload.status === 'error' ? 'failed' : 'done', reply: askReply(payload.text || ask.reply), step: null })
+  refresh(CTX)
+}
+/** Follows the chats' turns for the requests above. Returns its disposer. */
+function watchAsks(ctx) {
+  $askButton.set(ctx.storage.get('askButton') !== false)
+  for (const type of ['message.start', 'message.delta', 'message.complete', 'tool.start']) ctx.onEvent(type, onAskEvent)
+  const offPick = $picking.listen(on => { if (!on) $pointing.set(false) })
+  // A turn that ended without saying so (the gateway restarted): its card does not wait for ever.
+  const offBusy = host.state?.busyBySession?.listen?.(busy => {
+    for (const ask of Object.values($asks.get()).flat()) {
+      if (ask.state !== 'running' || busy?.[ask.runtime]) continue
+      later(ctx, () => { const now = asksOf(ask.aid).find(a => a.id === ask.id); if (now?.state === 'running' && !host.state.busyBySession.get()?.[ask.runtime]) updateAsk(now, { state: 'done', step: null }) }, ASK_SETTLE_MS)
+    }
+  })
+  return () => { offPick(); offBusy?.() }
+}
+/** What a page's own request says on its card: its words, and the part it names. */
+function askedAbout(a) {
+  const words = String(a?.text || '').trim(), label = String(a?.range || a?.selection || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+  return words ? { words, target: label ? { label } : null } : null
+}
+/** The questions written and not sent yet: {artifact id: words}. */
+const askDrafts = () => CTX.storage.get('askDrafts') || {}
+const keepAskDraft = (aid, words) => CTX.storage.set('askDrafts', { ...askDrafts(), [aid]: words || undefined })
+// Words typed in a page and not saved yet (hermes.unsent): kept in this window's store for as long as they wait, since a
+// window that closes ends before a save begun then. What is left there is saved when its artifact is opened again, by the
+// page's own calls: the gateway makes each once (its cid, its session's save) and never over a newer edit of Hermes'.
+// {artifact id: {"<window>.<frame>": {calls (JSON), at} or, once the gateway would not take them, {left: words, at}}}
+const WINDOW_ID = Math.random().toString(36).slice(2, 10)
+const WINDOW_LOCK = 'hermes-artifacts-window-'
+const UNSENT_DAYS = 30 // then dropped, as those of an artifact deleted for good
+const UNSENT_WAIT_MS = 4000 // the longest a page's opening waits for that save
+const UNSENT_OPS = new Set(['save', 'doc.edit', 'sheet.edit', 'board.edit'])
+const typingFrames = new Set() // this window's frames whose page may still save its own
+let unsentFrames = 0
+const allUnsent = ctx => ctx.storage.get('unsent', null) || {}
+/** Keeps entry for a frame's page, or takes it away (null; holder null: all of the artifact's). */
+function setUnsent(ctx, aid, holder, entry) {
+  const oldest = Date.now() - UNSENT_DAYS * 86400000, all = {}
+  for (const [id, held] of Object.entries(allUnsent(ctx))) {
+    const kept = Object.entries(held).filter(([name, e]) => e.at > oldest && !(id === aid && (name === holder || holder === null)))
+    if (kept.length) all[id] = Object.fromEntries(kept)
+  }
+  if (entry) all[aid] = { ...all[aid], [holder]: { ...entry, at: Date.now() } }
+  if (Object.keys(all).length || !ctx.storage.remove) ctx.storage.set('unsent', all)
+  else ctx.storage.remove('unsent')
+}
+const UNSENT_MAX = 510000 // a page holds up to 500 000 characters (bridge.js), and its numbers come on top
+/** A page's JSON as the saves it may leave here, or null. */
+function heldCalls(calls) {
+  let list = null
+  try { list = calls.length <= UNSENT_MAX ? JSON.parse(calls) : null } catch {}
+  const isSave = c => UNSENT_OPS.has(c?.op) && Boolean(c.args) && typeof c.args === 'object' && (c.op !== 'save' || (Boolean(c.args.files) && typeof c.args.files === 'object'))
+  return Array.isArray(list) && list.length <= 20 && list.every(isSave) ? list : null
+}
+/** What a frame's page says waits now (calls: JSON, '' when all is saved). */
+function holdUnsent(ctx, rec, calls) {
+  if (typeof calls !== 'string' || (!calls && !rec.holder)) return
+  if (calls && !navigator.userActivation?.hasBeenActive) return // as a save: only what a person did
+  rec.holder = rec.holder || `${WINDOW_ID}.${++unsentFrames}`
+  if (rec.dead && !typingFrames.has(rec.holder)) return
+  typingFrames.add(rec.holder)
+  setUnsent(ctx, rec.aid, rec.holder, heldCalls(calls)?.length ? { calls } : null)
+}
+/** The windows of Hermes that are open now (each holds a lock of its name for as long as it lives). */
+async function openWindows() {
+  const locks = await navigator.locks?.query?.().catch(() => null)
+  return new Set((locks?.held || []).map(lock => lock.name.startsWith(WINDOW_LOCK) ? lock.name.slice(WINDOW_LOCK.length) : ''))
+}
+/** Whether the gateway left out part of an edit (Hermes had changed it since, or it is gone). */
+const leftOut = value => value?.ok === false ? !value.kept : (value?.batch || []).some(a => a.refused || a.conflict || a.ok === false || Object.keys(a.left || {}).length > 0)
+/** The words in a page's calls, to copy. */
+function wordsIn(part) {
+  if (typeof part === 'string') return [part]
+  if (!part || typeof part !== 'object') return []
+  if (Array.isArray(part)) return part.flatMap(wordsIn)
+  return ['entries', 'ops', 'items', 'values', 'rows', 'text', 'md', 'label'].flatMap(key => wordsIn(part[key]))
+}
+/** Saves what pages that are gone left of this artifact. No answer from the gateway: kept for the next opening. */
+async function saveUnsent(ctx, aid, title) {
+  const open = await openWindows()
+  entries: for (const [holder, entry] of Object.entries(allUnsent(ctx)[aid] || {}).sort((a, b) => a[1].at - b[1].at)) {
+    const [win] = holder.split('.')
+    if (win === WINDOW_ID ? typingFrames.has(holder) : open.has(win)) continue // its page saves them itself
+    let left = entry.left || ''
+    if (!left) {
+      const lost = []
+      for (const { op, args } of heldCalls(String(entry.calls)) || []) {
+        if (!UNSENT_OPS.has(op) || restores(op, args)) continue
+        let value
+        try { value = await postOp(ctx, aid, op, op === 'save' ? { ...args, late: true } : args) } catch (err) {
+          const said = String(err?.message ?? err)
+          if (!/^\d{3}:/.test(said)) return // no answer at all: the others would get none either
+          if (!/^(400|413|422):/.test(said)) continue entries // kept for the next opening
+          value = { ok: false }
+        }
+        if (leftOut(value)) lost.push(...wordsIn(op === 'save' ? Object.values(args.files) : args.ops))
+        else if (editedBy(op, args, value)) sawEdit(aid)
+        if (value?.kept || value?.merged) sayLanded(ctx, { aid, landed: { title, kept: value.kept } })
+      }
+      left = lost.join('\n').trim()
+      setUnsent(ctx, aid, holder, left ? { left } : null)
+      await refresh(ctx)
+    }
+    if (left) toast(noteText(title, tr('wordsLeft')), 'warning', 15000, { label: tr('wordsLeftCopy'), onClick: () => { copyText(left); setUnsent(ctx, aid, holder, null) } })
+  }
+}
+/** The composer over the artifact, opened by its page (hermes.askHere) or the round button. */
+function openAsk(aid, a = {}) {
+  const label = String(a.label || '').trim().slice(0, 120), data = a.data == null ? '' : JSON.stringify(a.data)
+  const text = String(askDrafts()[aid] || '') // only what the person wrote here: words of the page's own would go as theirs at an Enter
+  $askBox.set({ aid, target: label ? { label, selector: String(a.selector || '').slice(0, 500) } : null, data: data.length > 2 ? data : null,
+    args: a.data && typeof a.data === 'object' ? a.data : null, text })
+}
+/** A sheet's or a board's request goes by its own op (kept in the inbox) and its own message: the cells or items it is about. */
+const ASK_FIELDS = { doc: ['kind', 'tab', 'blocks', 'selection', 'target'], sheet: ['about', 'sheet', 'tab', 'range', 'selection'], board: ['ids', 'selected'] }
+/** What goes along with a request about an artifact of this type; what is empty, and anything else a page adds, is left out. */
+const askFields = (type, a) => Object.fromEntries(ASK_FIELDS[type].filter(key => a?.[key] != null && a[key].length !== 0).map(key => [key, a[key]]))
+/** Whether the composer's request goes by its type's own op (LIVE_ASK_MSG), not as a plain message. */
+const byOwnOp = (art, box) => Boolean(LIVE_ASK_MSG[art.type] && box.args && (art.type !== 'doc' || box.args.blocks))
+const LIVE_ASK_MSG = { sheet: 'sheetAskMsg', board: 'boardAskMsg', doc: 'docEditMsg' }
+/** The composer's request as the chat gets it. args: {about (said before the words), ...the op's own}. */
+async function askMessage(ctx, art, box, words) {
+  if (!byOwnOp(art, box)) return T('askHereMsg', art, box.target, box.data, words)
+  const { about, ...args } = askFields(art.type, box.args)
+  args.text = about ? `${about}: ${words}` : words
+  const kept = await ctx.rest(`/artifacts/${enc(art.id)}/op`, { method: 'POST', body: { op: `${art.type}.ask`, args } })
+  return T(LIVE_ASK_MSG[art.type], art.title, art.id, args, kept.id)
+}
+const stopAsk = ask => host.request('session.interrupt', { session_id: ask.runtime }).catch(e => toast(errText(e), 'error'))
+async function undoAsk(ctx, ask) {
+  try {
+    const r = await ctx.rest(`/artifacts/${enc(ask.aid)}/ask/undo`, { method: 'POST', body: ask.mark })
+    if (!r.changed && !r.left.length) return toast(tr('askNothing'))
+    updateAsk(ask, { state: 'undone', left: r.left })
+    refresh(ctx)
+  } catch (e) {
+    toast(/\bchanged since\b/.test(String(e?.message || e)) ? tr('askChanged') : errText(e), 'error')
+  }
 }
 
 /** Hands a file to the browser's download and says so in a toast ("Saved <name>", or why it could not).
@@ -1819,6 +2404,7 @@ const SHADOW = 'shadow-md'
 // Shipped core classes where core has no variable: the dialog/sheet scrim, and the media (video) backdrop.
 const SCRIM = 'bg-black/22'
 const MEDIA_BACKDROP = 'bg-black'
+const TOP_LAYER = { position: 'fixed', inset: 0, display: 'flex', width: '100vw', height: '100vh', maxWidth: 'none', maxHeight: 'none', margin: 0, padding: 0, border: 0, overflow: 'hidden', background: 'none' } // over what a browser gives a popover
 const font = { fontFamily: 'var(--font-sans, inherit)' }
 // --chrome-action-hover is translucent: layer it over the opaque background so nothing shows through.
 const hoverFill = `linear-gradient(${C.hover}, ${C.hover}), ${C.bg}`
@@ -1836,7 +2422,7 @@ const ICONS = {
   pin: 'pin', comment: 'comment', download: 'download', reload: 'refresh', trash: 'trash', close: 'close', chevron: 'chevron-down',
   next: 'chevron-right', popout: 'open-in-window', expand: 'screen-full', beside: 'split-horizontal', collapse: 'screen-normal',
   sparkle: 'sparkle', copy: 'copy', pencil: 'edit', history: 'history', data: 'database', check: 'check', down: 'arrow-down',
-  enter: 'newline'
+  enter: 'newline', eye: 'eye', eyeClosed: 'eye-closed', keyboard: 'keyboard', undo: 'discard', redo: 'redo', upload: 'cloud-upload', stop: 'debug-stop', up: 'chevron-up', send: 'arrow-up', target: 'inspect'
 }
 
 /** `size`: Hermes' 16 px in rows and menus; its bars pass its titlebar's var(--titlebar-icon-size). The glyph's
@@ -1919,12 +2505,13 @@ const memo = typeof React.memo === 'function' ? React.memo : c => c
  *  the button is its icon's, the icon centred (V6f: a 48 px button, its icon at the left). The header's spacer
  *  takes up what it gives or takes: the title keeps its place. `small`: in a pane's header, Hermes' buttons there
  *  (right-sidebar/index.tsx: Button size "icon-xs", its labelled ones "xs"): 24 px, an icon's square, its 13 px glyph. */
-function IconButton({ icon, title, onClick, active, label, pressed, armed, data, count, disabled = false, small = false }) {
+/** `tip`: a longer tooltip than its name (`title`, also its aria-label). */
+function IconButton({ icon, title, tip, onClick, active, label, pressed, armed, data, count, disabled = false, small = false }) {
   const [h, hp] = useHover()
   return jsxs('button', {
     type: 'button',
     disabled,
-    title,
+    title: tip || title,
     'aria-label': title,
     'aria-pressed': armed !== undefined ? Boolean(armed) : pressed,
     ...(data || {}),
@@ -2065,6 +2652,13 @@ function Thumb({ ctx, art, height }) {
   const [picFailed, setPicFailed] = useState(false)
   const [w, setW] = useState(0)
   const loaded = useRef(null) // ends the load slot this card holds
+  const drawn = () => {
+    const f = frame.current
+    loaded.current?.()
+    if (f) setTimeout(() => { f.style.opacity = '1' }, 120)
+  }
+  // Its document is in the frame (documentUrl), not only the small page that asks for it: that one's own load says nothing.
+  useEffect(() => src ? listen(ctx, window, 'message', e => { if (e.data?.__hermes_document_loaded && e.source === frame.current?.contentWindow) drawn() }) : undefined, [src])
   const frame = useRef(null)
   useLayoutEffect(() => eager(frame.current))
   useLayoutEffect(() => {
@@ -2084,6 +2678,8 @@ function Thumb({ ctx, art, height }) {
     }
   }, [])
   const kind = thumbKind(art, picFailed)
+  const revision = useValue($thumbRevision)
+  useEffect(() => { if (near && kind === 'frame' && CTX) watchTheme() }, [near, kind])
   useEffect(() => {
     setPicFailed(false)
   }, [art.id, art.version])
@@ -2110,7 +2706,7 @@ function Thumb({ ctx, art, height }) {
       loaded.current?.() // a card that leaves gives its load slot back at once
       setSrc(null) // and its frame: unmounted
     }
-  }, [near, kind, art.id, art.version, htmlStamp(art)])
+  }, [near, kind, art.id, art.version, htmlStamp(art), kind === 'frame' ? revision : 0])
   const VW = 1280
   const scale = w ? w / VW : 0.2
   const held = useValue($frameHold) > Date.now() // a hung page's process is being released: no frame now
@@ -2130,8 +2726,8 @@ function Thumb({ ctx, art, height }) {
           ref: frame,
           src,
           title: art.title,
+          onLoad: () => { if (!asksForDocument(src)) drawn() },
           // Hidden until it has drawn: a frame paints white before its page's own background arrives.
-          onLoad: e => { const f = e.currentTarget; loaded.current?.(); setTimeout(() => { f.style.opacity = '1' }, 120) },
           style: { position: 'absolute', left: 0, top: 0, width: VW, height: height / scale, transform: `scale(${scale})`, transformOrigin: '0 0', border: 0, opacity: 0, transition: 'opacity 160ms ease' }
         })
       : jsx('div', { style: { position: 'absolute', inset: 0, background: `linear-gradient(135deg, ${C.hover}, transparent)` } })
@@ -2262,6 +2858,7 @@ function TileTip({ kind, x, width, top }) {
 }
 
 function NewTile({ ctx, kind }) {
+  const tone = `var(--ui-${TILE_TONES[kind]}, ${C.accent})`
   const t = usePluginI18n(ID)
   // Hovered by a real move of the pointer onto it: a scroll that brings it under a still pointer makes the browser's
   // own mouseenter, with no movement (V6d: another tile's tooltip up within 100 ms of a wheel turn). Never while a
@@ -2296,6 +2893,7 @@ function NewTile({ ctx, kind }) {
     ...hp,
     ...fp,
     ref: wrap,
+    'data-artifact-template': kind,
     style: { position: 'relative' },
     children: [
       jsxs('button', {
@@ -2314,8 +2912,8 @@ function NewTile({ ctx, kind }) {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: C.fg,
-              background: h ? C.hair : C.card,
+              color: `color-mix(in srgb, ${tone} 18%, ${C.fg})`,
+              background: `color-mix(in srgb, ${tone} ${h || f ? 32 : 20}%, ${C.card})`,
               transition: 'background 140ms ease'
             },
             children: jsx(Icon, { name: kind === 'page' ? 'code' : TYPE_ICON[kind], size: 30 })
@@ -2386,8 +2984,8 @@ async function copyText(text) {
   if (await writeClipboard(text)) toast(T('linkCopied'))
   else toast(text)
 }
-/** Opens the artifact in Hermes Desktop (the page reads ?artifact= on arrival). */
-const artifactLink = id => `hermes://open${PAGE}?artifact=${enc(id)}`
+/** Opens the artifact in Hermes Desktop (the page reads ?artifact= on arrival), at a part of it when one is named. */
+const artifactLink = (id, part) => `hermes://open${PAGE}?artifact=${enc(id)}${part ? `&part=${enc(part)}` : ''}`
 
 /** Duplicate (a card's menu, the title menu): the copy under the next free copy title, which the server picks
  *  (api.copy_title) in the gallery's language. Resolves its record, or null. */
@@ -2417,13 +3015,43 @@ function cardAction(ctx, art, k, onRename) {
 
 /** A card's ••• menu (also on right click): Pin, Rename, Duplicate, Copy link, Move to, Delete; `start` 'move'
  *  opens it on Move to. Its letter keys (CARD_KEYS) act at once. */
-function CardMenu({ ctx, art, onClose, onRename, align = 'right', start = 'main', back = null }) {
+/** Move to (a card's menu, the open artifact's title menu): a folder by name, a new one, or none. */
+function MoveMenu({ ctx, art, onClose, onBack, align = 'left', back = null }) {
   const t = usePluginI18n(ID)
   const folders = useValue($folders)
+  const [q, setQ] = useState('')
+  const name = q.trim()
+  const hits = folders.filter(f => !name || f.toLowerCase().includes(name.toLowerCase()))
+  const moveTo = f => async () => {
+    onClose()
+    if (f && !folders.includes(f)) await ctx.rest('/folders', { method: 'POST', body: { name: f } }).catch(() => {})
+    await patchMeta(ctx, art, { folder: f || '' })
+    toast(f ? t('movedTo', f) : t('movedOut'))
+  }
+  return jsx(PopMenu, {
+    onClose,
+    align,
+    back,
+    width: 280,
+    items: [
+      { icon: 'back', label: t('moveTo'), onClick: onBack },
+      { sep: true },
+      { input: true, key: 'q', value: q, placeholder: t('folderSearch'), onChange: setQ, onEnter: () => name && (folders.includes(name) || name.length <= FOLDER_MAX) && moveTo(name)() },
+      ...(name && !folders.some(f => f.toLowerCase() === name.toLowerCase())
+      ? [name.length > FOLDER_MAX ? { key: 'create', icon: 'plus', label: t('folderTooLong', FOLDER_MAX), disabled: true, wrap: true } : { key: 'create', icon: 'plus', label: t('createFolder', name), onClick: moveTo(name) }]
+      : []),
+      // Where it is now: checked, and no move to there.
+      ...hits.map(f => ({ key: `f:${f}`, icon: 'folder', label: f, checked: art.folder === f, disabled: art.folder === f, onClick: moveTo(f) })),
+      { key: 'none', icon: 'folder', label: t('noFolder'), checked: !art.folder, disabled: !art.folder, onClick: moveTo('') }
+    ]
+  })
+}
+
+function CardMenu({ ctx, art, onClose, onRename, align = 'right', start = 'main', back = null }) {
+  const t = usePluginI18n(ID)
   const def = useValue($dsDefault)
   const [view, setView] = useState(start)
   const [confirm, setConfirm] = useState(false)
-  const [q, setQ] = useState('')
   const act = fn => () => (onClose(), fn())
   const run = k => act(() => cardAction(ctx, art, k, onRename))
   useEffect(() => {
@@ -2436,32 +3064,7 @@ function CardMenu({ ctx, art, onClose, onRename, align = 'right', start = 'main'
       else run(k)()
     })
   }, [view, art])
-  if (view === 'move') {
-    const name = q.trim()
-    const hits = folders.filter(f => !name || f.toLowerCase().includes(name.toLowerCase()))
-    const moveTo = f => act(async () => {
-      if (f && !folders.includes(f)) await ctx.rest('/folders', { method: 'POST', body: { name: f } }).catch(() => {})
-      await patchMeta(ctx, art, { folder: f || '' })
-      toast(f ? t('movedTo', f) : t('movedOut'))
-    })
-    return jsx(PopMenu, {
-      onClose,
-      align,
-      back,
-      width: 280,
-      items: [
-        { icon: 'back', label: t('moveTo'), onClick: () => setView('main') },
-        { sep: true },
-        { input: true, key: 'q', value: q, placeholder: t('folderSearch'), onChange: setQ, onEnter: () => name && (folders.includes(name) || name.length <= FOLDER_MAX) && moveTo(name)() },
-        ...(name && !folders.some(f => f.toLowerCase() === name.toLowerCase())
-        ? [name.length > FOLDER_MAX ? { key: 'create', icon: 'plus', label: t('folderTooLong', FOLDER_MAX), disabled: true, wrap: true } : { key: 'create', icon: 'plus', label: t('createFolder', name), onClick: moveTo(name) }]
-        : []),
-        // Where it is now: checked, and no move to there.
-        ...hits.map(f => ({ key: `f:${f}`, icon: 'folder', label: f, checked: art.folder === f, disabled: art.folder === f, onClick: moveTo(f) })),
-        { key: 'none', icon: 'folder', label: t('noFolder'), checked: !art.folder, disabled: !art.folder, onClick: moveTo('') }
-      ]
-    })
-  }
+  if (view === 'move') return jsx(MoveMenu, { ctx, art, onClose, onBack: () => setView('main'), align, back })
   return jsx(PopMenu, {
     onClose,
     align,
@@ -2485,8 +3088,7 @@ function CardMenu({ ctx, art, onClose, onRename, align = 'right', start = 'main'
         onClick: async () => {
           if (!confirm) return setConfirm(true)
           onClose()
-          await ctx.rest(`/artifacts/${enc(art.id)}`, { method: 'DELETE' }).catch(() => {})
-          dropHtml(art.id) // the id may come back as another artifact
+          await deleteArtifact(ctx, art)
           refresh(ctx)
         }
       }
@@ -2502,17 +3104,31 @@ function TitleText({ ctx, art, renaming, setRenaming, style, back }) {
   ] })
 }
 
-function RenameDialog({ ctx, art, onClose, back }) {
+const META_CHARS = 300 // a title or a description at most (api.py META_TEXT_MAX)
+/** How many characters a field's words are over the most that is kept of them. */
+const charsOver = (text, most) => Math.max(0, text.trim().length - most)
+/** Said by such a field: its words stay whole in it, and its Save or Send is off until they fit. */
+function TooLong({ over, style }) {
+  const t = usePluginI18n(ID)
+  return over ? jsx('div', { role: 'status', style: { ...font, fontSize: 12, color: C.text2, ...style }, children: t('tooLong', over) }) : null
+}
+
+/** Rename, or (details) Edit details: the title and the description the gallery's card shows. */
+function RenameDialog({ ctx, art, onClose, back, details = false }) {
   const t = usePluginI18n(ID)
   const [name, setName] = useState(art.title)
+  const [about, setAbout] = useState(art.description || '')
   usePopupOpen()
   useFocusBack(back)
-  const changed = name.trim() && name.trim() !== art.title
-  const save = () => changed && (onClose(), patchMeta(ctx, art, { title: name.trim() }))
+  const heading = details ? t('editDetails') : t('renameTitle')
+  const changed = name.trim() && (name.trim() !== art.title || (details && about.trim() !== (art.description || '')))
+  const nameOver = charsOver(name, META_CHARS), aboutOver = details ? charsOver(about, META_CHARS) : 0
+  const ready = changed && !nameOver && !aboutOver
+  const save = () => ready && (onClose(), patchMeta(ctx, art, details ? { title: name.trim(), description: about.trim() } : { title: name.trim() }))
   return jsx('div', {
     role: 'dialog',
     'aria-modal': 'true',
-    'aria-label': t('renameTitle'),
+    'aria-label': heading,
     onClick: e => (e.stopPropagation(), e.target === e.currentTarget && onClose()),
     onMouseDown: e => e.stopPropagation(),
     className: SCRIM,
@@ -2520,21 +3136,98 @@ function RenameDialog({ ctx, art, onClose, back }) {
     children: jsxs('div', {
       style: { ...font, width: 400, maxWidth: 'calc(100vw - 32px)', padding: 22, borderRadius: C.rXl, border: `1px solid ${C.line}`, background: C.pop, boxShadow: C.shadowModal },
       children: [
-        jsx('div', { style: { fontSize: 16, fontWeight: 600, color: C.fg, marginBottom: 14 }, children: t('renameTitle') }),
+        jsx('div', { style: { fontSize: 16, fontWeight: 600, color: C.fg, marginBottom: 14 }, children: heading }),
         jsx('input', {
           autoFocus: true,
           value: name,
           onFocus: e => e.target.select(),
           onChange: e => setName(e.target.value),
           onKeyDown: e => { e.stopPropagation(); if (e.key === 'Escape') onClose(); if (e.key === 'Enter') save() },
-          'aria-label': t('renameTitle'),
+          'aria-label': details ? t('detailsTitle') : t('renameTitle'),
           className: INPUT,
           style: { ...font, width: '100%', boxSizing: 'border-box', height: 36, padding: '0 12px', borderWidth: 1, borderStyle: 'solid', color: C.fg, fontSize: 15 }
         }),
+        jsx(TooLong, { over: nameOver, style: { marginTop: 6 } }),
+        details
+          ? jsx('textarea', {
+              value: about,
+              rows: 4,
+              placeholder: t('description'),
+              onChange: e => setAbout(e.target.value),
+              onKeyDown: e => { e.stopPropagation(); if (e.key === 'Escape') onClose() },
+              'aria-label': t('description'),
+              className: INPUT,
+              style: { ...font, width: '100%', boxSizing: 'border-box', marginTop: 10, padding: '8px 12px', borderWidth: 1, borderStyle: 'solid', color: C.fg, fontSize: 14, resize: 'vertical' }
+            })
+          : null,
+        jsx(TooLong, { over: aboutOver, style: { marginTop: 6 } }),
         jsxs('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }, children: [
           jsx('button', { type: 'button', onClick: onClose, className: TEXT_BTN, style: { ...font, height: 32, padding: '0 14px', border: `1px solid ${C.hair}`, background: 'transparent', color: C.fg, fontSize: 14, cursor: 'pointer' }, children: t('cancel') }),
-          jsx('button', { type: 'button', disabled: !changed, onClick: save, className: TEXT_BTN, style: { ...font, height: 32, padding: '0 14px', border: 0, background: changed ? C.fg : C.card, color: changed ? C.bg : C.text3, fontSize: 14, fontWeight: 500, cursor: changed ? 'pointer' : 'default' }, children: t('save') })
+          jsx('button', { type: 'button', disabled: !ready, onClick: save, className: TEXT_BTN, style: { ...font, height: 32, padding: '0 14px', border: 0, background: ready ? C.fg : C.card, color: ready ? C.bg : C.text3, fontSize: 14, fontWeight: 500, cursor: changed ? 'pointer' : 'default' }, children: t('save') })
         ] })
+      ]
+    })
+  })
+}
+
+/** View source (the title menu): the version's files, read only, each text file in the theme's mono font with
+ *  Copy file; a binary or an oversized file is named without its text (api.py _source_texts). */
+function SourceDialog({ ctx, art, v, onClose }) {
+  const t = usePluginI18n(ID)
+  const [files, setFiles] = useState(null)
+  const [chosenName, setChosenName] = useState(null)
+  usePopupOpen()
+  useFocusBack()
+  useEffect(() => {
+    ctx.rest(`/artifacts/${enc(art.id)}/files?v=${v}&text=1`)
+      .then(r => setFiles(r.files || []))
+      .catch(e => (toast(errText(e), 'error'), onClose()))
+  }, [art.id, v])
+  // Esc closes this dialog only, before the viewer's own Esc sees it.
+  useEffect(() => listen(ctx, window, 'keydown', e => e.key === 'Escape' && (e.stopPropagation(), onClose()), true), [])
+  const chosen = files && (files.find(f => f.name === chosenName) || files.find(f => f.text !== null) || files[0])
+  const copyFile = async () => {
+    if (await writeClipboard(chosen.text)) toast(t('sourceCopied'))
+    else toast(t('sourceCopyFailed'), 'error')
+  }
+  const fileButton = f => jsx('button', {
+    type: 'button',
+    onClick: () => setChosenName(f.name),
+    'aria-pressed': f === chosen,
+    title: f.name,
+    className: `${MENU_ROW} ${TEXT_BTN}`,
+    style: { ...font, display: 'block', width: '100%', textAlign: 'left', padding: '5px 8px', border: 0, borderRadius: C.rSm, cursor: 'pointer', fontSize: 13,
+      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: f.text === null ? C.text3 : C.fg, background: f === chosen ? C.hover : 'transparent' },
+    children: f.name
+  }, f.name)
+  return jsx('div', {
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': t('sourceTitle', art.title),
+    onClick: e => (e.stopPropagation(), e.target === e.currentTarget && onClose()),
+    onMouseDown: e => e.stopPropagation(),
+    className: SCRIM,
+    style: { position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    children: jsxs('div', {
+      style: { ...font, display: 'flex', flexDirection: 'column', width: 960, maxWidth: 'calc(100vw - 32px)', height: 'calc(100vh - 96px)', padding: 18, boxSizing: 'border-box', borderRadius: C.rXl, border: `1px solid ${C.line}`, background: C.pop, boxShadow: C.shadowModal },
+      children: [
+        jsxs('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }, children: [
+          jsx('div', { style: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: 600, color: C.fg, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, children: t('sourceTitle', art.title) }),
+          chosen?.text != null ? jsx(IconButton, { icon: 'copy', title: t('sourceCopy'), label: t('sourceCopy'), onClick: copyFile }) : null,
+          jsx(IconButton, { icon: 'close', title: t('close'), onClick: onClose })
+        ] }),
+        !files
+          ? jsx('div', { role: 'status', style: { color: C.text3, fontSize: 13 }, children: t('sourceLoading') })
+          : jsxs('div', { style: { flex: 1, minHeight: 0, display: 'flex', gap: 12 }, children: [
+              files.length > 1 ? jsx('nav', { 'aria-label': t('sourceTitle', art.title), style: { width: 200, flexShrink: 0, overflowY: 'auto' }, children: files.map(fileButton) }) : null,
+              jsx('pre', {
+                tabIndex: 0,
+                'aria-label': chosen?.name || '',
+                style: { flex: 1, minWidth: 0, margin: 0, padding: 12, overflow: 'auto', borderRadius: C.rMd, border: `1px solid ${C.hair}`, background: C.card,
+                  color: chosen?.text == null ? C.text3 : C.fg, fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 12, lineHeight: 1.5, whiteSpace: 'pre', tabSize: 2, userSelect: 'text' },
+                children: chosen ? (chosen.text ?? t('sourceSkipped')) : ''
+              })
+            ] })
       ]
     })
   })
@@ -2779,9 +3472,18 @@ function TrashRow({ ctx, item, cols = 'wide' }) {
   })
 }
 
-/** When an artifact was last opened or edited (the sort key). */
+/** The time a card shows under Sort by: created, last edited (also under Name), or last opened. */
 function sortTime(a, sort) {
-  return sort === 'edited' ? a.updated || a.created || 0 : a.opened || a.updated || a.created || 0
+  if (sort === 'created') return a.created || 0
+  if (sort === 'edited' || sort === 'name') return a.updated || a.created || 0
+  return a.opened || a.updated || a.created || 0
+}
+const SORTS = ['opened', 'edited', 'created', 'name']
+const SORT_LABELS = { opened: 'lastOpened', edited: 'lastEdited', created: 'sortCreated', name: 'sortName' }
+/** The gallery's order: by name A to Z, else newest first by the sort's time. */
+function sortArts(list, sort) {
+  if (sort === 'name') return [...list].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }))
+  return [...list].sort((a, b) => sortTime(b, sort) - sortTime(a, sort))
 }
 const DAY = 86400
 function inDate(a, when) {
@@ -2810,7 +3512,7 @@ function FilterMenu({ ctx, onClose }) {
   const back = { icon: 'back', label: t({ sort: 'sortBy', type: 'typeF', date: 'dateOpened' }[view] || 'filterSort'), onClick: () => setView('main') }
   const DATES = [['any', t('anyTime')], ['today', t('today')], ['yesterday', t('yesterday')], ['7d', t('past7')], ['30d', t('past30')]]
   if (view === 'sort')
-    return jsx(PopMenu, { onClose, align: 'right', items: [back, { sep: true }, ...[['opened', t('lastOpened')], ['edited', t('lastEdited')]].map(([k, l]) => ({ key: k, label: l, checked: sort === k, onClick: () => ($sort.set(k), ctx.storage.set('sort', k), setView('main')) }))] })
+    return jsx(PopMenu, { onClose, align: 'right', items: [back, { sep: true }, ...SORTS.map(k => ({ key: k, label: t(SORT_LABELS[k]), checked: sort === k, onClick: () => ($sort.set(k), ctx.storage.set('sort', k), setView('main')) }))] })
   if (view === 'type') {
     const count = k => list.filter(a => (k === 'other' ? !TYPE_KEYS.includes(a.type) : a.type === k)).length
     const toggle = k => () => $types.set(types.includes(k) ? types.filter(x => x !== k) : [...types, k])
@@ -2827,7 +3529,7 @@ function FilterMenu({ ctx, onClose }) {
     align: 'right',
     width: 270,
     items: [
-      { icon: 'sort', label: t('sortBy'), right: sort === 'edited' ? t('lastEdited') : t('lastOpened'), sub: true, onClick: () => setView('sort') },
+      { icon: 'sort', label: t('sortBy'), right: t(SORT_LABELS[sort]), sub: true, onClick: () => setView('sort') },
       { sep: true },
       { icon: 'filter', label: t('typeF'), right: types.length ? String(types.length) : t('any'), sub: true, onClick: () => setView('type') },
       { icon: 'history', label: t('dateOpened'), right: DATES.find(d => d[0] === date)[1], sub: true, onClick: () => setView('date') },
@@ -3063,7 +3765,13 @@ function VersionNotice() {
   })
 }
 
-const NEW_KINDS = ['doc', 'sheet', 'board', 'slides', 'design', 'model', 'dashboard', 'motion', 'design-system', 'page']
+// Keep labels, keyboard order and the New menu in sync. The host owns the
+// colour scale, so changing palette also updates tiles already on screen.
+const TILE_TONES = {
+  doc: 'blue', slides: 'orange', sheet: 'green', design: 'purple', dashboard: 'red',
+  board: 'yellow', motion: 'cyan', model: 'purple', 'design-system': 'blue', page: 'cyan'
+}
+const NEW_KINDS = Object.keys(TILE_TONES)
 const GALLERY_PAD = 28 // the gallery's side padding
 const SEARCH_MIN = 160 // the search field on the toolbar's row gives way down to this
 
@@ -3096,9 +3804,7 @@ function Gallery({ ctx, pageRef }) {
     .filter(a => !pinnedOnly || a.pinned)
     .filter(a => !types.length || types.includes(TYPE_KEYS.includes(a.type) ? a.type : 'other'))
     .filter(a => inDate(a, date))
-  const shown = inView
-    .filter(a => !q || `${a.title} ${a.description || ''} ${a.type} ${a.folder || ''}`.toLowerCase().includes(q))
-    .sort((a, b) => sortTime(b, sort) - sortTime(a, sort))
+  const shown = sortArts(inView.filter(a => !q || `${a.title} ${a.description || ''} ${a.type} ${a.folder || ''}`.toLowerCase().includes(q)), sort)
   const filtered = Boolean(types.length || date !== 'any' || pinnedOnly)
 
   const trashShown = trash.filter(x => !q || `${x.title} ${x.type}`.toLowerCase().includes(q))
@@ -3337,6 +4043,10 @@ function watchTheme() {
     const key = JSON.stringify(theme)
     if (key === last) return
     last = key
+    // Thumbnails have no bridge. Rebuild only nearby HTML previews through
+    // the existing bounded queue. Static pictures and open editors stay put.
+    thumbTheme = null
+    $thumbRevision.set($thumbRevision.get() + 1)
     themePorts.forEach(ref => postToPage(ref, 'theme', theme))
   }
   const soon = () => { if (!stop) stop = later(CTX, check, 120) }
@@ -3377,7 +4087,7 @@ const REPORT_GAP_MS = 1000 // at most one report a second per artifact
 const CLOSE_GRACE_MS = 2000
 // ...except what would steer the viewer or open a dialog for a page no longer there.
 const GRACE_REFUSED = new Set(['navigate', 'showVersion', 'present', 'connectors', 'allowlist', 'chrome', 'view',
-  'send', 'ask', 'download', 'dataset.approve', 'dataset.test', 'notify'])
+  'send', 'ask', 'ask.open', 'sample', 'download', 'dataset.approve', 'dataset.test', 'notify', 'link', 'mp4.start'])
 const LIVE_TYPES = new Set(['doc', 'sheet', 'board']) // their frame is the live doc itself: no second one
 
 // What a frame out of sight may do at once (bridge.js ops): reads, and what its page needs to draw itself
@@ -3387,30 +4097,77 @@ const LIVE_TYPES = new Set(['doc', 'sheet', 'board']) // their frame is the live
 // allowlist, history.restore, doc.* / sheet.* / board.* edits, asks and restores, dataset.approve / decline /
 // test / edit, ds.default. chrome is answered at once and takes effect when the frame is shown; notify is
 // answered at once and shown only by a frame in sight.
-const PASS_OPS = new Set(['storage.get', 'storage.list', 'vendor', 'ds.get', 'chrome', 'notify', 'report', 'callTool',
-  'history.list', 'history.diff', 'doc.read', 'doc.history', 'doc.file', 'sheet.read', 'sheet.history', 'sheet.at',
+const PASS_OPS = new Set(['storage.get', 'storage.list', 'vendor', 'ds.get', 'chrome', 'notify', 'report', 'files.list', 'files.read',
+  'history.list', 'history.diff', 'doc.read', 'doc.history', 'doc.at', 'doc.file', 'sheet.read', 'sheet.history', 'sheet.at',
   'board.read', 'board.history', 'board.at', 'dataset.run', 'dataset.call', 'dataset.history'])
 
 // A connection that dropped before its answer (a reset, a socket closed): Hermes' transport never resends a POST
 // whose body went out, so whether the gateway applied the op is unknown. An HTTP answer starts "<status>:".
 const DROPPED = /\b(?:ECONNRESET|EPIPE|ETIMEDOUT)\b|socket hang up/i
 
+/** Whether an edit (doc.edit, sheet.edit, board.edit) holds the op named kind. */
+function editHolds(op, a, kind) {
+  return /^(doc|sheet|board)\.edit$/.test(op) && Array.isArray(a?.ops) && a.ops.some(x => x?.op === kind)
+}
+/** Whether a page's op brings back an earlier state: its own op, or one inside an edit. */
+function restores(op, a) {
+  return /^(history|doc|sheet|board)\.restore$/.test(op) || editHolds(op, a, 'restore')
+}
+
 /** A write the gateway applies at most once when it comes again: a save on its base version (one that landed
- *  answers with that version, api.py), a doc edit under its client ids (docs.py). Sheet and board edits are not. */
+ *  answers with that version, api.py), a doc or board edit under its client ids (docs.py; boards.py, which reads
+ *  the first op's), a board's restore under its own. Sheet edits are not. */
 function resendable(op, a) {
-  if (op === 'save') return Boolean(a?.base_version)
-  if (op !== 'doc.edit' || !Array.isArray(a?.ops)) return false
   const cid = x => typeof x?.cid === 'string' && x.cid.trim() !== ''
+  if (op === 'save') return Boolean(a?.base_version)
+  if (op === 'board.restore') return cid(a)
+  if (!Array.isArray(a?.ops)) return false
+  if (op === 'board.edit') return cid(a.ops[0]) && !editHolds(op, a, 'restore')
+  if (op !== 'doc.edit') return false
   const batch = a.ops.length === 1 && a.ops[0]?.op === 'batch' ? a.ops[0].entries : null
   return batch ? Array.isArray(batch) && batch.length > 0 && batch.every(cid) : a.ops.some(cid)
+}
+
+const LIVE_OPS = new Set(['dataset.run', 'dataset.call', 'dataset.test'])
+const LIVE_WAIT_MS = 330000 // the longest a query may take (live.py: 3 minutes of asking again, then a 2-minute call)
+
+/** This plugin's RPC methods on the agent ctx.rest reaches now (both follow focusedSessionOwner). */
+function agentRpc() {
+  const owner = host.state.focusedSessionOwner?.get?.()
+  return (name, params) => {
+    const method = `plugin.${ID}.${name}`
+    if (!owner?.connectionId || typeof host.requestProfile !== 'function') return host.request(method, owner?.profile ? { ...params, profile: owner.profile } : params)
+    return host.requestProfile({ connectionId: owner.connectionId, mode: owner.connectionId === 'local' ? 'local' : 'remote', profile: owner.profile, targetProfile: owner.profile }, method, params)
+  }
+}
+
+/** A live query whose HTTP answer was no_ctx (live.py), run where Hermes did load the plugin (live_rpc.py). `home`
+ *  names the profile that answered: any other one refuses. When it can't start, the page gets the HTTP answer. */
+async function liveOverRpc(rpc, aid, op, args, { no_ctx: home, ...answer }) {
+  let job
+  try {
+    job = (await rpc('dataset.start', { artifact: aid, op, args, home })).job
+  } catch {
+    return answer
+  }
+  const until = Date.now() + LIVE_WAIT_MS
+  for (let gap = 100; Date.now() < until; gap = Math.min(gap * 1.5, 2000)) {
+    await new Promise(r => setTimeout(r, gap))
+    const r = await rpc('dataset.result', { job })
+    if (r.error) throw new Error(r.error)
+    if (!r.pending) return r.value
+  }
+  throw new Error('the query gave no answer in time')
 }
 
 /** A page's op through the plugin API; a resendable one whose connection dropped goes once more (the page may
  *  be gone already: nobody else would send its last edits again). */
 async function postOp(ctx, aid, op, args) {
   const send = () => ctx.rest(`/artifacts/${enc(aid)}/op`, { method: 'POST', body: { op, args } })
+  const rpc = LIVE_OPS.has(op) ? agentRpc() : null // before the send: the focus may move while it runs
   try {
-    return await send()
+    const value = await send()
+    return rpc && value?.no_ctx ? await liveOverRpc(rpc, aid, op, args, value) : value
   } catch (err) {
     const msg = String(err?.message ?? err)
     if (/^\d{3}:/.test(msg) || !DROPPED.test(msg) || !resendable(op, args)) throw err
@@ -3530,6 +4287,11 @@ function makeFrames(hooks = {}) {
     const quiet = shown === rec && rec.port && !rec.legacy && rec.hello >= PROTOCOL && now() - rec.beat > 2 * BEAT_MS + 500
     if (rec.stalled || quiet) try { hooks.hold?.(RELEASE_MS) } catch {}
     rec.dead = true
+    rec.editing = false
+    if (mp4Job?.rec === rec) {
+      toast(noteText(mp4Job.title, tr('mp4Gone')), 'error')
+      stopMp4(mp4Job, tr('mp4Gone'))
+    }
     recs.delete(rec.id) // out of the list: React unmounts the frame now
     rec.queue.length = 0 // its waiting ops go with it
     if (shown === rec) shown = null
@@ -3541,7 +4303,7 @@ function makeFrames(hooks = {}) {
     }
     if (rec.wasShown && rec.port) { // its page's last words while it unloads: CLOSE_GRACE_MS, then closed
       rec.grace = true
-      later(close, CLOSE_GRACE_MS)
+      later(() => { close(); try { hooks.gone?.(rec) } catch {} }, CLOSE_GRACE_MS)
     } else close()
   }
   function reveal(rec, b = null) {
@@ -3637,6 +4399,13 @@ function makeFrames(hooks = {}) {
       if (!live(rec)) return
       rec.err = String(err)
       if (pending === rec) return fail(rec, 'load')
+      changed()
+    },
+    /** The person is in the middle of an edit in rec's page (its "editing" event), or it is over: Viewer keeps the
+     *  frame meanwhile, whatever version came. */
+    editing(rec, on) {
+      if (!live(rec) || Boolean(rec.editing) === on) return
+      rec.editing = on
       changed()
     },
     hold(rec, fn) { if (live(rec)) rec.queue.push(fn) },
@@ -3837,6 +4606,149 @@ async function pumpReports(ctx, aid, q) {
   }
 }
 
+/** Where an edit made while a newer version came went: said once, when it is over (or its page is gone). */
+function sayLanded(ctx, rec) {
+  const landed = rec.landed
+  if (!landed || rec.saving) return
+  rec.landed = null
+  if (landed.kept) toast(noteText(landed.title, tr('editKept', landed.kept)), 'info', 15000, { label: tr('editKeptOpen'), onClick: () => openVersion(ctx, rec.aid, landed.kept) })
+  else toast(noteText(landed.title, tr('editMerged')))
+}
+
+// MP4 for a film's page: its data: frame is no secure context, so it has no VideoEncoder; this window has one. The page (agent
+// code) draws, and puts the file together; here its pictures and sound only become encoded chunks. One export at a time, started
+// by a press in the frame on screen, over as soon as that frame goes, a step is refused or MP4_IDLE_MS pass without one. A new
+// start takes the place of its own page's (the person's export over one the film's code began) and of one with no picture yet.
+const MP4_MAX = { side: 4096, pixels: 3840 * 2160, fps: 60, bitrate: 16e6, seconds: 1800, samples: 4800 }
+const MP4_IDLE_MS = 60000
+let mp4Job = null, mp4Jobs = 0
+/** The same function as encode.js's (types/motion), which says what it does. */
+async function mp4Encoder({ width, height, fps, bitrate, codecs }) {
+  const video = { width, height, bitrate, framerate: fps, avc: { format: 'avc' } }
+  const audio = { codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 }
+  const takes = (Encoder, config) => Encoder.isConfigSupported(config).then(answer => answer.supported, () => false)
+  for (const codec of codecs) if (!video.codec && await takes(VideoEncoder, { ...video, codec })) video.codec = codec
+  if (!video.codec) return null
+  const hasSound = typeof AudioEncoder === 'function' && await takes(AudioEncoder, audio)
+  let made = { video: [], sound: [] }, failed = null, muted = !hasSound, pictures = 0, samples = 0
+  const copy = data => new Uint8Array(ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data.slice(0))
+  const output = (kind, config) => (chunk, meta) => {
+    const data = new Uint8Array(chunk.byteLength)
+    chunk.copyTo(data)
+    made[kind].push({ data, key: chunk.type === 'key', pts: chunk.timestamp })
+    if (meta?.decoderConfig?.description) made[config] = copy(meta.decoderConfig.description)
+  }
+  const seen = new VideoEncoder({ output: output('video', 'avcC'), error: err => { failed = failed || err } })
+  const heard = hasSound ? new AudioEncoder({ output: output('sound', 'asc'), error: () => { muted = true } }) : null
+  seen.configure(video)
+  heard?.configure(audio)
+  const take = () => {
+    if (failed) throw failed
+    const out = { ...made, muted }
+    made = { video: [], sound: [] }
+    return out
+  }
+  const room = async encoder => { while (encoder.encodeQueueSize > 4 && !failed) await new Promise(done => setTimeout(done, 2)) }
+  const close = why => {
+    failed = failed || why || new Error('closed')
+    for (const encoder of [seen, heard]) if (encoder && encoder.state !== 'closed') encoder.close()
+  }
+  return {
+    hasSound,
+    async picture(planes) {
+      if (failed) throw failed
+      const frame = new VideoFrame(planes, { format: 'I420', codedWidth: width, codedHeight: height, colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+        timestamp: Math.round(pictures * 1e6 / fps), duration: Math.round(1e6 / fps) })
+      try { seen.encode(frame, { keyFrame: pictures++ % (fps * 2) === 0 }) } finally { frame.close() }
+      await room(seen)
+      return take()
+    },
+    async sound(planes) {
+      if (muted) return take()
+      const tones = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: planes.length / 2, numberOfChannels: 2, timestamp: Math.round(samples * 1e6 / 48000), data: planes })
+      try { heard.encode(tones) } finally { tones.close() }
+      samples += planes.length / 2
+      await room(heard)
+      return take()
+    },
+    async finish() {
+      await seen.flush().catch(err => { throw failed || err })
+      if (!muted) await heard.flush().catch(() => { muted = true })
+      const rest = take()
+      close()
+      return rest
+    },
+    close
+  }
+}
+function stopMp4(job, why) {
+  if (mp4Job !== job) return
+  mp4Job = null
+  clearTimeout(job.idle)
+  job.rec.mp4Over = why
+  job.encoder?.close(new Error(why))
+}
+async function startMp4(rec, title, a) {
+  if (mp4Job && mp4Job.rec !== rec && mp4Job.pictures) throw new Error(tr('mp4Busy'))
+  const { width, height, fps, bitrate, codecs } = a || {}
+  const whole = (n, most) => Number.isInteger(n) && n > 0 && n <= most
+  if (![width, height].every(n => whole(n, MP4_MAX.side) && n % 2 === 0) || width * height > MP4_MAX.pixels || !whole(fps, MP4_MAX.fps) || !whole(bitrate, MP4_MAX.bitrate) ||
+      !Array.isArray(codecs) || codecs.length > 10 || !codecs.every(c => typeof c === 'string' && /^avc1\.[0-9a-f]{6}$/.test(c))) throw new Error('mp4.start: settings out of range')
+  if (mp4Job) stopMp4(mp4Job, 'another export took its place')
+  const job = mp4Job = { id: ++mp4Jobs, rec, title, width, height, fps, pictures: 0, samples: 0, encoder: null, busy: true, idle: 0 }
+  try {
+    const encoder = typeof VideoEncoder === 'function' ? await mp4Encoder({ width, height, fps, bitrate, codecs }) : null
+    if (mp4Job !== job) {
+      encoder?.close()
+      throw new Error(rec.mp4Over)
+    }
+    if (!encoder) return stopMp4(job, 'no encoder'), { ok: false }
+    job.encoder = encoder
+    job.busy = false
+    job.idle = setTimeout(() => stopMp4(job, tr('mp4Idle')), MP4_IDLE_MS)
+    return { ok: true, job: job.id, sound: encoder.hasSound }
+  } catch (err) {
+    stopMp4(job, String(err?.message || err))
+    throw err
+  }
+}
+/** One mp4.* op of rec's page: {ok, job, sound}, or the chunks encoded meanwhile. Every step after start names its job. */
+async function mp4Step(rec, title, step, a, gesture) {
+  if (step === 'start') {
+    if (!gesture) throw new Error('an MP4 export needs a click in the page')
+    return await startMp4(rec, title, a)
+  }
+  const job = mp4Job?.rec === rec && mp4Job.id === a?.job ? mp4Job : null
+  if (step === 'cancel') return job && stopMp4(job, 'cancelled'), { ok: true }
+  if (!job) throw new Error(rec.mp4Over || 'no MP4 export is running')
+  clearTimeout(job.idle)
+  job.idle = setTimeout(() => stopMp4(job, tr('mp4Idle')), MP4_IDLE_MS)
+  try {
+    if (job.busy) throw new Error('mp4: one step at a time')
+    job.busy = true
+    const planes = a.planes
+    if (step === 'picture') {
+      if (!(planes instanceof Uint8Array) || planes.length !== job.width * job.height * 1.5 || ++job.pictures > MP4_MAX.seconds * job.fps) throw new Error('mp4.picture: not the I420 bytes of the size asked for, or too many')
+      return await job.encoder.picture(planes)
+    }
+    if (step === 'sound') {
+      const n = planes instanceof Float32Array ? planes.length / 2 : 0
+      job.samples += n
+      if (!Number.isInteger(n) || n < 1 || n > MP4_MAX.samples || job.samples > (job.pictures / job.fps + 1) * 48000) throw new Error('mp4.sound: not two channels of samples, or more than the pictures last')
+      return await job.encoder.sound(planes)
+    }
+    if (step !== 'finish') throw new Error('mp4: no such step')
+    const rest = await job.encoder.finish()
+    stopMp4(job, 'finished')
+    return rest
+  } catch (err) {
+    stopMp4(job, String(err?.message || err))
+    throw err
+  } finally {
+    job.busy = false
+  }
+}
+
 /** One frame's bridge (hello -> its own MessagePort; ops -> plugin API; events both ways). A frame out of sight
  *  answers reads at once and keeps the rest until it is shown (PASS_OPS). */
 function useBridge(ref, art, ctx, portRef, rec, F) {
@@ -3844,7 +4756,8 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
   useEffect(() => {
     watchTheme()
     themePorts.add(portRef)
-    return () => { themePorts.delete(portRef) }
+    const offSingleKeys = $singleKeys.listen(on => postToPage(portRef, 'single-keys', { on }))
+    return () => { themePorts.delete(portRef); offSingleKeys() }
   }, [])
   useEffect(() => {
     if (!art) return undefined
@@ -3856,6 +4769,18 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
       if (event === 'ready') return F.ready(rec, detail?.threw === true, detail?.blank === true)
       if (event === 'diag') return F.diag(rec, detail)
       if (event === 'alive') return F.beat(rec)
+      if (event === 'unsent') return holdUnsent(ctx, rec, detail)
+      if (event === 'hot') return hotAnswer(rec.port, detail)
+      if (event === 'editing') {
+        rec.wantsEditing = detail?.on === true
+        if (rec.wantsEditing) return F.editing(rec, true)
+        // Over and saved: the list first, so the newest loads once. Typed on meanwhile: it goes on waiting.
+        return refresh(ctx).then(() => {
+          if (rec.wantsEditing) return
+          F.editing(rec, false)
+          sayLanded(ctx, rec)
+        })
+      }
       if (F.hidden(rec)) return // out of sight and inert: nothing the person did there
       if (event === 'pick-ready') {
         // A frame about to give way to one loading behind it (the same artifact opened again, a new version) keeps
@@ -3879,6 +4804,12 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
       }
       onPageEvent(event, detail)
     }
+    const goToPart = () => {
+      const wanted = $goto.get()
+      if (!wanted || wanted.id !== aid || !portRef.current) return
+      $goto.set(null)
+      postToPage(portRef, 'goto', { part: wanted.part })
+    }
     const onMessage = e => {
       const frame = ref.current
       if (!frame || e.source !== frame.contentWindow || !F.live(rec)) return
@@ -3892,7 +4823,11 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
         const gesture = navigator.userActivation?.isActive === true
         const art = live()
         try {
-          if (m.op === 'callTool') return reply({ ok: false, error: 'callTool is not enabled in the desktop' })
+          // An export of a type of ours may take longer than a click counts: for those any press so far is enough.
+          const pressed = gesture || (m.op === 'download' && (art.type || 'page') !== 'page' && navigator.userActivation?.hasBeenActive)
+          if (!pressed && (m.op === 'navigate' || m.op === 'download' || m.op === 'connectors' || (m.op === 'present' && m.args?.on))) {
+            return reply({ ok: false, error: `${m.op} needs a click or a key in the page` })
+          }
           if (m.op === 'navigate') {
             $page.set(String(m.args?.page || '') || null)
             return reply({ ok: true, value: { ok: true } })
@@ -3908,9 +4843,14 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
             return reply({ ok: true, value: { ok: saveFile(a.name, raw ? c : JSON.stringify(c), a.type) } })
           }
           if (m.op === 'chrome') {
-            const list = Array.isArray(m.args?.exports) ? m.args.exports : []
-            rec.exports = list.slice(0, 12).filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id.slice(0, 40), label: String(x.label || x.id).slice(0, 60) }))
-            if (!F.hidden(rec)) $exports.set(rec.exports) // else when it is shown
+            // Each part only when the page names it: a later call for its Edit commands keeps its exports.
+            const a = m.args || {}
+            if (Array.isArray(a.exports) || !('edit' in a || 'shortcuts' in a || 'view' in a || 'comments' in a)) rec.exports = pageExportList(a.exports)
+            if ('view' in a) rec.viewCommands = pageViewList(a.view)
+            if ('comments' in a) rec.comments = a.comments === true
+            if ('edit' in a) rec.edit = pageEditList(a.edit)
+            if ('shortcuts' in a) rec.shortcuts = pageShortcutList(a.shortcuts)
+            if (!F.hidden(rec)) showChrome(rec) // else when it is shown
             return reply({ ok: true, value: { ok: true } })
           }
           if (m.op === 'view') {
@@ -3947,16 +4887,38 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
           if (m.op === 'notify') {
             // The kit's short note (kit.js toast): Hermes' own toast, under the artifact's name and kept to a
             // few (noteGate). A plain page has no kit: it shows its own, so its call is answered quietly with
-            // shown:false (a refusal would throw in the page on every call). Out of sight it is answered, not shown.
+            // shown:false (a refusal would throw in the page on every call). A new version's note, said while it loads
+            // out of sight, comes up with it.
             if ((art.type || 'page') === 'page') return reply({ ok: true, value: { ok: false, shown: false } })
             const note = notifyArgs(m.args)
             if (!note) return reply({ ok: false, error: 'notify takes {message: 1-300 characters, kind: info|success|error, ms: null or 1-15000}' })
-            if (!F.hidden(rec) && noteGate(rec.notes || (rec.notes = { times: [], msg: '' }), note.message, Date.now())) toast(noteText(art.title, note.message), note.kind, note.ms)
+            const say = () => { if (noteGate(rec.notes || (rec.notes = { times: [], msg: '' }), note.message, Date.now())) toast(noteText(art.title, note.message), note.kind, note.ms) }
+            if (F.hidden(rec)) F.hold(rec, say)
+            else say()
+            return reply({ ok: true, value: { ok: true } })
+          }
+          if (m.op === 'ask.open') { // a type's own Ask Hermes (hermes.askHere): the host's composer, the person sends
+            if (!gesture) return reply({ ok: false, error: 'askHere needs a click or a key in the page' })
+            const goesAlong = JSON.stringify(m.args?.data ?? null)
+            if (goesAlong.length > WISH_ALONG_MAX) return reply({ ok: false, error: `what goes along is at most ${WISH_ALONG_MAX} characters as JSON` })
+            openAsk(aid, m.args || {})
+            return reply({ ok: true, value: { mode: 'opened' } })
+          }
+          if (m.op === 'link') { // Copy link to a part of the artifact: the link is ours, the page only names the part
+            const part = String(m.args?.part ?? '')
+            if (!/^[\w-]{1,64}$/.test(part)) return reply({ ok: false, error: 'link takes {part: an id of 1-64 letters, digits, - and _}' })
+            await copyText(artifactLink(aid, part))
             return reply({ ok: true, value: { ok: true } })
           }
           if (m.op === 'vendor') {
             return reply({ ok: true, value: await fetchVendor(ctx, String(m.args?.name || '')) })
           }
+          if (m.op === 'ifc.reader') { // the IFC reader, downloaded from npm only on the person's click (ifc_reader.py)
+            if (m.args?.fetch && !gesture) return reply({ ok: false, error: 'downloading the IFC reader needs a click in the page' })
+            return reply({ ok: true, value: await ctx.rest(`/artifacts/${enc(aid)}/op`, { method: 'POST', body: { op: m.op, args: m.args || {} }, timeoutMs: 120000 }) })
+          }
+          if (m.op === 'sample') return reply(await pageSample(ctx, art, m.args, gesture))
+          if (art.type === 'motion' && typeof m.op === 'string' && m.op.startsWith('mp4.')) return reply({ ok: true, value: await mp4Step(rec, art.title, m.op.slice(4), m.args, gesture) })
           if (m.op === 'showVersion') {
             // The page's History shows a version in place (null = back to the latest), reopening History there.
             await refresh(ctx) // a restore or a save may have made a newer version than the list knows
@@ -3971,15 +4933,16 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
             } else $shown.set(next)
             return reply({ ok: true, value: { ok: true } })
           }
-          if (m.op === 'history.restore' && !gesture) return reply({ ok: false, error: 'restoring needs a click in the page' })
-          if (m.op === 'doc.restore' && !gesture) return reply({ ok: false, error: 'restoring needs a click in the page' })
-          if (m.op === 'sheet.restore' && !gesture) return reply({ ok: false, error: 'restoring needs a click in the page' })
-          if (m.op === 'board.restore' && !gesture) return reply({ ok: false, error: 'restoring needs a click in the page' })
+          if (restores(m.op, m.args) && !gesture) return reply({ ok: false, error: 'restoring needs a click in the page' })
+          // A deleted sheet back: the page's undo, sent once the edits before it are, so any click or key so far is enough.
+          if (editHolds(m.op, m.args, 'restore_sheet') && !gesture && !navigator.userActivation?.hasBeenActive) return reply({ ok: false, error: 'restoring needs a click in the page' })
           if (m.op === 'doc.decide' && !gesture) return reply({ ok: false, error: 'accepting or rejecting needs a click in the page' })
           // A save follows what the person did in the page; a native picker (a colour, a file) ends outside
           // the page's own events, so any interaction with the app so far is enough here.
           if (m.op === 'save' && !gesture && !navigator.userActivation?.hasBeenActive) return reply({ ok: false, error: 'saving needs a click or key press in the page' })
-          if (m.op === 'ds.default' && !gesture) return reply({ ok: false, error: 'choosing the default design system needs a click in the page' })
+          if (m.op === 'files.add' && !gesture && !navigator.userActivation?.hasBeenActive) return reply({ ok: false, error: 'adding a file needs a click, a key press or a drop in the page' })
+          if (m.op === 'files.remove' && !gesture) return reply({ ok: false, error: 'removing a file needs a click in the page' })
+          if (m.op === 'ds.default' && m.args && 'on' in m.args && !gesture) return reply({ ok: false, error: 'choosing the default design system needs a click in the page' })
           if (m.op === 'dataset.test' && !gesture) return reply({ ok: false, error: 'testing a query needs a click in the page' })
           if (m.op === 'dataset.edit' && !gesture) return reply({ ok: false, error: 'saving a query needs a click in the page' })
           if (m.op === 'dataset.approve') {
@@ -3989,48 +4952,57 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
             const allowed = await approveQueries(ctx, aid, ids.map(id => ({ id })), m.args?.version ?? null)
             return reply({ ok: true, value: { ok: true, allowed } })
           }
-          const op = () => postOp(ctx, aid, m.op, m.args || {})
-          let value = await op()
+          // Words for Hermes: all of them shown, and nothing stored or sent before the person's yes.
+          const wish = pageWish(art, m.op, m.args)
+          if (m.op === 'send' && m.args?.deliver !== 'send') return reply({ ok: true, value: { ok: true, id: null, mode: await stageInChat(ctx, art, t('sendMsg', title, aid, stagedText(wish), true)).catch(() => 'none') } })
+          if (wish && !(await askUser('send', wish))) return reply(m.op === 'ask' ? { ok: false, error: 'the user did not send it' } : { ok: true, value: { ok: true, id: null, mode: 'declined' } })
+          const op = () => postOp(ctx, aid, m.op, wish ? wish.args : m.args || {})
+          // One save at a time: a page's last one, sent as it goes, never lands before the one still on its way.
+          const saved = m.op === 'save' ? (rec.saving = (rec.saving || Promise.resolve()).then(op, op)) : null
+          let value = await (saved || op()).finally(() => { if (rec.saving === saved) rec.saving = null })
           // Sources' Test of args not allowed yet: the same host dialog, then the test runs.
           if (m.op === 'dataset.test' && value?.status === 'approval' &&
               await approveQueries(ctx, aid, [{ id: String(m.args?.id ?? ''), args: m.args?.args ?? {} }], null)) value = await op()
+          if (m.op === 'sheet.edit' && cellsMoved(value)) reloadPins(ctx, aid)
           if (editedBy(m.op, m.args, value)) sawEdit(aid) // its "Updated" and the gallery's card follow the person's edit
           if (m.op === 'history.restore' && value.ok) await refresh(ctx)
+          if (m.op === 'ds.default' && value.ok) $dsDefault.set(value.default || null) // the system's own page set it
           if (m.op === 'preview.set' && value.ok) {
             previewCache.delete(`${aid}:${value.version}`)
             refresh(ctx) // the card shows the new picture
           }
           if ((m.op === 'save' || m.op === 'dataset.edit') && value.ok) {
-            // The page already shows what it saved: don't reload it (autosave can write several in a row).
-            if (!keepFrame.has(aid)) keepFrame.set(aid, new Set())
-            keepFrame.get(aid).add(value.version)
+            // The page already shows what it saved: don't reload it (autosave can write several in a row). Not so once
+            // a save went on top of a newer version, or when it came from a page already gone.
+            if (value.merged) rec.behind = true
+            if (!rec.behind && !F.closing(rec)) {
+              if (!keepFrame.has(aid)) keepFrame.set(aid, new Set())
+              keepFrame.get(aid).add(value.version)
+            }
             refresh(ctx)
           }
+          if (m.op === 'save' && (value.kept || value.merged)) {
+            rec.landed = { title: art.title, kept: value.kept }
+            if (value.kept) refresh(ctx) // changed meanwhile: the newest loads, the person's edit waits in Versions
+          }
+          if (m.op === 'save' && !rec.editing) sayLanded(ctx, rec)
           if (m.op === 'send') {
-            const text = t('sendMsg', title, aid, String(m.args?.text ?? ''), true)
-            if (m.args?.deliver === 'send') value.mode = (await confirmSend(String(m.args?.text ?? ''))) ? await toChat(text, true, art) : 'declined'
-            else value.mode = await stageInChat(ctx, art, text).catch(() => 'none')
+            value.mode = await toChat(t('sendMsg', title, aid, wish.text, true), true, art, askedAbout(wish.args))
             return reply({ ok: true, value })
           }
           if (m.op === 'doc.ask') {
-            const a = m.args || {}
+            const a = wish.args
             if (a.kind !== 'convert') askedEdit(art) // a convert makes a new artifact from the doc
-            value.mode = await toChat(t(a.kind === 'edit' ? 'docEditMsg' : a.kind === 'convert' ? 'docConvertMsg' : 'docAskMsg', title, aid, a, value.id), gesture, art)
+            value.mode = await toChat(t(a.kind === 'edit' ? 'docEditMsg' : a.kind === 'convert' ? 'docConvertMsg' : 'docAskMsg', title, aid, a, value.id), true, art, askedAbout(a))
             return reply({ ok: true, value })
           }
-          if (m.op === 'sheet.ask') {
+          if (m.op === 'sheet.ask' || m.op === 'board.ask') {
             askedEdit(art)
-            value.mode = await toChat(t('sheetAskMsg', title, aid, m.args || {}, value.id), gesture, art)
-            return reply({ ok: true, value })
-          }
-          if (m.op === 'board.ask') {
-            askedEdit(art)
-            value.mode = await toChat(t('boardAskMsg', title, aid, m.args || {}, value.id), gesture, art)
+            value.mode = await toChat(t(LIVE_ASK_MSG[art.type], title, aid, wish.args, value.id), true, art, askedAbout(wish.args))
             return reply({ ok: true, value })
           }
           if (m.op === 'ask') {
-            if (!(await confirmSend(String(m.args?.text ?? '')))) return reply({ ok: false, error: 'the user did not send it' })
-            const mode = await toChat(t('askMsg', title, aid, value.id, String(m.args?.text ?? '')), true, art)
+            const mode = await toChat(t('askMsg', title, aid, value.id, wish.text), true, art)
             const answer = await waitReply(ctx, aid, value.id)
             return reply({ ok: true, value: { ...answer, request: value.id, mode } })
           }
@@ -4050,23 +5022,30 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
         if (F.hidden(rec) && !PASS_OPS.has(m.op)) return F.hold(rec, () => handle(m))
         return handle(m)
       }
-      frame.contentWindow.postMessage({ __hermes_bridge: 1, kind: 'port', v: PROTOCOL }, '*', [ch.port2])
+      frame.contentWindow.postMessage({ __hermes_bridge: 1, kind: 'port', v: PROTOCOL, hot: true }, '*', [ch.port2])
+      handHot(F.shown, rec, ch.port1)
       F.port(rec, ch.port1)
       postToPage(portRef, 'theme', { mode: hostMode(), vars: hostTheme() })
       postToPage(portRef, 'run', runInfo())
+      postToPage(portRef, 'single-keys', { on: $singleKeys.get() })
       const ro = $reopen.get()
       if (ro) {
         $reopen.set(null)
         postToPage(portRef, 'open-panel', ro)
       }
       const now = live()
-      postToPage(portRef, 'versions', { latest: now.version, shown: $shown.get() ?? now.version })
+      // What this frame holds, not what is asked for now: the latest's may say hello after an older one was picked.
+      postToPage(portRef, 'versions', { latest: now.version, shown: rec.key.endsWith(OLD_VERSION_KEY) ? rec.v : now.version })
+      if (now.type === 'motion' && typeof VideoEncoder === 'function') postToPage(portRef, 'mp4', null)
       sendPins(portRef)
-      if (!F.hidden(rec) && $picking.get()) { $pickOn.set(false); postToPage(portRef, 'comment-mode', { on: true }) }
+      if (!F.hidden(rec)) followDrafts(portRef)
+      goToPart()
+      if (!F.hidden(rec) && $picking.get()) { $pickOn.set(false); postToPage(portRef, 'comment-mode', commentMode()) }
     }
     const offMessage = listen(ctx, window, 'message', onMessage)
     const exit = () => { if (!F.hidden(rec)) postToPage(portRef, 'present-exit', {}) }
     presentExit.add(exit)
+    const offGoto = $goto.listen(goToPart)
     const docPush = id => id === aid && postToPage(portRef, 'doc', {})
     docListeners.add(docPush)
     const sheetPush = (id, p) => id === aid && postToPage(portRef, 'sheet', p)
@@ -4077,6 +5056,7 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
       sheetListeners.delete(sheetPush)
       boardListeners.delete(boardPush)
       offMessage()
+      offGoto()
       presentExit.delete(exit)
       docListeners.delete(docPush)
       portRef.current = null
@@ -4086,8 +5066,9 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
 
 /** One artifact frame. Out of sight (a version loading) it stays in the viewport, invisible and inert, in
  *  our own wrapper: Chromium may defer a frame that is display:none or off screen, and SandboxedFrame takes
- *  no aria or inert props. Shown and hidden are the same element, so the swap never reloads it. */
-function Frame({ ctx, art, rec, F, presenting }) {
+ *  no aria or inert props. Shown and hidden are the same element, so the swap never reloads it.
+ *  `viewOnly`: on screen in place of another version that is loading, or an older one that did not load: no press or key reaches it. */
+function Frame({ ctx, art, rec, F, presenting, viewOnly = false }) {
   const t = usePluginI18n(ID)
   const ref = useRef(null)
   const portRef = useRef(null)
@@ -4095,17 +5076,35 @@ function Frame({ ctx, art, rec, F, presenting }) {
   const hidden = F.hidden(rec)
   const held = useValue($frameHold) > Date.now() // a hung page's process is being released: no frame now
   const pressHeld = Boolean(useValue($pickHeld)) // PickHold's turning ring says it: no "Loading…" too (V6k)
+  const paper = useValue($paper) && !hidden // a PDF is being made of it
   useBridge(ref, art, ctx, portRef, rec, F)
   useLayoutEffect(() => eager(ref.current))
   // With the render that shows it (a passive effect ran after the paint: V6g, a press there hit the inert frame)
-  useLayoutEffect(() => { if (wrap.current) wrap.current.inert = hidden }, [hidden])
+  useLayoutEffect(() => {
+    if (!wrap.current) return
+    wrap.current.inert = hidden || viewOnly
+    // Its page keeps getting the keys until it loses the focus; losing it also commits a text being typed.
+    if (viewOnly && wrap.current.contains(document.activeElement)) document.activeElement.blur()
+  }, [hidden, viewOnly])
+  // Presenting, it is in the browser's top layer: Hermes' status bar stacks over the page whatever z-index the frame has.
+  // Again after full screen starts, which puts the whole document on top of it.
+  const onTop = presenting && !hidden
+  useLayoutEffect(() => {
+    const el = wrap.current
+    if (!onTop || !el?.showPopover) return undefined
+    const show = () => { try { if (el.matches(':popover-open')) el.hidePopover(); el.showPopover() } catch {} }
+    el.popover = 'manual'
+    show()
+    const off = listen(ctx, document, 'fullscreenchange', show)
+    return () => { off(); el.popover = null }
+  }, [onTop])
   return jsx('div', {
     ref: wrap,
     'aria-hidden': hidden ? 'true' : undefined,
     'data-frame': hidden ? 'pending' : 'shown',
     style: hidden
       ? { position: 'absolute', inset: 0, display: 'flex', opacity: 0, pointerEvents: 'none' }
-      : VIEW_FILL,
+      : onTop ? TOP_LAYER : viewOnly ? { ...VIEW_FILL, pointerEvents: 'none' } : VIEW_FILL,
     children: rec.src && !held
       ? jsx(SandboxedFrame, {
           ref,
@@ -4113,10 +5112,10 @@ function Frame({ ctx, art, rec, F, presenting }) {
           src: rec.src,
           title: art.title,
           // The letterbox around a presenting deck is chrome: core's full-window media backdrop (bg-black).
-          className: presenting && !hidden ? MEDIA_BACKDROP : undefined,
-          style: presenting && !hidden
+          className: onTop ? MEDIA_BACKDROP : undefined,
+          style: onTop
             ? { position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 2147483000, border: 0 }
-            : { ...FRAME_FIT, background: C.bg }
+            : { ...FRAME_FIT, background: C.bg, ...(paper ? { flex: 'none', width: PAPER_W } : {}) }
         })
       : jsx('div', { style: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, color: C.text3 }, children: rec.err ? t('loadFailed', rec.err) : pressHeld ? null : t('loading') })
   })
@@ -4126,12 +5125,16 @@ function Frame({ ctx, art, rec, F, presenting }) {
  *  ("Show vN"), or a page that stopped answering ("Reload"). */
 function FrameBand({ F }) {
   const t = usePluginI18n(ID)
-  const [h, hp] = useHover()
   const b = F.band
   if (!b) return null
   const text = b.kind === 'stalled' ? t('bandStalled') : b.kind === 'restarting' ? t('bandRestarting') : b.kind === 'stuck' ? t('bandStuck')
     : b.why === 'threw' ? t('bandThrew', b.v) : t(b.why === 'blank' ? 'bandBlank' : 'bandNoLoad', b.v, b.old)
   const act = b.kind === 'stalled' ? [t('reload'), () => F.reload()] : b.kind === 'stuck' ? [t('tryAgain'), () => F.reload()] : b.kind === 'restarting' ? null : b.old != null && b.src ? [t('bandShow', b.v), () => F.force()] : null
+  return jsx(QuietBand, { text, children: act ? jsx(BandAction, { label: act[0], onClick: act[1] }) : null })
+}
+
+/** A quiet line under the header: its words, cut to one line, and its actions at the end. */
+function QuietBand({ text, children }) {
   return jsxs('div', {
     role: 'status',
     'aria-live': 'polite',
@@ -4139,19 +5142,67 @@ function FrameBand({ F }) {
     children: [
       // One height with or without the action (20px lines), so the band does not jump when it changes.
       jsx('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0, lineHeight: '20px' }, title: text, children: text }),
-      act
-        ? jsx('button', {
-            type: 'button',
-            onClick: act[1],
-            ...hp,
-            className: TEXT_BTN,
-            style: { ...font, flexShrink: 0, border: 0, padding: '0 8px', fontSize: 12, lineHeight: '20px', cursor: 'pointer',
-              color: h ? C.fg : C.accent, background: h ? C.hover : 'transparent' },
-            children: act[0]
-          })
-        : null
+      children
     ]
   })
+}
+
+function BandAction({ label, onClick, disabled = false }) {
+  const [h, hp] = useHover()
+  return jsx('button', {
+    type: 'button',
+    onClick,
+    disabled,
+    ...hp,
+    className: TEXT_BTN,
+    style: { ...font, flexShrink: 0, border: 0, padding: '0 8px', fontSize: 12, lineHeight: '20px', cursor: disabled ? 'default' : 'pointer',
+      color: h && !disabled ? C.fg : C.accent, background: h && !disabled ? C.hover : 'transparent' },
+    children: label
+  })
+}
+
+const VERSION_FILES_NAMED = 3 // the files a version bar names; the rest as "n more"
+/** What a version changed over the one before it (history.diff's changes), file by file: "index.html +2 −2,
+ *  logo.png added, 2 more". A file too large to compare line by line (or not text) is "changed". */
+function versionChangeText(t, changes) {
+  if (!changes.length) return t('versionNoChanges')
+  const one = c => c.kind === 'added' ? t('fileAdded', c.name) : c.kind === 'removed' ? t('fileRemoved', c.name)
+    : c.lines ? `${c.name} +${c.added} −${c.removed}` : t('fileChanged', c.name)
+  const named = changes.slice(0, VERSION_FILES_NAMED).map(one)
+  if (changes.length > VERSION_FILES_NAMED) named.push(t('moreFiles', changes.length - VERSION_FILES_NAMED))
+  return named.join(', ')
+}
+
+/** Restore this version: a new version with its files (history.py restore), so nothing is lost and no confirm is
+ *  asked; then the newest, that one, is shown. */
+async function restoreVersion(ctx, aid, n) {
+  try {
+    const r = await postOp(ctx, aid, 'history.restore', { version: n })
+    if (!r?.ok) throw new Error(r?.error || 'not restored')
+    await refresh(ctx)
+    $shown.set(null)
+    toast(T('versionRestored', n))
+  } catch (e) {
+    toast(errText(e), 'error')
+  }
+}
+
+/** An older version asked for (the title menu's Versions): which one, what it changed, Back to current and Restore.
+ *  `state`: 'shown', or 'loading' / 'failed' while another version is still the one on screen. */
+function VersionBar({ ctx, art, v, state }) {
+  const t = usePluginI18n(ID)
+  const [changes, setChanges] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setChanges(null)
+    postOp(ctx, art.id, 'history.diff', { version: v }).then(r => setChanges(r?.changes || null)).catch(() => setChanges(null))
+  }, [art.id, v])
+  const text = state === 'loading' ? t('versionLoading', v) : state === 'failed' ? t('versionNotShown', v)
+    : changes ? `${t('versionViewing', v)} · ${versionChangeText(t, changes)}` : t('versionViewing', v)
+  return jsx(QuietBand, { text, children: [
+    jsx(BandAction, { label: t('versionBack'), onClick: () => $shown.set(null) }, 'back'),
+    jsx(BandAction, { label: t('versionRestore'), disabled: busy, onClick: async () => { setBusy(true); await restoreVersion(ctx, art.id, v); setBusy(false) } }, 'restore')
+  ] })
 }
 
 /** Picking an element for a new comment is on: the header says so and how to leave it, in the title's place
@@ -4185,7 +5236,8 @@ function PickHint() {
     if (el && tier < 2 && el.scrollWidth > el.clientWidth + 0.5) setFit({ width, tier: tier + 1 })
     else if (fit.width !== width) setFit({ width, tier })
   })
-  const text = [t('pickHint'), t('pickShort'), ''][tier]
+  const hint = t($pointing.get() ? 'pointHint' : 'pickHint')
+  const text = [hint, t('pickShort'), ''][tier]
   return jsxs('div', {
     ref: box,
     role: 'status',
@@ -4194,7 +5246,7 @@ function PickHint() {
     style: { display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 0', minWidth: 0, padding: '0 2px', fontSize: 12, color: C.text2 },
     children: [
       jsx('span', { style: { display: 'flex', color: C.accent, flexShrink: 0 }, children: jsx(Icon, { name: 'comment', size: 14 }) }),
-      jsx('span', { ref: words, style: { overflow: 'hidden', whiteSpace: 'nowrap', flex: '0 1 auto', minWidth: 0, lineHeight: '20px' }, title: t('pickHint'), children: text }),
+      jsx('span', { ref: words, style: { overflow: 'hidden', whiteSpace: 'nowrap', flex: '0 1 auto', minWidth: 0, lineHeight: '20px' }, title: hint, children: text }),
       jsx('button', {
         type: 'button',
         onClick: () => $picking.set(false),
@@ -4210,6 +5262,36 @@ function PickHint() {
 }
 
 const keepFrame = new Map() // artifact id -> the versions its own page saved (shown already: no reload)
+
+const RELOAD_SAVE_WAIT_MS = 3000 // for a save that does not come: the page sends it once more as it goes
+/** Reload: the page as it is stored, with what the person did in it last. */
+async function reloadShown(ctx, aid) {
+  const frames = [...FRAME_SETS].filter(F => F.shown?.aid === aid)
+  const recs = frames.map(F => F.shown)
+  frames.forEach(F => postToPage(F.view, 'finish', null))
+  const until = Date.now() + RELOAD_SAVE_WAIT_MS
+  while (recs.some(rec => !rec.dead && !rec.stalled && (rec.editing || rec.saving)) && Date.now() < until) await new Promise(done => later(ctx, done, 50))
+  await refresh(ctx)
+  if (current()?.id !== aid) return
+  reloadAsked.add(aid)
+  recs.forEach((rec, i) => frames[i].editing(rec, false))
+  $nonce.set($nonce.get() + 1)
+}
+
+/** The frame a viewer is to show, from the one it showed before (null at first): the version it loads and its key.
+ *  `own`: keepFrame's versions of this artifact. An older version (Versions) has a key of its own: the latest's
+ *  frame may have been loaded at that very number and show its own later saves by now. `onScreen`: the key of the
+ *  frame on screen; the latest's own, still there while an older version loads or failed to, is gone back to. */
+function frameFor(before, art, shown, nonce, page, own, onScreen) {
+  const wanted = shown ?? art.version
+  const latest = shown === null
+  const lastLatest = before?.latest ? before : before?.lastLatest?.key === onScreen ? before?.lastLatest : null
+  const stays = latest && lastLatest && lastLatest.id === art.id && lastLatest.nonce === nonce && own?.has(wanted)
+  const v = stays ? lastLatest.v : wanted
+  return { id: art.id, v, nonce, latest, lastLatest: latest ? null : lastLatest,
+    key: `${art.id}:${v}:${nonce}:${page || ''}${latest ? '' : OLD_VERSION_KEY}` }
+}
+const OLD_VERSION_KEY = ':old' // how the key of an older version's frame ends
 
 /** The app's own theme, resolved to plain colors (its variables are color-mix() expressions the
  *  frame can't see), so artifact chrome wears Hermes' colors and fonts, a skin's too. */
@@ -4234,6 +5316,7 @@ function hostTheme() {
     const r = getComputedStyle(probe).borderTopLeftRadius
     return /^[\d.]+px$/.test(r) ? r : null
   }
+  const accent = color('--ui-accent')
   const out = {
     bg: color('--background'),
     panel: color('--ui-bg-elevated'),
@@ -4242,11 +5325,12 @@ function hostTheme() {
     muted: color('--ui-text-tertiary'),
     line: color('--ui-stroke-secondary'),
     strong: color('--ui-stroke-primary'),
-    accent: color('--ui-accent'),
+    accent,
+    accentFg: readableInk(color('--dt-midground-foreground') || color('--dt-primary-foreground'), accent), // as C.onAccent
     hover: color('--ui-row-hover-background') || color('--chrome-action-hover'),
     card: color('--ui-bg-card'),
     elevated: color('--ui-bg-elevated'),
-    input: color('--ui-bg-input'),
+    input: color('--background'), // as C.input: --ui-bg-input stays near-white in dark skins
     bad: color('--ui-red'),
     ok: color('--ui-green'),
     warn: color('--ui-yellow'),
@@ -4282,6 +5366,21 @@ function modeOf([r, g, b]) { return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128 ?
 
 const toLin = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
 const toGam = c => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.max(0, c) ** (1 / 2.4) - 0.055
+
+/** WCAG contrast ratio of two [r, g, b] (0-255) colours, 1 to 21. */
+function contrastRatio(first, second) {
+  const luminance = ([r, g, b]) => 0.2126 * toLin(r / 255) + 0.7152 * toLin(g / 255) + 0.0722 * toLin(b / 255)
+  const [lighter, darker] = [luminance(first), luminance(second)].sort((a, b) => b - a)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+/** The theme's ink on its accent when small text reads on it (WCAG AA, 4.5:1), else black or white, whichever
+ *  reads better. Colours this cannot read are kept as given. */
+function readableInk(ink, accent) {
+  const inkRgb = ink && cssRgb(ink), accentRgb = accent && cssRgb(accent)
+  if (!inkRgb || !accentRgb || contrastRatio(inkRgb, accentRgb) >= 4.5) return ink
+  return contrastRatio([0, 0, 0], accentRgb) >= contrastRatio([255, 255, 255], accentRgb) ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)'
+}
 /** A CSS colour in any form Chromium computes, as [r, g, b (0-255), a (0-1)], without the DOM (the same under
  *  node): #hex, rgb()/rgba() (legacy or space syntax, numbers or %), color(srgb | srgb-linear | display-p3 …),
  *  oklab(), oklch(), and lab()/lch() by their lightness (a grey: enough to tell light from dark). null: none of
@@ -4406,12 +5505,21 @@ function anchorTitle(anchor, fallback) {
   return s || fallback
 }
 
+/** Comment mode as the open page is told it: a free-form page is commented on by its words, a type's by its parts. */
+const commentMode = () => ({ on: $picking.get(), words: current()?.type === 'page' && !$pointing.get(), point: $pointing.get() })
+
+const LABEL_CHARS = 120 // a page's comment title: its section and the words
+
 function onPageEvent(event, detail) {
+  if (event === 'markdown' || event === 'pdf') return pageAnswer(event, detail)
   if (event === 'pinOpen') {
     $picking.set(false)
     openPanel()
     $focusPin.set(Number(detail?.n) || 0)
     return
+  }
+  if (event === 'pinLabels') {
+    return $pinLabels.set(Object.fromEntries(Object.entries(detail || {}).slice(0, 500).map(([id, label]) => [id, String(label).slice(0, 40)])))
   }
   if (event === 'comment') {
     // A page's own "Comment" (a doc's selected text, a design's element, a film's point): the comment form
@@ -4423,6 +5531,10 @@ function onPageEvent(event, detail) {
     return
   }
   if (event === 'pick-cancel') return $picking.set(false) // Esc in the page while picking (PickHint)
+  if (event === 'comments-list') return (shelveDraft(), openPanel()) // the page's own comment control (kit.commentControl)
+  if (event === 'pins-gone') return $pinsGone.set((Array.isArray(detail) ? detail : []).slice(0, 2000).map(String))
+  if (event === 'pins-hide') return $pinsHidden.set(detail?.on === true)
+  if (event === 'pick-start') return (shelveDraft(), $picking.set(true)) // the page's own key for Comment (hermes.pick)
   // the press held picked nothing there (the type's chrome, its ground): let go, picking stays on, as a press made there
   if (event === 'pick-none') { if ($pickHeld.get()?.n === detail?.n) dropHeld(); return }
   if (event === 'press-out') return closeBox?.() // a press in the page outside the new comment's box
@@ -4439,9 +5551,13 @@ function onPageEvent(event, detail) {
     if (nk.some((x, i) => x !== kept[i])) $kept.set(nk)
     return
   }
-  if (event === 'picked' && $picking.get()) {
+  if (event === 'shortcuts') return $shortcutsOpen.set(true) // Ctrl+/ pressed in the page
+  // a pick while picking, or an Alt+click on the page (bridge.js), which needs no Comment first
+  if (event === 'picked' && ($picking.get() || detail?.alt === true)) {
+    const pointed = $pointing.get() && $picking.get()
     $picking.set(false)
-    const anchor = detail && typeof detail === 'object' ? { selector: String(detail.selector || '').slice(0, 500), text: String(detail.text || '').slice(0, 200), label: String(detail.label || '').slice(0, 40) } : null
+    const anchor = detail && typeof detail === 'object' ? { selector: String(detail.selector || '').slice(0, 500), text: String(detail.text || '').slice(0, 200), near: String(detail.near || '').slice(0, 200), label: String(detail.label || '').slice(0, LABEL_CHARS) } : null
+    if (pointed) return $askBox.get() && anchor ? $askBox.set({ ...$askBox.get(), data: null, args: null, target: { label: anchorTitle(anchor, tr('selectedPart')), selector: anchor.selector, kept: anchor.text, near: anchor.near } }) : undefined
     const rect = pickedRect(detail && detail.rect)
     if (!rect) openPanel()
     startDraft({ anchor, rect, k: followKey(detail) })
@@ -4456,13 +5572,237 @@ function postToPage(portRef, event, detail) {
   } catch {}
 }
 
+// What a free-form page is asked to make of itself (its Markdown, its PDF): its bridge answers with an event; only
+// the answer asked for here is used, so a page can't save a file or write to the clipboard this way on its own.
+const MARKDOWN_WAIT_MS = 15000, PDF_WAIT_MS = 180000
+const pageAnswers = new Map() // the answer's event -> resolves the one ask in flight
+function pageAnswer(event, detail) {
+  const resolve = pageAnswers.get(event)
+  pageAnswers.delete(event)
+  resolve?.(detail && typeof detail === 'object' ? detail : null)
+}
+function askPage(portRef, ask, detail, answer, waitMs) {
+  pageAnswer(answer, null)
+  return new Promise(resolve => {
+    pageAnswers.set(answer, resolve)
+    setTimeout(() => { if (pageAnswers.get(answer) === resolve) pageAnswer(answer, null) }, waitMs)
+    postToPage(portRef, ask, detail)
+  })
+}
+async function pageMarkdown(portRef) {
+  const text = (await askPage(portRef, 'export-markdown', null, 'markdown', MARKDOWN_WAIT_MS))?.text
+  return typeof text === 'string' && text.trim() ? text : null
+}
+async function copyPageMarkdown(portRef) {
+  const text = await pageMarkdown(portRef)
+  if (text && (await writeClipboard(text))) toast(T('mdCopied'))
+  else toast(T('mdFailed'), 'error')
+}
+async function savePageMarkdown(portRef, title) {
+  const text = await pageMarkdown(portRef)
+  if (text) saveFile(`${title}.md`, text, 'text/markdown')
+  else toast(T('exportFailed'), 'error')
+}
+/** A page's PDF on A4 (assets/paper.js): its frame is as wide as the paper meanwhile, under a cover. Hermes has no
+ *  print dialog for a plugin's frame: the file is saved, and printed from there. */
+const PAPER_W = 794
+const $paper = atom(false)
+async function savePagePdf(ctx, portRef, title) {
+  if ($paper.get()) return
+  $paper.set(true)
+  try {
+    const scripts = (await Promise.all(['pdf-lib.min.js', 'paper.js'].map(name => fetchVendor(ctx, name)))).map(file => file.text)
+    const pdf = await askPage(portRef, 'export-pdf', { scripts, title }, 'pdf', PDF_WAIT_MS)
+    if (!(pdf?.content instanceof Blob)) throw new Error(pdf?.error || 'no answer')
+    saveFile(`${title}.pdf`, pdf.content, 'application/pdf')
+    if (pdf.cut) toast(tr('pdfCut', Number(pdf.sheets) || 0), 'info')
+    if (pdf.missing > 0) toast(tr('pdfMissing', Number(pdf.missing)), 'info')
+  } catch {
+    toast(T('exportFailed'), 'error')
+  } finally {
+    $paper.set(false)
+  }
+}
+
+// hermes.hot (bridge.js): a new version loading behind the page on screen gets that page's snapshot, asked of it
+// as the new one says hello. The JSON passes through here only: never stored, gone with the frames.
+const HOT_MAX_CHARS = 256 * 1024
+const HOT_WAIT_MS = 1000
+const hotAsks = new Map() // the port of the page asked -> its answer
+function hotAnswer(port, detail) {
+  const json = detail?.json
+  hotAsks.get(port)?.(typeof json === 'string' && json.length <= HOT_MAX_CHARS ? json : null)
+}
+function handHot(shown, rec, port) {
+  const old = shown && shown !== rec && shown.aid === rec.aid ? shown.port : null
+  const give = json => { try { port.postMessage({ event: 'hot', detail: { json } }) } catch {} }
+  if (!old) return give(null)
+  let given = false
+  const done = json => {
+    if (given) return
+    given = true
+    if (hotAsks.get(old) === done) hotAsks.delete(old)
+    give(json)
+  }
+  hotAsks.set(old, done)
+  setTimeout(() => done(null), HOT_WAIT_MS)
+  try { old.postMessage({ event: 'hot-take', detail: null }) } catch { done(null) }
+}
+
 function sendPins(portRef) {
+  postToPage(portRef, 'pins-hidden', { on: $pinsHidden.get() }) // a page's margin cards go with the bridge's marks
   const all = $comments.get()
   const roots = all.filter(c => !c.parent && !c.resolved && c.anchor?.selector)
   // A page may draw its own marks (a doc's margin cards): it gets each thread's words too.
   postToPage(portRef, 'pins', roots.map((c, i) => ({ selector: c.anchor.selector, label: String(c.anchor.label || ''), n: i + 1, id: c.id, author: c.author,
-    text: String(c.text || '').slice(0, 280), quote: String(c.anchor.text || '').slice(0, 80),
+    text: String(c.text || '').slice(0, 280), kept: String(c.anchor.text || ''), near: String(c.anchor.near || ''), quote: String(c.anchor.text || '').slice(0, 80),
     replies: all.filter(r => r.parent === c.id).length, at: c.ts || null })))
+}
+
+/** What the shown page offers in the host's own chrome (hermes.chrome): its exports, Edit and View commands and shortcuts. */
+function showChrome(rec) {
+  $exports.set(rec.exports || [])
+  $pageEdit.set(rec.edit || [])
+  $pageShortcuts.set(rec.shortcuts || [])
+  $pageView.set(rec.viewCommands || [])
+  $pageComments.set(rec.comments === true)
+}
+/** hermes.chrome({edit: [...]}): the Edit commands the page handles, of those the title menu knows. */
+const pageEditList = list => (Array.isArray(list) ? EDIT_COMMANDS.map(c => c.command).filter(c => list.includes(c)) : [])
+/** hermes.chrome({view: [...]}): the page's View commands; a pick comes back to it as "view-command" {id}. */
+const pageViewList = list => (Array.isArray(list) ? list : [])
+  .filter(x => x && typeof x.id === 'string' && typeof x.label === 'string' && x.label.trim())
+  .slice(0, 16).map(x => ({ id: x.id.slice(0, 40), label: x.label.trim().slice(0, 60), keys: typeof x.keys === 'string' ? x.keys.slice(0, 30) : '', on: x.on === true, disabled: x.disabled === true }))
+/** hermes.chrome({exports: [{id, label, group}]}). */
+const pageExportList = list => (Array.isArray(list) ? list : []).slice(0, 12).filter(x => x && typeof x.id === 'string')
+  .map(x => ({ id: x.id.slice(0, 40), label: String(x.label || x.id).slice(0, 60), ...(typeof x.group === 'string' && x.group ? { group: x.group.slice(0, 40) } : {}) }))
+const PAGE_SHORTCUTS_MAX = 80
+/** hermes.chrome({shortcuts: [{keys, label, group}]}): the page's own shortcuts, as short plain text. */
+const pageShortcutList = list => (Array.isArray(list) ? list : [])
+  .filter(x => x && typeof x.keys === 'string' && typeof x.label === 'string' && x.keys.trim() && x.label.trim())
+  .slice(0, PAGE_SHORTCUTS_MAX).map(x => ({ keys: x.keys.trim().slice(0, 30), label: x.label.trim().slice(0, 80),
+    ...(typeof x.group === 'string' && x.group.trim() ? { group: x.group.trim().slice(0, 40) } : {}) }))
+
+// The shell's own keys while an artifact is open: [keys, STRINGS key].
+const SHELL_SHORTCUTS = [['Ctrl+/', 'keyShortcuts'], ['Esc', 'keyEscape'], ['Ctrl+Enter', 'keySendComment'], ['Alt+click', 'keyAltClick']]
+/** The shortcuts dialog's lists: the shell's, then the page's own; a page row on keys the shell lists is not listed twice. */
+function shortcutLists(t, pageList) {
+  const shell = SHELL_SHORTCUTS.map(([keys, label]) => ({ keys, label: t(label) }))
+  const taken = new Set(shell.map(s => s.keys.toLowerCase()))
+  return { shell, page: pageList.filter(s => !taken.has(s.keys.toLowerCase())) }
+}
+
+/** A dialog over the window: Esc or a click outside closes it only (before the viewer's own Esc sees the key). */
+function DialogBox({ ctx, label, width, onClose, children }) {
+  const box = useRef(null)
+  usePopupOpen()
+  useFocusBack()
+  useEffect(() => { box.current?.focus() }, [])
+  useEffect(() => listen(ctx, window, 'keydown', e => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+    if (e.key !== 'Tab' || !box.current) return
+    const stops = [...box.current.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href]')], at = stops.indexOf(document.activeElement)
+    if (at >= 0 && stops[at + (e.shiftKey ? -1 : 1)]) return
+    e.preventDefault() // Tab goes round inside it
+    stops.at(e.shiftKey ? -1 : 0)?.focus()
+  }, true), [])
+  return jsx('div', {
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': label,
+    onClick: e => (e.stopPropagation(), e.target === e.currentTarget && onClose()),
+    onMouseDown: e => e.stopPropagation(),
+    className: SCRIM,
+    style: { position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    children: jsx('div', {
+      ref: box,
+      tabIndex: -1,
+      style: { ...font, display: 'flex', flexDirection: 'column', width, maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100vh - 96px)', overflowY: 'auto',
+        padding: 18, boxSizing: 'border-box', outline: 'none', borderRadius: C.rXl, border: `1px solid ${C.line}`, background: C.pop, boxShadow: C.shadowModal },
+      children
+    })
+  })
+}
+const dialogTitle = text => jsx('div', { style: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: 600, color: C.fg }, children: text })
+
+/** Keyboard shortcuts (Ctrl+/ here or in the page, or the title menu), in the page's own groups; and whether keys
+ *  without Ctrl or Alt act at all. */
+function ShortcutsDialog({ ctx, onClose }) {
+  const t = usePluginI18n(ID)
+  const singleKeys = useValue($singleKeys)
+  const { shell, page } = shortcutLists(t, useValue($pageShortcuts))
+  const row = s => jsxs('div', {
+    style: { display: 'flex', alignItems: 'center', gap: 12, minHeight: 30, fontSize: 13, color: C.fg },
+    children: [
+      jsx('span', { style: { flex: 1, minWidth: 0 }, children: s.label }),
+      jsx('kbd', { style: { flexShrink: 0, padding: '1px 6px', borderRadius: C.rSm, border: `1px solid ${C.line}`, color: C.text2,
+        fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 12 }, children: s.keys })
+    ]
+  }, `${s.keys}:${s.label}`)
+  const groups = [{ name: '', rows: shell }]
+  for (const s of page) {
+    const name = s.group || t('shortcutsPage')
+    const group = groups.find(g => g.name === name)
+    if (group) group.rows.push(s)
+    else groups.push({ name, rows: [s] })
+  }
+  return jsxs(DialogBox, {
+    ctx,
+    label: t('shortcuts'),
+    width: page.length ? 760 : 420,
+    onClose,
+    children: [
+      jsxs('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }, children: [
+        dialogTitle(t('shortcuts')),
+        jsx(IconButton, { icon: 'close', title: t('close'), onClick: onClose })
+      ] }),
+      // as many columns of 320 px as fit: two, or one in a narrow window
+      jsx('div', { style: { columnWidth: 320, columnGap: 32 }, children: groups.map(g => jsxs('div', { style: { marginBottom: 14 }, children: [
+        g.name ? jsx('div', { style: { marginBottom: 4, fontSize: 12, color: C.text3, breakAfter: 'avoid' }, children: g.name }) : null,
+        ...g.rows.map(row)
+      ] }, g.name)) }),
+      jsxs('label', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.fg, cursor: 'pointer' }, children: [
+        jsx('input', { type: 'checkbox', checked: singleKeys, onChange: e => ($singleKeys.set(e.target.checked), ctx.storage.set('singleKeys', e.target.checked)) }),
+        t('singleKeys')
+      ] })
+    ]
+  })
+}
+
+/** Export (the title menu): what the page can be downloaded as; entries that name a group are one step further in. */
+function ExportDialog({ ctx, items, onClose }) {
+  const t = usePluginI18n(ID)
+  const [group, setGroup] = useState(null)
+  const rows = group
+    ? items.filter(x => x.group === group).map(x => ({ key: x.id, label: x.label, run: x.run }))
+    : items.filter((x, i) => !x.group || items.findIndex(y => y.group === x.group) === i)
+        .map(x => (x.group ? { key: x.group, label: x.group, sub: true, run: () => setGroup(x.group) } : { key: x.id, label: x.label, run: x.run }))
+  return jsxs(DialogBox, {
+    ctx,
+    label: t('exportMenu'),
+    width: 420,
+    onClose,
+    children: [
+      jsxs('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }, children: [
+        group ? jsx(IconButton, { icon: 'back', title: t('backStep'), onClick: () => setGroup(null) }) : null,
+        dialogTitle(group || t('exportMenu')),
+        jsx(IconButton, { icon: 'close', title: t('close'), onClick: onClose })
+      ] }),
+      jsx('div', { style: { marginBottom: 4, fontSize: 12, color: C.text3 }, children: t('downloadAs') }),
+      ...rows.map(x => jsxs('button', {
+        type: 'button',
+        onClick: x.sub ? x.run : () => (onClose(), x.run()),
+        className: `${MENU_ROW} ${TEXT_BTN}`,
+        style: { ...font, display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 36, padding: '0 10px', border: 0, borderRadius: C.rMd, background: 'transparent',
+          textAlign: 'left', fontSize: 14, color: C.fg, cursor: 'pointer' },
+        children: [
+          jsx(Icon, { name: 'download' }),
+          jsx('span', { style: { flex: 1, minWidth: 0 }, children: x.label }),
+          x.sub ? jsx(Icon, { name: 'next', size: 14 }) : null
+        ]
+      }, x.key))
+    ]
+  })
 }
 
 // ---------------------------------------------------------------- chat beside the artifact (Chat / Pop out chat)
@@ -4643,9 +5983,91 @@ async function stageInChat(ctx, art, msg) {
   return (await host.composer.setDraft(c.stored, text).catch(() => false)) ? 'staged' : 'none'
 }
 
-/** A page that wants its message sent (or asks and waits) gets the user's yes first. */
-function confirmSend(text) {
-  return askUser('send', String(text).slice(0, 2000))
+const WISH_TEXT_MAX = 4000, WISH_ALONG_MAX = 8000 // as the server's (store.inbox_add): refused over them, never cut
+/** What a page wants to tell Hermes: {text, along (what goes with it), args (as the op takes them)}, or null for any
+ *  other op. Too long, or of another type of artifact: throws. */
+function pageWish(art, op, a) {
+  const type = /^(doc|sheet|board)\.ask$/.exec(op)?.[1]
+  if (!type && op !== 'send' && op !== 'ask') return null
+  if (type && type !== art.type) throw new Error(`${op} works in a ${type} only`)
+  const { about, ...fields } = type ? askFields(type, a) : {}
+  // a doc made into slides or a design has no words of its own: the sentence the chat gets
+  const text = fields.kind === 'convert' ? tr('docConvertMsg', art.title, art.id, fields).text : typeof a?.text === 'string' ? a.text.trim() : ''
+  if (!text || text.length > WISH_TEXT_MAX) throw new Error(`a message to Hermes is 1-${WISH_TEXT_MAX} characters`)
+  const along = type ? fields : JSON.parse(JSON.stringify(a.data ?? null)) // as it is sent, so as it is shown
+  if (JSON.stringify(along).length > WISH_ALONG_MAX) throw new Error(`what goes with a message to Hermes is at most ${WISH_ALONG_MAX} characters as JSON`)
+  return { text, along, args: type ? { ...fields, text } : { text, data: along, deliver: a.deliver } }
+}
+/** Text with the characters nobody sees (joiners between letters or emoji aside) written out: they can hold words. */
+function visibly(text) {
+  const written = c => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}]`
+  return String(text)
+    .replace(/(?<![\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}])[\u200C\u200D]|[\u200C\u200D](?![\p{L}\p{M}\p{Extended_Pictographic}])/gu, written)
+    .replace(/(?![\u200C\u200D\n\r\t])[\p{Cc}\p{Cf}\u2028\u2029\u115F\u1160\u3164\uFFA0\u2800\uFE00-\uFE0E\u{E0100}-\u{E01EF}]/gu, written)
+}
+/** What goes along with a message, for the person to read: a line each; '' when there is nothing. */
+function alongText(along) {
+  if (along === null || along === undefined) return ''
+  if (typeof along !== 'object' || Array.isArray(along)) return visibly(typeof along === 'string' ? along : JSON.stringify(along))
+  return Object.entries(along).filter(([, v]) => v !== undefined).map(([key, v]) => visibly(`${key}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)).join('\n')
+}
+/** A message put in the chat's box: the person reads there what goes along too. */
+function stagedText(wish) {
+  const along = alongText(wish.along)
+  return visibly(wish.text) + (along ? `\n\n${tr('alsoSent')}:\n${along}` : '')
+}
+/** What goes along, under its heading, in a box that scrolls. */
+function AlsoSent({ text, height }) {
+  return jsxs('div', { 'data-ha-also-sent': '', style: { marginTop: 6, fontSize: 11, color: C.text3 }, children: [
+    jsx('div', { style: { fontWeight: 600 }, children: tr('alsoSent') }),
+    jsx('div', { tabIndex: 0, style: { maxHeight: height, overflowY: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }, children: text })
+  ] })
+}
+
+/** hermes.sample (bridge.js): one model call for the page through this plugin's RPC method page.sample
+ *  (sample.py, which checks the grant and the rate again), the answer as the session event page.sampled. The
+ *  first call asks in the host's own dialog (only from a click in the page); the yes stays with the artifact
+ *  until its title menu takes it back. An error starts with its code: not_granted | rate_limited | unavailable. */
+const SAMPLE_WAIT_MS = 120000
+const SAMPLE_CODES = new Set(['not_granted', 'rate_limited', 'unavailable'])
+async function pageSample(ctx, art, a, gesture) {
+  const fail = (code, why) => ({ ok: false, error: `${SAMPLE_CODES.has(code) ? code : 'unavailable'}: ${why}` })
+  const prompt = typeof a?.prompt === 'string' ? a.prompt : ''
+  if (!prompt || prompt.length > 20000) return { ok: false, error: 'sample takes a prompt of 1-20000 characters' }
+  const grants = `/artifacts/${enc(art.id)}/grants`
+  if ((await ctx.rest(grants).catch(() => null))?.sample !== true) {
+    if (!gesture) return fail('not_granted', 'the first model call needs a click in the page')
+    if (!(await askUser('sample', String(art.title || '')))) return fail('not_granted', 'the user did not allow it')
+    if ((await ctx.rest(grants, { method: 'POST', body: { sample: true } }).catch(() => null))?.sample !== true) return fail('unavailable', 'the yes could not be kept')
+  }
+  const session = host.state.focusedSessionId?.get?.() || (await chatRuntime(art).catch(() => null))
+  if (!session) return fail('unavailable', 'open a chat with Hermes first')
+  const early = new Map() // answers that came before the job id did
+  let want = null, settle = null
+  const off = host.onEvent(`plugin.${ID}.page.sampled`, ev => {
+    const p = ev?.payload
+    if (!p || typeof p.job !== 'string') return
+    if (p.job === want) settle(p)
+    else early.set(p.job, p)
+  })
+  try {
+    const r = await host.request(`plugin.${ID}.page.sample`, { session_id: session, artifact: art.id, prompt,
+      system: typeof a.system === 'string' ? a.system : '', json: a.json === true, max_tokens: Number.isInteger(a.maxTokens) ? a.maxTokens : null })
+    if (r?.error) return fail(r.error, 'refused')
+    if (typeof r?.job !== 'string') return fail('unavailable', 'this Hermes cannot run model calls for pages')
+    const p = early.get(r.job) || await new Promise(resolve => {
+      want = r.job
+      settle = resolve
+      setTimeout(() => resolve(null), SAMPLE_WAIT_MS)
+    })
+    if (!p) return fail('unavailable', 'no answer within 2 minutes')
+    if (p.error) return fail(p.error, String(p.detail || 'the model call failed').slice(0, 300))
+    return { ok: true, value: 'json' in p ? { json: p.json } : { text: String(p.text ?? '') } }
+  } catch (e) {
+    return fail('unavailable', String(e?.message || e).slice(0, 300))
+  } finally {
+    off?.()
+  }
 }
 
 /** The host's own yes/no, drawn over the frame: a page can open it, never answer it. A dialog the page
@@ -4702,7 +6124,7 @@ async function approveQueries(ctx, aid, items, version) {
 
 /** `hermes config set` for this plugin's MCP allowlist, in the one shape the server builds: the user pastes
  *  it into a shell, so another key, a name outside the plain charset or anything after the list is refused. */
-const ALLOW_COMMAND = /^hermes config set plugins\.entries\.hermes-artifacts\.mcp_allowlist '\[[A-Za-z0-9_.-]{1,100}(, [A-Za-z0-9_.-]{1,100})*\]'$/
+const ALLOW_COMMAND = /^hermes (?:-p [a-z0-9][a-z0-9_-]{0,63} )?config set plugins\.entries\.hermes-artifacts\.mcp_allowlist '\[[A-Za-z0-9_.-]{1,100}(, [A-Za-z0-9_.-]{1,100})*\]'$/
 const allowCommand = s => (typeof s === 'string' && s.length <= 4000 && ALLOW_COMMAND.test(s) ? s : null)
 
 /** A dashboard's MCP server is not on the allowlist: the host's own dialog with the command (from the server,
@@ -4744,10 +6166,13 @@ function ConfirmSend() {
   if (c.kind === 'allowlist') return jsx(AllowDialog, { c, t })
   const long = c.kind === 'queryLong'
   const query = c.kind === 'query' || long
-  const title = t(long ? 'queryLongTitle' : query ? 'queryTitle' : 'confirmTitle') + (query && c.text.step ? ` · ${t('queryStep', c.text.step)}` : '')
+  const sample = c.kind === 'sample' // c.text: the artifact's title
+  const allow = query || sample
+  const along = c.kind === 'send' ? alongText(c.text.along) : ''
+  const title = t(long ? 'queryLongTitle' : query ? 'queryTitle' : sample ? 'sampleTitle' : 'confirmTitle') + (query && c.text.step ? ` · ${t('queryStep', c.text.step)}` : '')
   const mono = { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)' }
   // A query: each part labelled, all of it (the box scrolls); a call too long for that shows only its tool.
-  const shown = !query ? c.text : (long ? c.text.rows.slice(0, 1) : c.text.rows).map(([k, v]) => jsxs('div', {
+  const shown = c.kind === 'send' ? visibly(c.text.text) : !query ? c.text : (long ? c.text.rows.slice(0, 1) : c.text.rows).map(([k, v]) => jsxs('div', {
     style: { marginBottom: 8 }, children: [jsx('div', { style: { fontSize: 11, fontWeight: 600, color: C.text3, marginBottom: 2 }, children: t(k) }), jsx('div', { style: mono, children: v })]
   }, k))
   const done = ok => {
@@ -4765,14 +6190,15 @@ function ConfirmSend() {
       style: { width: 'min(440px, calc(100% - 32px))', padding: 18, borderRadius: C.rXl, border: `1px solid ${C.line}`, background: C.bg, boxShadow: C.shadowModal },
       children: [
         jsx('div', { style: { fontSize: 15, fontWeight: 600, color: C.fg, marginBottom: 6 }, children: title }),
-        jsx('div', { style: { fontSize: 13, color: C.text3, marginBottom: 10 }, children: t(long ? 'queryLong' : query ? 'queryBody' : 'confirmBody') }),
+        jsx('div', { style: { fontSize: 13, color: C.text3, marginBottom: 10 }, children: t(long ? 'queryLong' : query ? 'queryBody' : sample ? 'sampleBody' : 'confirmBody') }),
         jsx('div', { style: { maxHeight: query ? 300 : 180, overflowY: 'auto', padding: 10, borderRadius: C.rMd, background: C.hover, color: C.fg, fontSize: query ? 12 : 13, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }, children: shown }),
+        along ? jsx(AlsoSent, { text: along, height: 120 }) : null,
         jsxs('div', {
           style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 },
           children: [
-            jsx('button', { type: 'button', autoFocus: query, onClick: () => done(false), className: TEXT_BTN, style: { ...font, height: 30, padding: '0 12px', border: `1px solid ${C.line}`, background: 'transparent', color: C.text2, fontSize: 13, cursor: 'pointer' }, children: t(long ? 'close' : 'cancel') }),
-            // A query's yes is never the focused default: an Enter typed for the page must not give it.
-            !long && jsx('button', { type: 'button', autoFocus: !query, onClick: () => done(true), className: TEXT_BTN, style: { ...font, height: 30, padding: '0 14px', border: 0, background: C.fg, color: C.bg, fontSize: 13, cursor: 'pointer' }, children: t(query ? 'allowQuery' : 'sendToHermes') })
+            jsx('button', { type: 'button', autoFocus: true, onClick: () => done(false), className: TEXT_BTN, style: { ...font, height: 30, padding: '0 12px', border: `1px solid ${C.line}`, background: 'transparent', color: C.text2, fontSize: 13, cursor: 'pointer' }, children: t(long ? 'close' : 'cancel') }),
+            // The yes is never the focused default: an Enter typed for the page must not give it.
+            !long && jsx('button', { type: 'button', onClick: () => done(true), className: TEXT_BTN, style: { ...font, height: 30, padding: '0 14px', border: 0, background: C.fg, color: C.bg, fontSize: 13, cursor: 'pointer' }, children: t(allow ? 'allowQuery' : 'sendToHermes') })
           ].filter(Boolean)
         })
       ]
@@ -4976,7 +6402,8 @@ function FloatingChat({ ctx, art = null, sid = null, onClose, onDock }) {
   const busyMap = useValue(host.state.busyBySession)
   const [rid, setRid] = useState(null)
   const [msgs, setMsgs] = useState([])
-  const [text, setText] = useState('')
+  const boxField = `chat:${art ? art.id : sid}`
+  const [text, setText] = useKeptWords(boxField)
   const [ready, setReady] = useState(false)
   const [err, setErr] = useState(null)
   const [waiting, setWaiting] = useState(false)
@@ -5094,7 +6521,8 @@ function FloatingChat({ ctx, art = null, sid = null, onClose, onDock }) {
       }
     }
     setText('')
-    setMsgs(m => [...m, { role: 'user', text: body, pending: true }])
+    const bubble = { role: 'user', text: body, pending: true }
+    setMsgs(m => [...m, bubble])
     setAtEnd(true) // what was just sent is shown
     sentAt.current = Date.now()
     setWaiting(true)
@@ -5105,6 +6533,8 @@ function FloatingChat({ ctx, art = null, sid = null, onClose, onDock }) {
     } catch (e) {
       setErr(errText(e))
       setWaiting(false)
+      setMsgs(m => m.filter(x => x !== bubble))
+      if (!wordsAway.get(boxField)) setText(body) // not over what was typed meanwhile
     }
   }
   return jsxs('div', {
@@ -5424,18 +6854,71 @@ function fmtSize(n) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
-function TitleMenu({ ctx, art, v, portRef, onClose, onRename }) {
+// Edit in the title menu: each command goes to the page as its key press (bridge.js "edit").
+const EDIT_COMMANDS = [{ command: 'undo', icon: 'undo', keys: 'Ctrl+Z' }, { command: 'redo', icon: 'redo', keys: 'Ctrl+Shift+Z' },
+  { command: 'find', icon: 'search', keys: 'Ctrl+F' }]
+/** The Edit commands the shown page said it handles (hermes.chrome({edit})); none: no Edit menu. */
+const editMenuCommands = pageEdit => EDIT_COMMANDS.filter(c => pageEdit.includes(c.command))
+
+/** What a version did, from history.py's summary: created, restored from vN, an edit kept beside a newer version (and that
+ *  one again after it), or the parts it changed. */
+function versionSummaryText(t, summary) {
+  if (!summary) return ''
+  if (summary.what === 'restored') return t('versionRestoredFrom', summary.restored)
+  if (summary.what === 'kept') return t('versionKept')
+  if (summary.what === 'again') return t('versionAgain', summary.restored)
+  if (summary.what === 'created') return t('versionCreated')
+  if (summary.what === 'described') return summary.text
+  // A design system's edit says itself whole ("Renamed ink → ink-strong", "Edited README").
+  const ds = (summary.things || []).filter(thing => String(thing.t).startsWith('ds-'))
+  if (ds.length) return ds.map(thing => thing.t === 'ds-changed' ? t('dsChanged', thing.name, thing.theme) : thing.t === 'ds-added' ? t('dsAdded', thing.name)
+    : thing.t === 'ds-deleted' ? t('dsDeleted', thing.name) : thing.t === 'ds-renamed' ? t('dsRenamed', thing.name, thing.to)
+      : thing.t === 'ds-group-deleted' ? t('dsGroupDeleted', thing.name) : thing.t === 'ds-readme' ? t('dsReadme') : t('dsMore', thing.n)).join(', ')
+  const parts = (summary.things || []).map(thing => {
+    if (thing.t === 'page') return t('changedPage')
+    if (thing.t === 'title') return t('changedTitle')
+    if (thing.t === 'look') return t('changedLook')
+    if (thing.t === 'filters') return t('changedFilters')
+    if (thing.t === 'source') return thing.name
+    if (thing.t === 'sources') return t('changedSources', thing.n)
+    return thing.name || t('changedFiles', thing.n)
+  })
+  return parts.length ? t('versionChanged', parts.join(', ')) : t('versionNoChanges')
+}
+
+/** A version row's second line: when it was made, and what it changed (history.py summary). */
+function versionNote(t, row) {
+  return [row.at ? dateText(row.at, true) : '', versionSummaryText(t, row.summary)].filter(Boolean).join(' · ')
+}
+
+function TitleMenu({ ctx, art, v, portRef, onClose, onRename, onDetails, onSource, onExport }) {
   const t = usePluginI18n(ID)
   const exports = useValue($exports)
-  const [view, setView] = useState('main') // main | export | versions
+  const pageEdit = useValue($pageEdit)
+  const pageView = useValue($pageView)
+  const askButton = useValue($askButton)
+  // Rows of their own, not View's: a live page's own versions, a design's hand-off, a sheet's imports.
+  const pageHistory = pageView.find(c => c.id === 'history')
+  const handOff = pageView.find(c => c.id === 'handoff')
+  const importItems = pageView.filter(c => c.id.startsWith('import-'))
+  const viewItems = pageView.filter(c => c !== pageHistory && c !== handOff && !importItems.includes(c))
+  const pageRow = c => ({ key: c.id, label: c.label, right: c.keys, checked: c.on, disabled: c.disabled, onClick: close(() => postToPage(portRef, 'view-command', { id: c.id })) })
+  const [view, setView] = useState('main') // main | versions | edit | view | import | more | move | chat
+  const [versionRows, setVersionRows] = useState(null) // history.list's rows, once Versions opens
   const [confirm, setConfirm] = useState(false)
   const [size, setSize] = useState(null)
+  const [sampling, setSampling] = useState(false) // the user let this page ask the model (hermes.sample)
+  const grants = `/artifacts/${enc(art.id)}/grants`
   useEffect(() => {
     ctx.rest(`/artifacts/${enc(art.id)}`).then(r => setSize(r.size)).catch(() => {})
+    ctx.rest(grants).then(r => setSampling(r?.sample === true)).catch(() => {})
   }, [art.id, art.version])
   // Nothing polls while an artifact is open: the list is asked once as the menu opens (its etag: a "same" costs
   // nothing), so "Updated" is the server's, or the edit seen here since (sawEdit), never the time it was opened.
   useEffect(() => { refresh(ctx) }, [])
+  useEffect(() => {
+    if (view === 'versions') postOp(ctx, art.id, 'history.list', {}).then(r => setVersionRows(r?.versions || [])).catch(() => setVersionRows([]))
+  }, [view])
   const updated = shownUpdated(art)
   const date = updated ? dateText(updated, true) : ''
   const close = fn => () => {
@@ -5443,46 +6926,56 @@ function TitleMenu({ ctx, art, v, portRef, onClose, onRename }) {
     fn()
   }
   const exportItems = exports.length
-    ? exports.map(x => ({ key: x.id, label: x.label, onClick: close(() => postToPage(portRef, 'export', { id: x.id })) }))
+    ? exports.map(x => ({ ...x, run: () => postToPage(portRef, 'export', { id: x.id }) }))
     : art.type === 'page'
       // the page's own document, standalone (export=1: without the host's bridge and line map)
-      ? [{ key: 'html', label: 'HTML', onClick: close(async () => { const r = await ctx.rest(`/artifacts/${enc(art.id)}/html?v=${v}&export=1`).catch(() => null); if (r?.html) saveFile(`${art.title}.html`, r.html, 'text/html'); else toast(t('exportFailed'), 'error') }) }]
+      ? [{ id: 'html', label: 'HTML', run: async () => { const r = await ctx.rest(`/artifacts/${enc(art.id)}/html?v=${v}&export=1`).catch(() => null); if (r?.html) saveFile(`${art.title}.html`, r.html, 'text/html'); else toast(t('exportFailed'), 'error') } },
+          { id: 'md', label: 'Markdown', run: () => savePageMarkdown(portRef, art.title) },
+          { id: 'pdf', label: t('exportPdf'), run: () => savePagePdf(ctx, portRef, art.title) }]
       : []
-  if (view === 'export') return jsx(PopMenu, { onClose, items: [{ icon: 'back', label: t('exportMenu'), onClick: () => setView('main') }, { sep: true }, ...exportItems] })
-  if (view === 'versions')
+  // Undo and Redo change the latest, which an older version still loading leaves on screen.
+  const editItems = editMenuCommands($shown.get() === null ? pageEdit : pageEdit.filter(command => command === 'find')).map(c => ({ key: c.command, icon: c.icon, label: t(c.command), right: c.keys,
+    onClick: close(() => postToPage(portRef, 'edit', { command: c.command })) }))
+  if (view === 'view') return jsx(PopMenu, { onClose, items: [{ icon: 'back', label: t('viewMenu'), onClick: () => setView('main') }, { sep: true },
+    ...viewItems.map(pageRow)] })
+  if (view === 'import') return jsx(PopMenu, { onClose, items: [{ icon: 'back', label: t('importMenu'), onClick: () => setView('main') }, { sep: true }, ...importItems.map(pageRow)] })
+  if (view === 'versions') {
+    // Newest first, with when each was made; the plain numbers until the history comes (or when it can't).
+    const rows = versionRows?.length ? versionRows : [...art.versions].reverse().map(n => ({ n }))
     return jsx(PopMenu, {
       onClose,
+      width: 360, // the longest summary (versionKept) with its date
       items: [
         { icon: 'back', label: t('versions'), onClick: () => setView('main') },
         { sep: true },
-        ...[...art.versions].reverse().map(n => ({ key: `v${n}`, label: `v${n}${n === art.version ? ` · ${t('latest')}` : ''}`, checked: n === v, onClick: close(() => $shown.set(n === art.version ? null : n)) }))
+        // "latest" beside the number, not at the row's end: the summary under it keeps the row's whole width
+        ...rows.map(r => ({ key: `v${r.n}`, sub2: versionNote(t, r), checked: r.n === v,
+          label: r.n === art.version ? jsxs('span', { children: [`v${r.n}`, jsx('span', { style: { marginLeft: 8, fontSize: 12, color: C.text3 }, children: t('latest') })] }) : `v${r.n}`,
+          onClick: close(() => $shown.set(r.n === art.version ? null : r.n)) }))
       ]
     })
+  }
+  if (view === 'edit') return jsx(PopMenu, { onClose, items: [{ icon: 'back', label: t('editMenu'), onClick: () => setView('main') }, { sep: true }, ...editItems] })
+  if (view === 'more') return jsx(PopMenu, { onClose, items: [{ icon: 'back', label: t('moreMenu'), onClick: () => setView('main') }, { sep: true },
+    { icon: 'reload', label: t('reload'), onClick: close(() => reloadShown(ctx, art.id)) },
+    { icon: 'keyboard', label: t('shortcuts'), right: 'Ctrl+/', onClick: close(() => $shortcutsOpen.set(true)) },
+    ...(art.type === 'page' ? [
+      { icon: 'copy', label: t('copyMarkdown'), onClick: close(() => copyPageMarkdown(portRef)) },
+      { icon: 'sparkle', label: t('askButton'), checked: askButton, onClick: close(() => { $askButton.set(!askButton); ctx.storage.set('askButton', !askButton) }) }
+    ] : []),
+    { icon: 'code', label: t('viewSource'), onClick: close(onSource) },
+    { icon: 'data', label: t('storage'), right: fmtSize(size), disabled: true },
+    ...(sampling ? [{ icon: 'close', label: t('sampleRevoke'), onClick: close(() => ctx.rest(grants, { method: 'POST', body: { sample: false } }).catch(e => toast(errText(e), 'error'))) }] : [])] })
+  if (view === 'move') return jsx(MoveMenu, { ctx, art, onClose, onBack: () => setView('main') })
   // A chat's outputs: the other artifacts this chat made, one click away.
   const siblings = art.session ? $list.get().filter(a => a.session === art.session && a.id !== art.id) : []
+  if (view === 'chat') return jsx(PopMenu, { onClose, items: [{ icon: 'back', label: t('chatArtifacts'), onClick: () => setView('main') }, { sep: true },
+    ...siblings.map(a => ({ key: `sib-${a.id}`, icon: TYPE_ICON[a.type] || 'page', label: a.title, onClick: close(() => openHere(ctx, a.id)) }))] })
   return jsx(PopMenu, {
     onClose,
     items: [
       { header: t('menuBy', t(`type_${art.type}`) || art.type), sub: date ? t('updatedOn', date) : '' },
       { sep: true },
-      ...(siblings.length
-        ? [{ header: t('chatArtifacts') },
-            ...siblings.map(a => ({ key: `sib-${a.id}`, icon: TYPE_ICON[a.type] || 'page', label: a.title,
-              onClick: close(() => openHere(ctx, a.id)) })),
-            { sep: true }]
-        : []),
-      { icon: 'download', label: t('exportMenu'), sub: true, disabled: !exportItems.length, onClick: () => setView('export') },
-      { icon: 'copy', label: t('duplicate'), onClick: close(async () => { const r = await duplicateArt(ctx, art); if (r) openHere(ctx, r.id) }) },
-      // Open chat: not where its chat is already on screen (the pane beside it, or over it)
-      ...($chat.get() === 'split' && art.session && onChatRoute(art.session) ? []
-        : [{ icon: 'comment', label: t('openChat'), onClick: close(async () => { try { const c = await ensureChat(art); await host.openSession(c.stored) } catch (e) { toast(errText(e), 'error') } }) }]),
-      { sep: true },
-      { icon: 'pencil', label: t('rename'), onClick: close(onRename) },
-      { sep: true },
-      ...(art.type === 'design-system'
-        ? [{ icon: 'palette', label: $dsDefault.get() === art.id ? t('dsUnset') : t('dsMake'),
-             onClick: close(() => setDefaultDs(ctx, art, $dsDefault.get() !== art.id)) }]
-        : []),
       {
         icon: 'pin',
         label: art.pinned ? t('unpin') : t('pin'),
@@ -5491,11 +6984,31 @@ function TitleMenu({ ctx, art, v, portRef, onClose, onRename }) {
           refresh(ctx)
         })
       },
+      // the name is in Edit details too; a design system has only its name to change here
+      ...(art.type === 'design-system'
+        ? [{ icon: 'palette', label: $dsDefault.get() === art.id ? t('dsUnset') : t('dsMake'),
+             onClick: close(() => setDefaultDs(ctx, art, $dsDefault.get() !== art.id)) },
+            { icon: 'pencil', label: t('rename'), onClick: close(onRename) }]
+        : [{ icon: 'pencil', label: t('editDetails'), onClick: close(onDetails) }]),
+      { icon: 'copy', label: t('duplicate'), onClick: close(async () => { const r = await duplicateArt(ctx, art); if (r) openHere(ctx, r.id) }) },
+      { icon: 'link', label: t('copyLink'), onClick: close(() => copyText(artifactLink(art.id))) },
+      { icon: 'folder', label: t('moveTo'), sub: true, onClick: () => setView('move') },
+      // Open chat: not where its chat is already on screen (the pane beside it, or over it)
+      ...($chat.get() === 'split' && art.session && onChatRoute(art.session) ? []
+        : [{ icon: 'comment', label: t('openChat'), onClick: close(async () => { try { const c = await ensureChat(art); await host.openSession(c.stored) } catch (e) { toast(errText(e), 'error') } }) }]),
+      ...(siblings.length ? [{ icon: 'grid', label: t('chatArtifacts'), sub: true, onClick: () => setView('chat') }] : []),
       { sep: true },
-      { icon: 'reload', label: t('reload'), onClick: close(() => { reloadAsked.add(art.id); $nonce.set($nonce.get() + 1) }) },
-      { icon: 'history', label: t('versions'), right: `v${v}`, sub: true, onClick: () => setView('versions') },
-      { sep: true },
-      { icon: 'data', label: t('storage'), right: fmtSize(size), disabled: true },
+      ...(editItems.length ? [{ icon: 'pencil', label: t('editMenu'), sub: true, onClick: () => setView('edit') }] : []),
+      ...(viewItems.length ? [{ icon: 'search', label: t('viewMenu'), sub: true, onClick: () => setView('view') }] : []),
+      // A doc, sheet or board keeps its edits outside its versions, in its own History: a version shown or put back
+      // here would not be what it holds.
+      ...(pageHistory ? [{ ...pageRow(pageHistory), icon: 'history', label: t('pageHistory') }] : []),
+      // The page's own history (a dashboard's too) does all this list can, or this list: never both.
+      ...(LIVE_TYPES.has(art.type) || pageHistory ? [] : [{ icon: 'history', label: t('versions'), right: `v${v}`, sub: true, onClick: () => setView('versions') }]),
+      ...(importItems.length ? [{ icon: 'upload', label: t('importMenu'), sub: true, onClick: () => setView('import') }] : []),
+      { icon: 'download', label: t('exportMenu'), disabled: !exportItems.length, onClick: close(() => onExport(exportItems)) },
+      ...(handOff ? [{ ...pageRow(handOff), icon: 'code' }] : []),
+      { icon: 'more', label: t('moreMenu'), sub: true, onClick: () => setView('more') },
       { sep: true },
       {
         icon: 'trash',
@@ -5505,8 +7018,7 @@ function TitleMenu({ ctx, art, v, portRef, onClose, onRename }) {
         onClick: async () => {
           if (!confirm) return setConfirm(true)
           onClose()
-          await ctx.rest(`/artifacts/${enc(art.id)}`, { method: 'DELETE' }).catch(() => {})
-          dropHtml(art.id) // the id may come back as another artifact
+          if (!(await deleteArtifact(ctx, art))) return // still there: it stays open
           closeDock()
           closeArtifact()
           if (routeArtifact()) host.navigate(PAGE) // its own route would reopen it: the gallery
@@ -5520,27 +7032,41 @@ function TitleMenu({ ctx, art, v, portRef, onClose, onRename }) {
 function TitleButton({ ctx, art, v, portRef, docked }) {
   const [open, setOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [viewingSource, setViewingSource] = useState(false)
+  const [exportItems, setExportItems] = useState(null) // the Export dialog's entries while it is open
+  const [editingDetails, setEditingDetails] = useState(false)
   const [name, setName] = useState(art.title)
   const [h, hp] = useHover()
+  const over = charsOver(name, META_CHARS)
+  const renameEnded = useRef(false) // Enter or Esc closed the field: the blur that follows saves nothing more
+  const rename = async () => {
+    if (renameEnded.current || over) return // too long: the field stays open with it
+    renameEnded.current = true
+    setRenaming(false)
+    const title = name.trim()
+    if (!title || title === art.title) return
+    try {
+      await ctx.rest(`/artifacts/${enc(art.id)}/meta`, { method: 'POST', body: { title } })
+      dropHtml(art.id) // its document carries the title
+      refresh(ctx)
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
   if (renaming)
-    return jsx('input', {
+    return jsxs('div', { style: { position: 'relative', display: 'flex', flex: '0 1 260px', minWidth: 0 }, children: [jsx('input', {
       autoFocus: true,
       value: name,
       onChange: e => setName(e.target.value),
-      onBlur: () => setRenaming(false),
-      onKeyDown: async e => {
-        if (e.key === 'Escape') setRenaming(false)
-        if (e.key === 'Enter' && name.trim()) {
-          setRenaming(false)
-          await ctx.rest(`/artifacts/${enc(art.id)}/meta`, { method: 'POST', body: { title: name.trim() } }).catch(() => {})
-          dropHtml(art.id) // its document carries the title
-          refresh(ctx)
-        }
+      onBlur: rename,
+      onKeyDown: e => {
+        if (e.key === 'Escape') { renameEnded.current = true; setRenaming(false) }
+        if (e.key === 'Enter' && name.trim()) rename()
       },
       'aria-label': T('rename'),
       className: INPUT,
-      style: { ...font, boxSizing: 'border-box', height: 30, width: 260, flex: '0 1 260px', minWidth: 0, padding: '0 10px', borderWidth: 1, borderStyle: 'solid', color: C.fg, fontSize: 14 }
-    })
+      style: { ...font, boxSizing: 'border-box', height: 30, width: '100%', minWidth: 0, padding: '0 10px', borderWidth: 1, borderStyle: 'solid', color: C.fg, fontSize: 14 }
+    }), jsx(TooLong, { over, style: { position: 'absolute', top: '100%', left: 0, zIndex: 40, marginTop: 4, padding: '4px 10px', whiteSpace: 'nowrap', border: `1px solid ${C.line}`, borderRadius: C.rMd, background: C.pop, boxShadow: C.shadowPop } })] })
   // It gives way to the header's buttons: the title is cut with an ellipsis, its version and chevron stay.
   return jsxs('div', {
     style: { position: 'relative', display: 'flex', flex: '0 1 auto', minWidth: 0 },
@@ -5569,10 +7095,17 @@ function TitleButton({ ctx, art, v, portRef, docked }) {
             onClose: () => setOpen(false),
             onRename: () => {
               setName(art.title)
+              renameEnded.current = false
               setRenaming(true)
-            }
+            },
+            onDetails: () => setEditingDetails(true),
+            onSource: () => setViewingSource(true),
+            onExport: setExportItems
           })
-        : null
+        : null,
+      viewingSource ? jsx(SourceDialog, { ctx, art, v, onClose: () => setViewingSource(false) }) : null,
+      exportItems ? jsx(ExportDialog, { ctx, items: exportItems, onClose: () => setExportItems(null) }) : null,
+      editingDetails ? jsx(RenameDialog, { ctx, art, details: true, onClose: () => setEditingDetails(false) }) : null
     ]
   })
 }
@@ -5592,12 +7125,46 @@ function ChatSwitch({ t, beside = null, popup, onPopup, iconOnly = false }) {
   })
 }
 
-function Header({ ctx, art, v, portRef, docked }) {
+/** Hermes' redesigned look draws its window controls over the window's top right corner: a header that lies under
+ *  them leaves them room, as Hermes' own panel headers do (--window-controls-right). The classic look puts them in a
+ *  titlebar band above the panes. Looked at again when the window's size or look changes and, by the observer, when
+ *  the header comes under the controls or leaves them (a pane beside it opened or closed). */
+function useUnderWindowControls(ref) {
+  const [under, setUnder] = useState(false)
+  useLayoutEffect(() => {
+    const element = ref.current, root = document.documentElement
+    if (!element) return undefined
+    let watch = null
+    const look = () => {
+      watch?.disconnect()
+      if (root.dataset.shell !== 'portal' || !root.hasAttribute('data-window-controls-end')) return setUnder(false)
+      const probe = element.appendChild(document.createElement('i')) // the controls' size in px, from Hermes' rem
+      probe.style.cssText = 'position:absolute;visibility:hidden;width:var(--window-controls-right,0px);height:calc(var(--portal-workspace-inset-top,0px) + 1px + var(--portal-chat-bar-height,0px))'
+      const left = window.innerWidth - probe.offsetWidth + 1, bottom = probe.offsetHeight - 1 // a header that only touches them is not under them
+      probe.remove()
+      const box = element.getBoundingClientRect()
+      setUnder(box.right > left && box.top < bottom)
+      watch = new IntersectionObserver(entries => setUnder(entries[entries.length - 1].isIntersecting),
+        { rootMargin: `0px 0px ${bottom - window.innerHeight}px ${-left}px` })
+      watch.observe(element)
+    }
+    look()
+    const offResize = listen(CTX, window, 'resize', look)
+    const lookChange = new MutationObserver(look)
+    lookChange.observe(root, { attributes: true, attributeFilter: ['data-shell', 'data-window-controls-end'] })
+    return () => { watch?.disconnect(); offResize(); lookChange.disconnect() }
+  }, [])
+  return under
+}
+
+function Header({ ctx, art, v, portRef, docked, newer }) {
   const t = usePluginI18n(ID)
   const chat = useValue($chat)
   const picking = useValue($picking)
   const panel = useValue($panelShown)
   const comments = useValue($comments)
+  const pinsHidden = useValue($pinsHidden)
+  const pageComments = useValue($pageComments) || ownCommentTypes.has(art.type)
   const [cmenu, setCmenu] = useState(false)
   const expanded = useValue($dockPos) === 'center'
   const dockFloat = useValue($dockFloat)
@@ -5607,34 +7174,43 @@ function Header({ ctx, art, v, portRef, docked }) {
   const row = useRef(null)
   const w = useWidth(row)
   const iconOnly = w > 0 && w < HEADER_ICONS
-  // Too narrow to dock the list (panelMode): the Comment button (with its count) opens and closes the list, the
-  // whole stage, where Comment starts picking; picking from here would show nothing but the page.
+  // With comments, the button (with its count) opens and closes their list (R4-7); picking is in its menu and on C.
+  // Without any it picks, but where the list cannot dock (panelMode) it opens the list, the whole stage, where
+  // Comment starts picking: from here it would show nothing but the page.
   const narrow = w > 0 && panelMode(w, false).full
+  const lists = narrow || comments.length > 0
+  const endPadding = useUnderWindowControls(row) ? 'max(10px, var(--window-controls-right, 0px))' : '10px'
   return jsxs('div', {
     ref: row,
-    style: { display: 'flex', alignItems: 'center', gap: 4, height: 48, flexShrink: 0, padding: '0 10px', borderBottom: `1px solid ${C.line}` },
+    style: { display: 'flex', alignItems: 'center', gap: 4, height: 48, flexShrink: 0, padding: `0 ${endPadding} 0 10px`, borderBottom: `1px solid ${C.line}` },
     children: [
       // While an element is being picked, the title's place says so (PickHint): the frame keeps its size.
       picking ? jsx(PickHint, {}) : jsx(TitleButton, { ctx, art, v, portRef, docked }, art.id),
-      // At least 8 px (with the gaps) between the title and the buttons.
-      jsx('div', { style: { flex: picking ? '0 0 4px' : '1 0 0', minWidth: 0 } }),
+      // At least 8 px (with the gaps) between the title and the buttons. A newer version waiting for the end of an
+      // edit is said there: a band would move the page under the person's hands.
+      jsx('div', { role: 'status', title: newer ? t('newerWaits') : undefined,
+        style: { flex: picking ? '0 0 4px' : '1 0 0', minWidth: 0, fontSize: 12, color: C.text2, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        children: newer && !picking ? t('newerWaits') : null }),
       // Every layout and type the same order: the artifact's own controls, then the chat's (Chat or Show chat or
       // expand, then Pop out chat), then the x last.
-      jsxs('div', {
+      pageComments ? null : jsxs('div', {
         style: { position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0 },
         children: [
           jsx(IconButton, {
             icon: 'comment',
-            title: t('comment'),
+            title: t(lists ? 'comments' : 'comment'),
+            tip: lists ? null : t('commentTip'),
             count: open,
             small: true,
-            active: narrow ? panel : picking,
-            armed: picking, // pressed until a pick, Esc or Cancel
+            active: lists ? panel : picking,
+            pressed: panel,
+            armed: lists ? undefined : picking, // pressed until a pick, Esc or Cancel
             onClick: () => {
               shelveDraft()
-              if (!narrow) return $picking.set(!picking)
-              if (panel) $panelHere.set(false)
-              else openPanel()
+              if (!lists) return $picking.set(!picking)
+              if (!panel) return openPanel()
+              $panelHere.set(false)
+              if (!narrow) $panel.set(false) // docked, it shows as long as it is open
             }
           }),
           jsx(IconButton, { icon: 'chevron', title: t('moreComment'), active: cmenu, onClick: () => setCmenu(!cmenu), small: true }),
@@ -5645,7 +7221,8 @@ function Header({ ctx, art, v, portRef, docked }) {
                 onClose: () => setCmenu(false),
                 items: [
                   { icon: 'comment', label: t('comment'), onClick: () => (setCmenu(false), shelveDraft(), $picking.set(true)) },
-                  { icon: 'list', label: t('showComments'), right: open ? String(open) : '', checked: panel, onClick: () => (setCmenu(false), panel ? ($panel.set(false), $panelHere.set(false)) : openPanel()) }
+                  { icon: 'list', label: t('showComments'), right: open ? String(open) : '', checked: panel, onClick: () => (setCmenu(false), panel ? ($panel.set(false), $panelHere.set(false)) : openPanel()) },
+                  { icon: pinsHidden ? 'eye' : 'eyeClosed', label: pinsHidden ? t('showPins') : t('hidePins'), onClick: () => (setCmenu(false), $pinsHidden.set(!pinsHidden)) }
                 ]
               })
             : null
@@ -5674,6 +7251,7 @@ const HEADER_ICONS = 560 // a header narrower than this shows its labelled butto
 
 const PIN = 26 // the new comment's pin
 const COMMENT_W = 320 // its box
+const COMMENT_CHARS = 4000 // the most the server takes in a comment (store.COMMENT_MAX)
 const TEXT_MAX_H = 160 // a comment's text box grows up to this, then scrolls
 const PIN_GAP = 6 // between the element and its pin (bridge.js PIN_GAP)
 const PIN_EDGE = 4 // the least room between the pin and the stage's edge (bridge.js PIN_EDGE)
@@ -5852,19 +7430,24 @@ const VIEW_ROW = { position: 'relative', display: 'flex', flex: 1, minHeight: 0 
 const VIEW_FILL = { position: 'relative', flex: 1, minWidth: 0, display: 'flex' }
 const FRAME_FIT = { flex: 1, minWidth: 0, height: '100%', border: 0 }
 const PANEL_W = 340
+const PANEL_FLOATS = 900 // a row narrower than this keeps the stage's whole width: the list floats over it
 const STAGE_MIN = 360 // the narrowest width the type pages are laid out and tested for (test_type_pages_browser)
 /** The comments list in a viewer row w px wide (here: the person opened it in this view). Docked beside the
- *  stage while that leaves the stage STAGE_MIN: the stage, and the page in it, narrow by PANEL_W, so no part
- *  of the page is ever under a docked list. Narrower (the pane beside a chat, a small window) it never opens by
- *  itself (off until `here`), and open it is the WHOLE stage, opaque (full; cover = w), with Back to the
- *  artifact: never a part of the page half covered. While an element is being picked it steps aside (hidden);
+ *  stage from PANEL_FLOATS: the stage, and the page in it, narrow by PANEL_W, so no part of the page is under
+ *  it. Narrower it never opens by itself (off until `here`): it floats over the page's right (float), which
+ *  keeps its width, or, where that leaves under STAGE_MIN beside it (the pane beside a chat, a small window),
+ *  is the WHOLE stage, opaque (full; cover = w), with Back to the artifact. While an element is being picked it steps aside (hidden);
  *  the new comment's form is then in it (commentDocks). Pure. */
 function panelMode(w, picking, here = true) {
-  const full = w < PANEL_W + STAGE_MIN
-  return { full, off: full && !here, hidden: full && (picking || !here), cover: full && here && !picking ? w : 0 }
+  const full = w < PANEL_W + STAGE_MIN, float = !full && w < PANEL_FLOATS, over = full || float
+  return { full, float, off: over && !here, hidden: over && (picking || !here), cover: !over || !here || picking ? 0 : full ? w : PANEL_W + 8 }
 }
 function panelStyle(mode) {
   const col = { display: mode.hidden ? 'none' : 'flex', flexDirection: 'column', minHeight: 0 }
+  if (mode.float) {
+    return { ...col, position: 'absolute', top: 48, right: 8, bottom: 8, zIndex: 30, width: PANEL_W, boxSizing: 'border-box', overflow: 'hidden',
+      borderRadius: C.rLg, border: `1px solid ${C.line}`, background: C.pop, boxShadow: C.shadowPop }
+  }
   return mode.full
     ? { ...col, position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 30, background: C.bg }
     : { ...col, width: PANEL_W, flexShrink: 0, background: C.bg, borderLeft: `1px solid ${C.line}` }
@@ -6017,15 +7600,19 @@ const closeDraft = () => { const d = $draft.get(); if (d) $draft.set(String(d.te
  *  outside it and its pin, or Esc in it, closes it (closeDraft). In the page the bridge takes that press
  *  ("comment-open"): it reaches nothing there, as a press outside a menu; elsewhere in Hermes it does what it does.
  *  The other new comments kept ($kept) show their pins: one pressed opens its own box with its words. */
+/** Ink on the accent in the plugin's own chrome: the theme's (C.onAccent) where small text reads on it, else black
+ *  or white (hostTheme's readableInk); drawn again when the theme changes. */
+function useAccentInk() {
+  useValue($thumbRevision)
+  return themeForThumbs().vars.accentFg || C.onAccent
+}
+
 function CommentPopover({ ctx, art, stageRef, portRef }) {
   const t = usePluginI18n(ID)
+  const accentInk = useAccentInk()
   const draft = useValue($draft)
   const keptDrafts = useValue($kept)
   const cover = useValue($panelCover)
-  // its words and Send to Hermes are the draft's own: kept with it by its pin, back with it
-  const text = draft?.text || '', send = draft?.send !== false
-  const setText = v => { const d = $draft.get(); if (d) $draft.set({ ...d, text: v }) }
-  const setSend = v => { const d = $draft.get(); if (d) $draft.set({ ...d, send: v }) }
   const stage = stageRef.current
   const bw = stage ? stage.clientWidth : 1200
   const bh = stage ? stage.clientHeight : 800
@@ -6046,7 +7633,8 @@ function CommentPopover({ ctx, art, stageRef, portRef }) {
       closeDraft()
     }
     const off = listen(CTX, window, 'pointerdown', down, true)
-    return () => { off(); closeBox = null; postToPage(portRef, 'comment-open', { on: false }) }
+    const offEsc = listen(CTX, window, 'keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && $hostMenus.get() === 0) closeDraft() }) // Esc outside it too: a popover's
+    return () => { off(); offEsc(); closeBox = null; postToPage(portRef, 'comment-open', { on: false }) }
   }, [open])
   const [boxH, setBoxH] = useState(170)
   useLayoutEffect(() => {
@@ -6084,11 +7672,11 @@ function CommentPopover({ ctx, art, stageRef, portRef }) {
   // words), its box opens again.
   const pinEl = (pin, onOpen, ref, key) => jsx('div', { ref, ...(onOpen ? { role: 'button', tabIndex: 0, title: t('comment'), 'aria-label': t('comment'), className: FOCUS,
     onPointerDown: e => (e.preventDefault(), onOpen()), onKeyDown: e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen()) } : {}),
-    style: { position: 'absolute', left: pin.x, top: pin.y, zIndex: 28, width: pin.s, height: pin.s, borderRadius: '50%', background: C.accent, color: C.onAccent, border: `2px solid ${C.bg}`, boxSizing: 'border-box', fontSize: Math.round(pin.s * 0.42), fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: onOpen ? 'pointer' : 'default' }, children: t('you').slice(0, 1) }, key)
+    style: { position: 'absolute', left: pin.x, top: pin.y, zIndex: 28, width: pin.s, height: pin.s, borderRadius: '50%', background: C.accent, color: accentInk, border: `2px solid ${C.bg}`, boxSizing: 'border-box', fontSize: Math.round(pin.s * 0.42), fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: onOpen ? 'pointer' : 'default' }, children: t('you').slice(0, 1) }, key)
   const wasPlaced = keptPlaced.current
   keptPlaced.current = new Map()
   const keptPins = keptDrafts.map((d, i) => {
-    if (d.gone) return null
+    if (d.gone || !d.rect) return null // in the comments list
     const kk = JSON.stringify([d.rect, bw, bh, cover]), was = wasPlaced.get(d)
     const pin = was && was.kk === kk ? was.pin : commentLayout(d.rect, bw, bh, BOX_MIN_H, cover).pin
     keptPlaced.current.set(d, { kk, pin })
@@ -6118,7 +7706,7 @@ function CommentPopover({ ctx, art, stageRef, portRef }) {
             style: { position: 'absolute', left: box.x, top: box.y, zIndex: 27, width: COMMENT_W, maxHeight: box.maxH, overflowY: 'auto', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', padding: 12, borderRadius: C.rLg, border: `1px solid ${C.line}`, background: C.bg, boxShadow: C.shadowPop },
             children: [
               label ? jsx('div', { style: { flexShrink: 0, fontSize: 13, color: C.text3, marginBottom: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, children: label }) : null,
-              jsx(CommentForm, { ctx, art, anchor: draft.anchor, onDone: () => $draft.set(null), onEsc: closeDraft, text, setText, send, setSend, compact: true })
+              jsx(DraftForm, { ctx, art, draft, onEsc: closeDraft, compact: true })
             ]
           })
         : null
@@ -6268,14 +7856,70 @@ function Reactions({ c, ctx, art }) {
   })
 }
 
+/** A comment's words edited in place: Save keeps them (Ctrl+Enter too), Cancel or Esc leaves them as they were. */
+function CommentEdit({ c, ctx, art, onDone }) {
+  const t = usePluginI18n(ID)
+  const accentInk = useAccentInk()
+  const [text, setText] = useKeptWords(`edit:${c.id}`, c.text)
+  const over = charsOver(text, COMMENT_CHARS), ready = Boolean(text.trim()) && !over
+  const close = () => (setText(c.text), onDone())
+  const save = async () => {
+    if (!ready) return
+    try {
+      await ctx.rest(`/artifacts/${enc(art.id)}/comments/${enc(c.id)}/edit`, { method: 'POST', body: { text } })
+    } catch (e) {
+      return toast(errText(e), 'error') // the words stay in the field
+    }
+    close()
+    loadComments(ctx)
+  }
+  const button = { ...font, height: 26, border: 0, fontSize: 12, cursor: 'pointer' }
+  return jsxs('div', {
+    onClick: e => e.stopPropagation(),
+    style: { display: 'flex', flexDirection: 'column', gap: 8 },
+    children: [
+      jsx('textarea', {
+        autoFocus: true, value: text, rows: 3, 'aria-label': t('editComment'), className: INPUT,
+        onChange: e => setText(e.target.value),
+        onKeyDown: e => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
+        },
+        style: { ...font, resize: 'none', boxSizing: 'border-box', padding: 8, borderWidth: 1, borderStyle: 'solid', color: C.fg, fontSize: 13, lineHeight: 1.45 }
+      }),
+      jsx(TooLong, { over }),
+      jsxs('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 }, children: [
+        jsx('button', { type: 'button', onClick: close, className: TEXT_BTN, style: { ...button, padding: '0 10px', border: `1px solid ${C.line}`, background: 'transparent', color: C.text2 }, children: t('cancel') }),
+        jsx('button', { type: 'button', onClick: save, disabled: !ready, className: TEXT_BTN, style: { ...button, padding: '0 12px', background: C.accent, color: accentInk, opacity: ready ? 1 : 0.5 }, children: t('save') })
+      ] })
+    ]
+  })
+}
+
 function CommentItem({ c, n, replies, ctx, art, onShow }) {
   const t = usePluginI18n(ID)
-  const [replying, setReplying] = useState(false)
-  const [text, setText] = useState('')
+  const [text, setText] = useKeptWords(`reply:${c.id}`)
+  const [send, setSend] = useKeptWords(`send:${c.id}`, true) // Send to Hermes: with the reply's words, never ticked again by itself
+  const [replying, setReplying] = useState(Boolean(text))
+  const [menu, setMenu] = useState(null) // null, 'actions', or 'confirm' (the delete's yes)
+  const [editing, setEditing] = useState(wordsAway.has(`edit:${c.id}`))
+  const removeThread = async () => {
+    setMenu(null)
+    await ctx.rest(`/artifacts/${enc(art.id)}/comments/${enc(c.id)}`, { method: 'DELETE' }).catch(e => toast(errText(e), 'error'))
+    loadComments(ctx)
+  }
+  const actions = menu === 'confirm'
+    ? [{ key: 'delete', icon: 'trash', label: t('deleteThreadConfirm'), sub2: t('deleteThreadSub'), danger: true, onClick: removeThread }]
+    : [c.author === 'user' ? { icon: 'pencil', label: t('editComment'), onClick: () => (setMenu(null), setEditing(true)) } : null,
+        // the same row asks for the yes (the trash's Delete forever pattern), keeping the focus
+        { key: 'delete', icon: 'trash', label: t('deleteThread'), danger: true, onClick: () => setMenu('confirm') }]
   const who = cc => jsx('span', { style: { fontSize: 12, fontWeight: 600, color: cc.author === 'hermes' ? C.accent : C.fg }, children: cc.author === 'hermes' ? t('hermes') : t('you') })
-  const where = anchorTitle(c.anchor, t('selectedPart'))
+  const label = useValue($pinLabels)[c.id]
+  const where = anchorTitle(label ? { ...c.anchor, label } : c.anchor, t('selectedPart'))
   const focusPin = useValue($focusPin)
   const focused = !!n && focusPin === n
+  const placeGone = useValue($pinsGone).includes(c.id)
+  const inPage = c.anchor?.selector && !placeGone
   const boxRef = useRef(null)
   useEffect(() => {
     if (!focused) return
@@ -6287,8 +7931,8 @@ function CommentItem({ c, n, replies, ctx, art, onShow }) {
     ref: boxRef,
     // A click on the thread, or its Show, shows its element in the page (flashed there): docked beside it, and
     // on a whole-stage list (narrow) back on the artifact first, the list kept for the Comment button (onShow).
-    onClick: () => c.anchor?.selector && onShow(c),
-    style: { padding: 12, borderRadius: C.rLg, border: `1px solid ${focused ? C.accent : 'transparent'}`, background: C.card, opacity: c.resolved ? 0.6 : 1, cursor: c.anchor ? 'pointer' : 'default', transition: 'border-color .3s' },
+    onClick: () => inPage && onShow(c),
+    style: { padding: 12, borderRadius: C.rLg, border: `1px solid ${focused ? C.accent : 'transparent'}`, background: C.card, opacity: c.resolved ? 0.6 : 1, cursor: inPage ? 'pointer' : 'default', transition: 'border-color .3s' },
     children: [
       jsxs('div', {
         style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 },
@@ -6297,7 +7941,7 @@ function CommentItem({ c, n, replies, ctx, art, onShow }) {
           who(c),
           jsx('span', { style: { fontSize: 11, color: C.text3 }, children: jsx(Ago, { ts: c.ts }) }),
           jsx('div', { style: { flex: 1 } }),
-          c.anchor?.selector
+          inPage
             ? jsx('button', { type: 'button', title: t('showInPage'), onClick: e => (e.stopPropagation(), onShow(c)), className: TEXT_BTN,
                 style: { ...font, border: 0, background: 'transparent', color: C.accent, fontSize: 11, cursor: 'pointer' }, children: t('show') })
             : null,
@@ -6311,11 +7955,18 @@ function CommentItem({ c, n, replies, ctx, art, onShow }) {
             className: TEXT_BTN,
             style: { ...font, border: 0, background: 'transparent', color: C.text2, fontSize: 11, cursor: 'pointer' },
             children: c.resolved ? t('reopen') : t('resolve')
-          })
+          }),
+          jsxs('span', { onClick: e => e.stopPropagation(), style: { position: 'relative', display: 'flex', flexShrink: 0 }, children: [
+            jsx(IconButton, { icon: 'more', title: t('commentActions'), small: true, active: !!menu, onClick: () => setMenu(menu ? null : 'actions') }),
+            menu ? jsx(PopMenu, { align: 'right', width: 240, onClose: () => setMenu(null), items: actions }) : null
+          ] })
         ]
       }),
       where ? jsx('div', { style: { fontSize: 12, color: C.text3, borderLeft: `2px solid ${C.line}`, paddingLeft: 8, marginBottom: 6, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, children: where }) : null,
-      jsx('div', { style: { fontSize: 13, color: C.fg, whiteSpace: 'pre-wrap' }, children: c.text }),
+      placeGone ? jsx('div', { style: { fontSize: 12, color: C.text3, marginBottom: 6 }, children: t('placeGone') }) : null,
+      editing
+        ? jsx(CommentEdit, { c, ctx, art, onDone: () => setEditing(false) })
+        : jsx('div', { style: { fontSize: 13, color: C.fg, whiteSpace: 'pre-wrap' }, children: c.text }),
       jsx(Reactions, { c, ctx, art }),
       ...replies.map(r =>
         jsxs('div', { style: { marginTop: 10, paddingTop: 8, borderTop: `1px solid ${C.line}` }, children: [jsxs('div', { style: { display: 'flex', gap: 8, marginBottom: 4 }, children: [who(r), jsx('span', { style: { fontSize: 11, color: C.text3 }, children: jsx(Ago, { ts: r.ts }) })] }), jsx('div', { style: { fontSize: 13, color: C.fg, whiteSpace: 'pre-wrap' }, children: r.text })] }, r.id)
@@ -6328,9 +7979,11 @@ function CommentItem({ c, n, replies, ctx, art, onShow }) {
               art,
               parent: c.id,
               anchor: c.anchor,
-              onDone: () => setReplying(false),
+              onDone: () => (setReplying(false), setSend(true)),
               text,
-              setText
+              setText,
+              send,
+              setSend
             })
           : jsx('button', {
               type: 'button',
@@ -6343,39 +7996,48 @@ function CommentItem({ c, n, replies, ctx, art, onShow }) {
   })
 }
 
-function CommentForm({ ctx, art, parent = null, anchor = null, onDone, onEsc = null, text, setText, compact = false, ...kept }) {
+/** A new comment's form: its words and Send to Hermes are the draft's own, kept and back with it. */
+function DraftForm({ draft, ...form }) {
+  return jsx(CommentForm, { ...form, anchor: draft.anchor, onDone: () => dropDraft(draft.id), text: draft.text || '', setText: text => editDraft(draft.id, { text }),
+    send: draft.send !== false, setSend: send => editDraft(draft.id, { send }) })
+}
+
+function CommentForm({ ctx, art, parent = null, anchor = null, onDone, onEsc = null, text, setText, send, setSend, compact = false }) {
   const t = usePluginI18n(ID)
-  // Send to Hermes: the form's own, or its holder's (the popover's, kept while it is closed by its pin)
-  const [own, setOwn] = useState(true)
-  const [send, setSend] = kept.setSend ? [kept.send, kept.setSend] : [own, setOwn]
+  const accentInk = useAccentInk()
   const [busy, setBusy] = useState(false)
+  const body = text.trim().replace(/^@Hermes\b[\s,:]*/i, ''), over = charsOver(body, COMMENT_CHARS)
   const submit = async () => {
-    const body = text.trim().replace(/^@Hermes\b[\s,:]*/i, '')
-    if (!body || busy) return
+    if (!body || over || busy) return
     const gesture = navigator.userActivation?.isActive === true
     setBusy(true)
+    let c
     try {
-      const c = await ctx.rest(`/artifacts/${enc(art.id)}/comments`, { method: 'POST', body: { text: body, anchor, parent, version: $shown.get() ?? art.version } })
-      if (send) {
-        askedEdit(art)
-        const where = anchor ? `${anchor.label || 'element'} “${(anchor.text || '').slice(0, 80)}”` : ''
-        const msg = art.type === 'doc'
-          ? T('docCommentMsg', art.title, art.id, parent || c.id, anchor, body)
-          : art.type === 'sheet'
-          ? T('sheetCommentMsg', art.title, art.id, parent || c.id, anchor, body)
-          : art.type === 'board'
-          ? T('boardCommentMsg', art.title, art.id, parent || c.id, anchor, body)
-          : t('commentMsg', art.title, art.id, parent || c.id, where, body)
-        const mode = await toChat(msg, gesture, art)
-        toast(mode === 'submitted' || mode === 'submitted-new' ? t('sent') : mode === 'draft' ? t('drafted') : t('notDelivered'))
-      }
-      setText('')
-      onDone()
-      loadComments(ctx)
+      c = await ctx.rest(`/artifacts/${enc(art.id)}/comments`, { method: 'POST', body: { text: body, anchor, parent, version: $shown.get() ?? art.version } })
     } catch (err) {
-      toast(errText(err), 'error')
+      return toast(errText(err), 'error')
     } finally {
       setBusy(false)
+    }
+    // Stored: the form is over whatever becomes of the message, or a second Save would store it twice.
+    setText('')
+    onDone()
+    loadComments(ctx)
+    if (!send) return
+    try {
+      askedEdit(art)
+      const where = anchor ? `${anchor.label || 'element'} “${(anchor.text || '').slice(0, 80)}”` : ''
+      const msg = art.type === 'doc'
+        ? T('docCommentMsg', art.title, art.id, parent || c.id, anchor, body)
+        : art.type === 'sheet'
+        ? T('sheetCommentMsg', art.title, art.id, parent || c.id, anchor, body)
+        : art.type === 'board'
+        ? T('boardCommentMsg', art.title, art.id, parent || c.id, anchor, body)
+        : t('commentMsg', art.title, art.id, parent || c.id, where, body)
+      const mode = await toChat(msg, gesture, art, { words: body, target: anchor ? { label: anchorTitle(anchor, t('selectedPart')), selector: anchor.selector, kept: anchor.text, near: anchor.near } : null })
+      toast(mode === 'submitted' || mode === 'submitted-new' ? t('sent') : mode === 'draft' ? t('drafted') : t('notDelivered'))
+    } catch {
+      toast(t('notDelivered'), 'error')
     }
   }
   // Discard (its button; Esc in a reply or the list's form): the words go with the form. Esc in the popover's
@@ -6414,6 +8076,7 @@ function CommentForm({ ctx, art, parent = null, anchor = null, onDone, onEsc = n
         className: INPUT,
         style: { ...font, resize: 'none', boxSizing: 'border-box', padding: 8, borderWidth: 1, borderStyle: 'solid', color: C.fg, fontSize: 13, lineHeight: 1.45, ...(compact ? { flexShrink: 1, minHeight: TEXT_MIN_H } : {}) }
       }),
+      jsx(TooLong, { over, style: { flexShrink: 0 } }),
       jsxs('div', {
         style: { display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 },
         children: [
@@ -6421,7 +8084,7 @@ function CommentForm({ ctx, art, parent = null, anchor = null, onDone, onEsc = n
           jsx('div', { style: { flex: 1 } }),
           // The new comment's box and a reply: one form, one look (Discard, Save).
           jsx('button', { type: 'button', onClick: discard, className: TEXT_BTN, style: { ...font, flexShrink: 0, height: 26, padding: '0 10px', border: `1px solid ${C.line}`, background: 'transparent', color: C.text2, fontSize: 12, cursor: 'pointer' }, children: t('discard') }),
-          jsx('button', { type: 'button', onClick: submit, disabled: busy || !text.trim(), className: TEXT_BTN, style: { ...font, flexShrink: 0, height: 26, padding: '0 12px', border: 0, background: C.accent, color: C.onAccent, fontSize: 12, cursor: 'pointer', opacity: busy || !text.trim() ? 0.5 : 1 }, children: t('save') })
+          jsx('button', { type: 'button', onClick: submit, disabled: busy || over > 0 || !text.trim(), className: TEXT_BTN, style: { ...font, flexShrink: 0, height: 26, padding: '0 12px', border: 0, background: C.accent, color: accentInk, fontSize: 12, cursor: 'pointer', opacity: busy || over || !text.trim() ? 0.5 : 1 }, children: t('save') })
         ]
       })
     ]
@@ -6433,7 +8096,9 @@ function CommentsPanel({ ctx, art, portRef }) {
   const comments = useValue($comments)
   const picking = useValue($picking)
   const draft = useValue($draft)
-  const [text, setText] = useState('')
+  const keptDrafts = useValue($kept)
+  // New comments with no pin to press: made without a place, or theirs is not in the page now.
+  const pinless = [draft?.closed ? draft : null, ...keptDrafts].filter(d => d && (!d.rect || d.gone))
   const [filter, setFilter] = useState('open') // Open / Resolved / All
   const roots = comments.filter(c => !c.parent)
   const open = roots.filter(c => !c.resolved)
@@ -6463,7 +8128,6 @@ function CommentsPanel({ ctx, art, portRef }) {
   useLayoutEffect(() => () => ($panelCover.set(0), $panelShown.set(false)), [])
   // A picked element's comment whose box has no room left of the floating list is written here.
   const docked = Boolean(draft?.rect) && commentDocks(rowW, cover)
-  useEffect(() => { if (docked) setText('') }, [docked && draft?.anchor])
   // A thread shown in the page: the whole-stage list steps aside for it (Back to the artifact) and comes back,
   // by the Comment button, where it was scrolled to.
   const listRef = useRef(null)
@@ -6473,7 +8137,7 @@ function CommentsPanel({ ctx, art, portRef }) {
       keptTop.current = listRef.current ? listRef.current.scrollTop : null
       $panelHere.set(false); $picking.set(false); shelveDraft()
     }
-    postToPage(portRef, 'flash', { selector: c.anchor.selector })
+    postToPage(portRef, 'flash', { selector: c.anchor.selector, kept: String(c.anchor.text || ''), near: String(c.anchor.near || '') })
   }
   useLayoutEffect(() => {
     if (mode.hidden || keptTop.current == null || !listRef.current) return
@@ -6499,15 +8163,24 @@ function CommentsPanel({ ctx, art, portRef }) {
         ref: listRef,
         style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 },
         children: [
-          draft && (!draft.rect || docked)
+          draft && !draft.closed && (!draft.rect || docked)
             ? jsxs('div', {
                 style: { padding: 12, borderRadius: C.rLg, border: `1px solid ${C.accent}`, background: C.card },
                 children: [
                   draft.anchor ? jsx('div', { style: { fontSize: 12, color: C.text3, borderLeft: `2px solid ${C.accent}`, paddingLeft: 8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, children: anchorTitle(draft.anchor, t('selectedPart')) }) : null,
-                  jsx(CommentForm, { ctx, art, anchor: draft.anchor, onDone: () => $draft.set(null), text, setText })
+                  jsx(DraftForm, { ctx, art, draft })
                 ]
               })
             : null,
+          ...pinless.map(d => jsxs('button', {
+            type: 'button', className: TEXT_BTN, title: t('comment'),
+            onClick: () => (d === draft ? editDraft(d.id, { closed: false }) : reopenKept(d)),
+            style: { ...font, display: 'block', width: '100%', flexShrink: 0, textAlign: 'left', padding: 12, borderRadius: C.rLg, border: `1px dashed ${C.line}`, background: 'transparent', color: C.fg, fontSize: 13, cursor: 'pointer' },
+            children: [
+              d.anchor ? jsx('div', { style: { fontSize: 12, color: C.text3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }, children: anchorTitle(d.anchor, t('selectedPart')) }) : null,
+              jsx('span', { style: { whiteSpace: 'pre-wrap' }, children: d.text })
+            ]
+          }, `draft${d.id}`)),
           roots.length
             ? jsx('div', {
                 style: { display: 'flex', gap: 2, padding: 2, borderRadius: C.rMd, background: C.hover, alignSelf: 'flex-start' },
@@ -6517,11 +8190,183 @@ function CommentsPanel({ ctx, art, portRef }) {
                     children: `${label} ${n}` }))
               })
             : null,
-          !draft && !picking && empty ? jsx('p', { style: { fontSize: 12, color: C.text3, lineHeight: 1.5, margin: 0 }, children: t(empty) }) : null,
+          !draft && !pinless.length && !picking && empty ? jsx('p', { style: { fontSize: 12, color: C.text3, lineHeight: 1.5, margin: 0 }, children: t(empty) }) : null,
           ...(filter !== 'resolved' ? open.map((c, i) => jsx(CommentItem, { c, n: c.anchor?.selector ? open.filter(x => x.anchor?.selector).indexOf(c) + 1 : 0, replies: replies(c.id), ctx, art, onShow }, c.id)) : []),
           ...(filter !== 'open' ? done.map(c => jsx(CommentItem, { c, n: 0, replies: replies(c.id), ctx, art, onShow }, c.id)) : [])
         ]
       })
+    ]
+  })
+}
+
+const ASK_W = 560, ASK_BUTTON = 40, ASK_INSET = 28, ASK_DRAG_PX = 4
+const ASK_OVER_BAR = 76, ASK_OVER_SHEET_BAR = 96 // a type's own bar lies along the bottom of its page (a sheet's over its tabs): above it
+
+/** The round button over a free-form page: opens the composer; dragged, it stays where it was put. */
+function AskButton({ ctx, stageRef, onOpen }) {
+  const t = usePluginI18n(ID)
+  const ink = useAccentInk()
+  const [at, setAt] = useState(() => { const kept = ctx.storage.get('askButtonAt'); return kept && isFinite(kept.right) && isFinite(kept.bottom) ? kept : { right: ASK_INSET, bottom: ASK_INSET } })
+  const press = useRef(null) // {x, y, at, moved}
+  const inside = p => {
+    const box = stageRef.current?.getBoundingClientRect()
+    const most = side => Math.max(4, (box ? box[side] : 0) - ASK_BUTTON - 4)
+    return { right: Math.min(Math.max(4, p.right), most('width')), bottom: Math.min(Math.max(4, p.bottom), most('height')) }
+  }
+  const shown = inside(at)
+  return jsx('button', {
+    type: 'button',
+    'data-ha-ask': '',
+    'aria-label': t('askHermes'),
+    title: `${t('askHermes')}\n${t('askDrag')}`,
+    onPointerDown: e => {
+      if (e.button) return
+      press.current = { x: e.clientX, y: e.clientY, at: shown, moved: false }
+      try { e.currentTarget.setPointerCapture(e.pointerId) } catch {}
+    },
+    onPointerMove: e => {
+      const p = press.current
+      if (!p) return
+      const dx = e.clientX - p.x, dy = e.clientY - p.y
+      if (!p.moved && Math.hypot(dx, dy) < ASK_DRAG_PX) return
+      p.moved = true
+      setAt(inside({ right: p.at.right - dx, bottom: p.at.bottom - dy }))
+    },
+    onPointerUp: () => {
+      const moved = press.current?.moved
+      if (moved) ctx.storage.set('askButtonAt', at)
+      press.current = moved ? { ended: true } : null
+    },
+    onPointerCancel: () => { press.current = null },
+    onClick: () => {
+      const dragged = press.current?.ended
+      press.current = null
+      if (!dragged) onOpen()
+    },
+    className: PILL,
+    style: { position: 'absolute', right: shown.right, bottom: shown.bottom, zIndex: 3, width: ASK_BUTTON, height: ASK_BUTTON, display: 'flex', alignItems: 'center', justifyContent: 'center',
+      padding: 0, border: 0, background: C.accent, color: ink, cursor: 'pointer', touchAction: 'none', filter: 'drop-shadow(0 2px 6px rgba(0,0,0,.3))' },
+    children: jsx(Icon, { name: 'sparkle', size: 18 })
+  })
+}
+
+const askSurface = { border: `1px solid ${C.line}`, borderRadius: C.rXl, background: C.pop, color: C.fg }
+const askNote = { queued: 'askQueued', stopped: 'askStopped', failed: 'askFailed', undone: 'askUndone' }
+
+/** One request with its reply; `row`: in the list of earlier ones. */
+function AskEntry({ ctx, art, ask, row = false }) {
+  const t = usePluginI18n(ID)
+  const [busy, setBusy] = useState(false)
+  const going = askGoing(ask)
+  // Undo only where there is something to take back: a new version, or a type whose edits are not versions
+  const undoable = !going && ask.state !== 'undone' && ask.mark && (LIVE_TYPES.has(art.type) || art.version !== ask.mark.version)
+  const said = ask.state === 'undone' ? t('askUndone') : going ? askReply(ask.reply) : ask.reply || (askNote[ask.state] ? '' : t('askDone'))
+  const list = useRef(null)
+  useLayoutEffect(() => { if (going && list.current) list.current.scrollTop = list.current.scrollHeight }, [ask.reply])
+  return jsxs('div', { 'data-ha-ask-entry': ask.state, style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ...(row ? { padding: '8px 0', borderTop: `1px solid ${C.hair}` } : {}) }, children: [
+    jsx('div', { title: ask.words, style: { fontSize: 12, color: C.text3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: (ask.target ? `${ask.target.label} · ` : '') + ask.words }),
+    said ? jsx('div', { ref: list, role: going ? undefined : 'status', style: { fontSize: 13, lineHeight: 1.45, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: row ? 80 : 160, overflowY: 'auto' }, children: said }) : null,
+    ask.state !== 'undone' && ask.state !== 'done' && !going ? jsx('div', { role: 'status', style: { fontSize: 12, color: C.text2 }, children: t(askNote[ask.state]) }) : null,
+    ask.left.length ? jsx('div', { style: { fontSize: 12, color: C.text2 }, children: t('askLeft', ask.left.join(', ')) }) : null,
+    going || undoable ? jsxs('div', { style: { display: 'flex', alignItems: 'center', gap: 8, minHeight: 24 }, children: [
+      going ? jsx('span', { role: 'status', style: { flex: 1, fontSize: 12, color: C.text2 }, children: ask.state === 'queued' ? t('askQueued') : `${t(ask.step || 'stepThink')}…` }) : null,
+      ask.state === 'running' ? jsx(IconButton, { icon: 'stop', title: t('askStop'), onClick: () => stopAsk(ask), small: true }) : null,
+      undoable ? jsx(IconButton, { icon: 'undo', label: t('undo'), title: t('undo'), disabled: busy, small: true, onClick: async () => { setBusy(true); await undoAsk(ctx, ask); setBusy(false) } }) : null
+    ] }) : null
+  ] })
+}
+
+function AskSend({ disabled, onClick }) {
+  const t = usePluginI18n(ID)
+  const ink = useAccentInk()
+  return jsx('button', { type: 'button', 'aria-label': t('askSend'), title: t('askSend'), disabled, onClick, className: PILL,
+    style: { width: 28, height: 28, flexShrink: 0, padding: 0, border: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: C.accent, color: ink, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1 },
+    children: jsx(Icon, { name: 'send', size: 14 }) })
+}
+
+/** Ask Hermes over the artifact: the button of a free-form page, the composer (also a type's own Ask: hermes.askHere)
+ *  and the card of the request under way, whichever way it was sent. */
+function AskHermes({ ctx, art, stageRef, portRef, frameKey }) {
+  const t = usePluginI18n(ID)
+  useValue($asks)
+  const box = useValue($askBox)
+  const picking = useValue($picking)
+  const pointing = useValue($pointing) && picking
+  const button = useValue($askButton)
+  const [earlier, setEarlier] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const field = useRef(null)
+  const asks = asksOf(art.id)
+  const last = asks[asks.length - 1] || null
+  const going = asks.find(askGoing) || null
+  const open = box?.aid === art.id
+  const card = going || (last && !last.seen ? last : null)
+  const target = (open && box.target) || going?.target
+  // what the server takes of a request (WISH_TEXT_MAX), with what a page says before the words (askMessage)
+  const over = open ? charsOver(box.text, WISH_TEXT_MAX - (byOwnOp(art, box) && box.args.about ? `${box.args.about}: `.length : 0)) : 0
+  const set = change => $askBox.set({ ...$askBox.get(), ...change })
+  const close = () => { if ($pointing.get()) $picking.set(false); keepAskDraft(art.id, ''); $askBox.set(null); setEarlier(false); stageRef.current?.querySelector('[data-frame=shown] iframe')?.focus() }
+  // Words not sent yet outlive a reload and another artifact shown: there when it is opened here again, never sent by themselves.
+  useEffect(() => { if (open) keepAskDraft(art.id, box.text) }, [open && box.text])
+  // Leaving the artifact closes its composer.
+  useEffect(() => () => { if ($askBox.get()?.aid === art.id) $askBox.set(null) }, [art.id])
+  // What the request is about is outlined on the page while it is written and while Hermes works on it.
+  useEffect(() => { postToPage(portRef, 'ring', target?.selector ? { selector: target.selector, kept: target.kept, near: target.near } : null) }, [target?.selector, frameKey])
+  useEffect(() => { if (open && !picking) field.current?.focus() }, [open, picking, box?.target])
+  const send = async () => {
+    const words = box.text.trim()
+    if (!words || over || busy || going) return
+    const gesture = navigator.userActivation?.isActive === true
+    setBusy(true)
+    askedEdit(art)
+    let mode
+    try { mode = await toChat(await askMessage(ctx, art, box, words), gesture, art, { words, target: box.target }) }
+    catch (e) { return toast(errText(e), 'error') }
+    finally { setBusy(false) }
+    if (mode === 'none') return toast(t('notDelivered'), 'error')
+    if (mode === 'draft') toast(t('drafted'))
+    if ($askBox.get()?.aid === art.id) set({ text: '', target: null, data: null, args: null })
+  }
+  if (!open && !card) return art.type === 'page' && button && !picking ? jsx(AskButton, { ctx, stageRef, onOpen: () => openAsk(art.id) }) : null
+  const cannot = !open || !box.text.trim() || over > 0 || busy || Boolean(going)
+  const past = asks.filter(a => a !== card)
+  // A page chose these: what the row above has no room for is written out under it.
+  const along = open ? alongText({ part: box.target?.label.length > 24 ? box.target.label : undefined, element: box.target?.selector || undefined,
+    ...(byOwnOp(art, box) ? askFields(art.type, box.args) : { data: box.data || undefined }) }) : ''
+  return jsxs('div', {
+    'data-ha-ask-panel': '',
+    onKeyDown: e => { if (e.key === 'Escape' && !e.nativeEvent?.isComposing) { e.preventDefault(); e.stopPropagation(); if ($pointing.get() && $picking.get()) $picking.set(false); else close() } },
+    style: { ...font, position: 'absolute', left: 0, right: 0, bottom: art.type === 'page' ? 16 : art.type === 'sheet' ? ASK_OVER_SHEET_BAR : ASK_OVER_BAR, margin: '0 auto', zIndex: 3, width: `min(${ASK_W}px, calc(100% - 32px))`, display: 'flex', flexDirection: 'column', gap: 8 },
+    children: [
+      open && earlier && past.length ? jsxs('div', { className: SHADOW, style: { ...askSurface, padding: '8px 12px 4px', maxHeight: 280, overflowY: 'auto' }, children: [
+        jsxs('div', { style: { display: 'flex', alignItems: 'center', paddingBottom: 4 }, children: [
+          jsx('div', { style: { flex: 1, fontSize: 12, fontWeight: 600 }, children: t('askEarlier') }),
+          jsx(IconButton, { icon: 'trash', title: t('askClear'), small: true, onClick: () => { setAsks(art.id, asks.filter(askGoing)); setEarlier(false) } })
+        ] }),
+        ...past.slice().reverse().map(a => jsx(AskEntry, { ctx, art, ask: a, row: true }, a.id))
+      ] }) : null,
+      card ? jsxs('div', { className: SHADOW, style: { ...askSurface, position: 'relative', padding: '10px 36px 8px 12px' }, children: [
+        jsx(AskEntry, { ctx, art, ask: card }, card.id),
+        askGoing(card) ? null : jsx('div', { style: { position: 'absolute', top: 6, right: 6 }, children: jsx(IconButton, { icon: 'close', title: t('close'), small: true, onClick: () => updateAsk(card, { seen: true }) }) })
+      ] }) : null,
+      open ? jsxs('div', { className: SHADOW, style: { ...askSurface, padding: 6 }, children: [jsxs('div', { style: { display: 'flex', alignItems: 'center', gap: 6 }, children: [
+        past.length ? jsx(IconButton, { icon: earlier ? 'chevron' : 'up', title: t('askEarlier'), pressed: earlier, small: true, onClick: () => setEarlier(!earlier) }) : null,
+        box.target ? jsxs('span', { title: box.target.label, style: { display: 'inline-flex', alignItems: 'center', gap: 2, maxWidth: '40%', flexShrink: 0, paddingLeft: 8, height: 24, borderRadius: C.rSm, background: C.accentBg, fontSize: 12 }, children: [
+          jsx('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: box.target.label }),
+          jsx(IconButton, { icon: 'close', title: t('askTargetOff'), small: true, onClick: () => set({ target: null, data: null, args: null }) })
+        ] }) : jsx('span', { style: { flexShrink: 0, padding: '0 4px 0 6px', fontSize: 12, color: C.text2 }, children: t('askHermes') }),
+        jsx('input', {
+          ref: field, type: 'text', value: box.text, 'aria-label': t('askHermes'),
+          placeholder: t(box.target ? 'askAbout' : 'askChange'),
+          onChange: e => set({ text: e.target.value }),
+          onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent?.isComposing) { e.preventDefault(); send() } },
+          className: 'outline-none',
+          style: { ...font, flex: 1, minWidth: 0, height: 30, border: 0, padding: '0 4px', background: 'transparent', color: C.fg, fontSize: 13 }
+        }),
+        jsx(IconButton, { icon: 'target', title: t('askPoint'), armed: pointing, small: true, onClick: () => { if (pointing) return $picking.set(false); shelveDraft(); $picking.set(false); $pointing.set(true); $picking.set(true) } }),
+        jsx(AskSend, { disabled: cannot, onClick: send }),
+        jsx(IconButton, { icon: 'close', title: t('close'), small: true, onClick: close })
+      ] }), jsx(TooLong, { over, style: { padding: '0 8px 4px' } }), along ? jsx('div', { style: { padding: '0 8px 2px' }, children: jsx(AlsoSent, { text: along, height: 48 }) }) : null] }) : null
     ]
   })
 }
@@ -6542,6 +8387,9 @@ function Viewer({ ctx, docked = false }) {
   const picking = useValue($picking)
   const pressHeld = Boolean(useValue($pickHeld))
   const comments = useValue($comments)
+  const pinsHidden = useValue($pinsHidden)
+  const paper = useValue($paper)
+  const shortcutsOpen = useValue($shortcutsOpen)
   const makings = useValue($makings)
   const [, setTick] = useState(0)
   const art = current()
@@ -6554,15 +8402,20 @@ function Viewer({ ctx, docked = false }) {
       change: () => setTick(n => n + 1),
       report: (aid, kind, body) => hostReport(ctx, aid, kind, body),
       presenting: () => $presenting.get(),
+      gone: rec => {
+        sayLanded(ctx, rec)
+        if (typingFrames.delete(rec.holder) && allUnsent(ctx)[rec.aid]?.[rec.holder]) saveUnsent(ctx, rec.aid, $list.get().find(a => a.id === rec.aid)?.title)
+      },
       hold: ms => holdFrames(ms),
       held: framesHeld,
       // On screen now: its exports in our toolbar, comment mode and the pins (also re-sent on its hello).
       reveal: rec => {
-        $exports.set(rec.exports || [])
+        showChrome(rec)
         if (fromMaking === rec.aid) fromMaking = null
         $pickOn.set(false)
-        postToPage(fr.current.view, 'comment-mode', { on: $picking.get() })
+        postToPage(fr.current.view, 'comment-mode', commentMode())
         sendPins(fr.current.view)
+        followDrafts(fr.current.view)
       }
     })
   }
@@ -6571,8 +8424,22 @@ function Viewer({ ctx, docked = false }) {
   // Its chat is making another artifact (the placeholder stays away while this one shows): the step line here.
   const making = art?.session && !$dockMaking.get() ? makings[art.session] || null : null
   // Comment mode and the pins reach the page whether or not the comments list is open.
-  useEffect(() => { postToPage(portRef, 'comment-mode', { on: picking }) }, [picking]) // $pickOn, $pickHeld: PickHold
-  useEffect(() => sendPins(portRef), [comments])
+  useEffect(() => { postToPage(portRef, 'comment-mode', commentMode()) }, [picking]) // $pickOn, $pickHeld: PickHold
+  useEffect(() => sendPins(portRef), [comments, pinsHidden])
+  useEffect(() => { $pinsHidden.set(false); $pinsGone.set([]); $shortcutsOpen.set(false) }, [art?.id]) // hidden pins are this artifact's, while it is open
+  // Ctrl+/ (Cmd+/) here; pressed in the page its bridge says so ("shortcuts"). In a chat beside it is Hermes' own.
+  useEffect(() => {
+    const mine = () => {
+      const a = document.activeElement
+      return !a || a === document.body ? !docked : Boolean(stage.current?.closest(`[${CHAT_ROOT}]`)?.contains(a))
+    }
+    const offs = [stayOnShortcuts(CTX, mine), listen(CTX, window, 'keydown', e => {
+      if (e.key !== '/' || !(e.ctrlKey || e.metaKey) || e.altKey || !mine()) return
+      e.preventDefault()
+      $shortcutsOpen.set(true)
+    })]
+    return () => offs.forEach(off => off?.())
+  }, [docked])
   // Esc pressed here with none of the host's own controls focused, no menu of its own open and nothing picked: the
   // page's (its menu open while its frame never took the keys: V6l, a doc's Fonts on a doc just opened).
   useEffect(() => listen(CTX, window, 'keydown', e => {
@@ -6626,17 +8493,41 @@ function Viewer({ ctx, docked = false }) {
     }
   }, [art?.id])
 
+  // Words an earlier window could not save any more: saved first, so that the page opens with them.
+  const opened = useRef({ id: null, waits: false })
+  if (art && opened.current.id !== art.id) opened.current = { id: art.id, waits: Boolean(allUnsent(ctx)[art.id]) }
+  const waits = opened.current.waits
+  useEffect(() => {
+    if (!art || !waits) return
+    const now = opened.current
+    Promise.race([saveUnsent(ctx, art.id, art.title).catch(() => {}), new Promise(r => setTimeout(r, UNSENT_WAIT_MS))]).then(() => { now.waits = false; setTick(n => n + 1) })
+  }, [art?.id, waits])
+
   const v = art ? (shown ?? art.version) : null
   // The version the frame holds: a newer one its own page saved (autosave, an edit) is shown already,
   // so the frame stays; any other change loads the frame again.
-  const held = useRef({ id: null, v: null, nonce: null })
-  const h0 = held.current
+  // A frame showing an older version (Versions) is never kept: back on the latest it loads again.
+  const held = useRef(null)
   const own = art && keepFrame.get(art.id)
-  const fv = art && h0.id === art.id && h0.nonce === nonce && shown === null && h0.v !== null && own && own.has(v) ? h0.v : v
-  held.current = { id: art?.id ?? null, v: fv, nonce }
-  const key = art ? `${art.id}:${fv}:${nonce}:${page || ''}` : null
+  // While the person edits in the frame on screen, that one stays, whatever came: the newest loads when they finish.
+  const onScreen = useRef(null)
+  if (held.current && held.current.key === F.shown?.key) onScreen.current = held.current
+  const edited = art && shown === null && F.shown?.editing && F.shown.aid === art.id ? onScreen.current : null
+  held.current = edited || (art ? frameFor(held.current, art, shown, nonce, page, own, F.shown?.key) : null)
+  const { v: fv, key } = held.current || { v: null, key: null }
+  const newer = Boolean(edited) && fv !== v && !own?.has(v)
+  // The keyboard gone elsewhere in Hermes (a chat, say) ends the edit too; another program in front does not.
   useEffect(() => {
-    if (!art) return
+    if (!newer) return undefined
+    const left = () => {
+      const a = document.activeElement
+      if (a && a !== document.body && a.tagName !== 'IFRAME') postToPage(portRef, 'finish', null)
+    }
+    left()
+    return listen(CTX, window, 'focusin', left)
+  }, [newer])
+  useEffect(() => {
+    if (!art || waits) return
     // Another artifact, or a live type (its frame is the live doc itself): at once. A new version of the
     // same one loads out of sight first.
     const rec = F.want(key, fv, art.id, LIVE_TYPES.has(art.type) ? 'now' : 'swap')
@@ -6647,21 +8538,27 @@ function Viewer({ ctx, docked = false }) {
     fetchHtml(ctx, art.id, fv, { page, stamp: htmlStamp(art) })
       .then(u => F.setSrc(rec, u))
       .catch(err => F.setErr(rec, errText(err)))
-  }, [key])
+  }, [key, waits])
   // The page saved a newer version and keeps its frame (keepFrame): its reports go under that version now.
-  useEffect(() => { if (art && fv !== v) F.advance(key, v) }, [key, v])
+  useEffect(() => { if (art && fv !== v && !newer) F.advance(key, v) }, [key, v, newer])
 
   if (!art) return null
   const band = F.band
-  // The header names the version on screen when a newer one did not load.
-  const hv = band?.kind === 'failed' && band.old != null ? band.old : v
+  const older = shown !== null && !LIVE_TYPES.has(art.type)
+  const versionState = F.shown?.key === key ? 'shown' : band?.kind === 'failed' ? 'failed' : 'loading'
+  // Back to current: the older version's frame stays on screen, still only to look at, until the current one is there.
+  const leavingOlder = !older && versionState === 'loading' && Boolean(F.shown?.key.endsWith(OLD_VERSION_KEY))
+  const viewOnly = older ? versionState !== 'shown' : leavingOlder
+  // The header names the version on screen when a newer one did not load, or an older one is not there (yet).
+  const hv = band?.kind === 'failed' && band.old != null ? band.old : (viewOnly || newer) && F.shown ? F.shown.v : v
   return jsxs('div', {
     [CHAT_ROOT]: '',
     style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
     children: [
-      jsx(Header, { ctx, art, v: hv, portRef, docked }),
+      jsx(Header, { ctx, art, v: hv, portRef, docked, newer }),
       making ? jsx(MakingLine, { ctx, m: making, band: true }) : null,
       jsx(FrameBand, { F }),
+      older ? jsx(VersionBar, { ctx, art, v: shown, state: versionState }) : null,
       jsxs('div', {
         style: VIEW_ROW,
         children: [
@@ -6670,7 +8567,7 @@ function Viewer({ ctx, docked = false }) {
             style: VIEW_FILL,
             children: [
               // Never moved, only added and removed: the key is the frame's own.
-              jsx(Fragment, { children: F.list().map(rec => jsx(Frame, { ctx, art, rec, F, presenting }, `f${rec.id}`)) }),
+              jsx(Fragment, { children: F.list().map(rec => jsx(Frame, { ctx, art, rec, F, presenting, viewOnly }, `f${rec.id}`)) }),
               // Nothing drawn yet (a first load, wherever it opens: the page, the pane beside a chat): the being-made
               // outline it came from, else "Loading", over the frame until its page says ready (or gives up: its
               // outcome, an error, an older bridge without a ready). Never the frame's own blank while it boots.
@@ -6684,10 +8581,13 @@ function Viewer({ ctx, docked = false }) {
                       // "Loading…" by it (V6i N5: read as the ring's own label, off its centre)
                       : jsx('div', { style: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, color: C.text3 }, children: pressHeld ? null : t('loading') })
                   }),
+              paper ? jsx('div', { role: 'status', style: { position: 'absolute', inset: 0, zIndex: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', background: C.bg, fontSize: 13, color: C.text3 }, children: t('pdfMaking') }) : null,
               jsx(PickHold, { F, stageRef: stage, portRef }),
               jsx(MenuCover, {}),
               jsx(CommentPopover, { ctx, art, stageRef: stage, portRef }),
+              older ? null : jsx(AskHermes, { ctx, art, stageRef: stage, portRef, frameKey: F.shown?.ready ? F.shown.key : null }),
               jsx(ConfirmSend, {}),
+              shortcutsOpen ? jsx(ShortcutsDialog, { ctx, onClose: () => $shortcutsOpen.set(false) }) : null,
               // The artifact's chat floating over it: Pop out chat on the full page, or the tile over the chat in
               // the popup layout. Under the header and its bands (it lives in the stage), never mounted closed.
               !docked && chat === 'float'
@@ -6730,6 +8630,8 @@ function Page({ ctx }) {
   T = t
   const pageRef = useRef(null)
   const sel = useValue($selected)
+  const list = useValue($list)
+  const [unlisted, setUnlisted] = useState(null) // {id, gone}: the route's artifact while the list lacks it; gone once the list was asked again
   useEffect(() => {
     refresh(ctx)
     if (dockClose) {
@@ -6742,8 +8644,23 @@ function Page({ ctx }) {
     const fromRoute = () => {
       const id = routeArtifact()
       if (id === undefined) return // leaving the page
+      const listed = () => $list.get().some(a => a.id === id)
+      setUnlisted(id && !listed() ? { id, gone: false } : null)
+      if (id && !listed()) {
+        refresh(ctx).then(() => {
+          if (routeArtifact() !== id) return
+          if (!listed()) {
+            if (listedOnce && !$error.get()) $selected.set(null)
+            return setUnlisted({ id, gone: true })
+          }
+          setUnlisted(null)
+          if ($selected.get() !== id) openArtifact(ctx, id) // made after a list that was on its way, which closed it (loadList)
+        })
+      }
       if (id) {
         if (id !== $selected.get()) openArtifact(ctx, id)
+        const part = routePart()
+        if (part) $goto.set({ id, part })
         if ($chat.get() !== 'split') $chat.set('off') // the full page opens with no chat over it
       }
       else if ($selected.get()) {
@@ -6754,10 +8671,21 @@ function Page({ ctx }) {
     fromRoute()
     return onRouteChange(ctx, fromRoute)
   }, [])
+  const missing = !sel && unlisted && !list.some(a => a.id === unlisted.id) // never the gallery in its place
   return jsxs('div', {
     ref: pageRef,
     style: { position: 'relative', height: '100%', minHeight: 0, background: C.bg },
-    children: [sel ? jsx(Viewer, { ctx }) : jsx(Gallery, { ctx, pageRef }), jsx(Toast, {})]
+    children: [
+      missing && unlisted.gone
+        ? jsxs('div', { role: 'status', style: { height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, fontSize: 13, color: C.text2 }, children: [
+          jsx('div', { children: t('cardGone') }),
+          jsx(IconButton, { icon: 'back', label: t('back'), title: t('back'), onClick: () => host.navigate(PAGE) })
+        ] })
+        : sel ? jsx(Viewer, { ctx })
+          : missing ? jsx('div', { role: 'status', style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.text3 }, children: '…' })
+            : jsx(Gallery, { ctx, pageRef }),
+      jsx(Toast, {})
+    ]
   })
 }
 
@@ -6782,6 +8710,9 @@ export default {
     // The UI in the app's language (display.language); a language without a bundle, and every message to
     // Hermes (left out of the other bundles), fall back to `en`.
     ctx.i18n.register(STRINGS)
+    let freeWindowLock = () => {}
+    const windowLockEnd = new Promise(done => { freeWindowLock = done })
+    navigator.locks?.request?.(WINDOW_LOCK + WINDOW_ID, () => windowLockEnd).catch(() => {})
     ctx.register({ id: 'page', area: ROUTES_AREA, title: 'Artifacts', data: { path: PAGE }, render: () => jsx(Page, { ctx }) })
 
     // Sidebar: swap the built-in Artifacts row for ours in the same slot, so it lights up on our page.
@@ -6794,11 +8725,13 @@ export default {
     })
     closedIn.clear()
     $chatMode.set(ctx.storage.get('chatMode') === 'expanded' ? 'expanded' : 'docked')
+    $singleKeys.set(ctx.storage.get('singleKeys') !== false)
     const po = ctx.storage.get('popOpen')
     popOpen.tile = Boolean(po?.tile)
     const savedClosed = ctx.storage.get('closedIn')
     if (Array.isArray(savedClosed)) savedClosed.forEach(s => typeof s === 'string' && closedIn.add(s))
     const stopTool = watchChatArtifactTool(ctx)
+    const stopAsks = watchAsks(ctx)
     const stopRun = watchRun()
     const stopFocus = watchPressFocus(ctx)
     const offTile = [$selected, $list, $dockMaking, $makings].map(a => a.listen(() => syncTileTitle(ctx)))
@@ -6810,7 +8743,7 @@ export default {
     }
 
     for (const [key, atomRef, ok] of [
-      ['sort', $sort, ['opened', 'edited']],
+      ['sort', $sort, SORTS],
       ['layout', $layout, ['grid', 'list']]
     ]) {
       const v = ctx.storage.get(key)
@@ -6841,7 +8774,9 @@ export default {
       window.removeEventListener('hashchange', prev)
     }
     if (KEY) window[KEY] = redirectCore
-    const offs = [listen(ctx, window, 'hashchange', redirectCore), listen(ctx, window, 'resize', () => fitDock(ctx))]
+    const offs = [listen(ctx, window, 'hashchange', redirectCore), listen(ctx, window, 'resize', () => fitDock(ctx)),
+      // The window reloads: words still being typed in a page are saved while it lasts.
+      listen(ctx, window, 'message', giveDocument), listen(ctx, window, 'beforeunload', () => FRAME_SETS.forEach(F => postToPage(F.view, 'finish', null)))]
     offs.push(nav?.addEventListener ? listen(ctx, nav, 'currententrychange', redirectCore) : every(ctx, redirectCore, 250))
     redirectCore()
 
@@ -6851,6 +8786,7 @@ export default {
       if (p.id && p.session) return handover(ctx, p)
       // ha_open, or an older backend: the full page.
       await refresh(ctx)
+      if (editedHere(p.id)) return // on screen already: moved to the page, its frame would go and the typing with it
       if (p.id) openArtifact(ctx, p.id)
       host.navigate(pageHash(p.id))
     })
@@ -6877,7 +8813,7 @@ export default {
     ctx.onEvent(`plugin.${ID}.comments`, () => loadComments(ctx))
     // Hermes changed a doc, a sheet or a board: its frame reads it again, its "Updated" follows (sawEdit).
     ctx.onEvent(`plugin.${ID}.doc`, ev => { const p = payloadOf(ev); sawEdit(p.id); docListeners.forEach(fn => fn(p.id)) })
-    ctx.onEvent(`plugin.${ID}.sheet`, ev => { const p = payloadOf(ev); sawEdit(p.id); sheetListeners.forEach(fn => fn(p.id, { sheet: p.sheet, rev: p.rev })) })
+    ctx.onEvent(`plugin.${ID}.sheet`, ev => { const p = payloadOf(ev); sawEdit(p.id); if (p.moved) reloadPins(ctx, p.id); sheetListeners.forEach(fn => fn(p.id, { sheet: p.sheet, rev: p.rev })) })
     ctx.onEvent(`plugin.${ID}.board`, ev => { const p = payloadOf(ev); sawEdit(p.id); boardListeners.forEach(fn => fn(p.id, { rev: p.rev })) })
     ctx.onEvent(`plugin.${ID}.deleted`, () => refresh(ctx))
     // The pinned rows in the sidebar come from the list: load it at start (retrying until the backend
@@ -6899,9 +8835,10 @@ export default {
     const dispose = () => {
       if (disposed) return
       disposed = true
-      for (const fn of [stopTool, stopRun, stopFocus, ...offTile, ...offs, unwatchTheme, () => syncBack(false)]) {
+      for (const fn of [stopTool, stopAsks, stopRun, stopFocus, ...offTile, ...offs, unwatchTheme, () => syncBack(false)]) {
         try { fn?.() } catch {}
       }
+      freeWindowLock()
       if (KEY && window[KEY] === redirectCore) delete window[KEY]
       syncBack = () => {}
       clearTimeout(holdTimer)

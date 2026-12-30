@@ -7,6 +7,7 @@ what the tests measure is the plugin's own layout. Not a test module: the tests 
 import json
 import shutil
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -214,9 +215,9 @@ class Page:
 
 
 # The whole viewer as Hermes Desktop runs it, on a test host (_browser.Host) that serves the plugin's REST routes:
-# plugin.js on the React above, SandboxedFrame a plain iframe loading="lazy" as Hermes' (unsandboxed: the driver
-# reaches only frames in the page's own process; window.__noLoad: its load never heard, as from a frame the
-# browser has not loaded), ctx.rest a fetch to /api (api.handle), Hermes' toasts kept in window.__notes.
+# plugin.js on the React above, SandboxedFrame a plain iframe loading="lazy", for data: and http(s): addresses alone, as Hermes' (unsandboxed: the driver
+# reaches only frames in the page's own process),
+# ctx.rest a fetch to /api (api.handle), Hermes' toasts kept in window.__notes.
 VIEWER_TOP = """<!doctype html><html><head><meta charset="utf-8"><style>
 :root { --background:#1f1f1e; --foreground:#ecebe6; --ui-text-secondary:#c3c2bb; --ui-text-tertiary:#9a9993;
  --ui-stroke-secondary:#3a3936; --chrome-action-hover:rgba(255,255,255,.07); --font-sans: system-ui, "Segoe UI", sans-serif; }
@@ -226,7 +227,7 @@ import * as M from './plugin.mjs'
 import * as R from './react.mjs'
 window.__STRINGS = M.STRINGS.en
 const store = new Map()
-const ctx = { storage: { get: k => store.get(k) ?? null, set: (k, v) => store.set(k, v) }, register: () => () => {},
+const ctx = { storage: { get: k => store.get(k) ?? null, set: (k, v) => store.set(k, v), remove: k => store.delete(k) }, register: () => () => {},
   rest: async (url, o = {}) => {
     const init = { method: o.method || (o.body ? 'POST' : 'GET') }
     if (o.body) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(o.body) }
@@ -246,7 +247,8 @@ def viewer_files(exports: str) -> dict:
               .replace("from 'react/jsx-runtime'", "from './react.mjs'").replace("from 'react'", "from './react.mjs'"))
     sdk = (SDK.replace("import { useState, useEffect } from './react.mjs'", "import { useState, useEffect, jsx } from './react.mjs'")
               .replace("export const SandboxedFrame = () => null",
-                       "export const SandboxedFrame = p => jsx('iframe', { ref: p.ref, loading: 'lazy', src: p.src, title: p.title, style: p.style,"
-                       " onLoad: e => window.__noLoad || !p.onLoad ? null : p.onLoad(e) })")
+                       "export const SandboxedFrame = p => !/^(data|https?):/.test(p.src) ? null : jsx('iframe', { ref: p.ref, loading: 'lazy', src: p.src, title: p.title, style: p.style,"
+                       " onLoad: p.onLoad })")
               .replace("composer: {", "notify: n => (window.__notes = window.__notes || []).push(n.message), composer: {"))
+    src += "\nif (typeof window !== 'undefined') window.addEventListener('message', giveDocument)\n"  # as register does
     return {"plugin.mjs": src + exports, "react.mjs": REACT, "sdk.mjs": sdk, "index.html": VIEWER_TOP}

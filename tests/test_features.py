@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -34,6 +35,22 @@ class FeatureTests(unittest.TestCase):
         self.assertIn('data-hermes-page="two.html"', out)
         self.assertIn("https://x.test/y.png", out)
         self.assertIn("two", render.render(m, vdir, page="two.html"))
+
+    def test_a_file_named_in_a_script_a_comment_or_the_words_stays_as_written(self):
+        code = """const card = '<img src="p.png">', more = `<a href="two.html" srcset="p.png 2x">`; el.innerHTML = ' src="p.png"'; if (a < b && c > d) go()"""
+        kept = [f"<script>{code}</script>", f'<script type="module" data-to="a>b">{code}</script >', '<!-- <script src="app.js"></script> <img src="p.png"> -->',
+                "<pre> src=\"p.png\"</pre>", """<button onclick="put('<img src=p.png>', ' href=\\'two.html\\'')" title='a src="p.png"'>x</button>"""]
+        m = store.publish(title="words", files={
+            "index.html": "<html><body>" + "\n".join(kept) + '\n<img alt="a > b" src="p.png" srcset="p.png 1x, https://x.test/b.png 2x"><a href=\'two.html\'>2</a>'
+                          '<script src="app.js" defer></script></body></html>',
+            "app.js": code, "p.png": PNG, "two.html": "<p>two</p>"})
+        out = bundle.bundle(store.version_dir(m["id"]))
+        for piece in kept:
+            self.assertIn(piece, out)
+        self.assertEqual(out.count("data:image/png;base64"), 2)
+        self.assertIn("https://x.test/b.png 2x", out)
+        self.assertIn("href='#' data-hermes-page='two.html'", out)
+        self.assertIn(f"<script defer>{code}</script>", out.replace("<script  defer>", "<script defer>"))
 
     def test_base_and_remove(self):
         m = store.publish(title="b", files={"index.html": "<p>1</p>", "x.txt": "x"})

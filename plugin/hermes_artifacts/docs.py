@@ -23,15 +23,18 @@ import secrets
 import threading
 import time
 from contextlib import contextmanager
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Optional
 
 from . import store
 
 logger = logging.getLogger(__name__)
-_LOCK = threading.RLock()
-MAX_BLOCK_CHARS = 20_000
+_LOCK = globals().get("_LOCK") or threading.RLock()  # the same one after a reload: an edit under way may hold it
+MAX_OP_CHARS = 200_000  # one op's text: over it the edit is refused, never cut
 MAX_BLOCKS = 4000
+MAX_TAB_TITLE = 1000  # characters; formats._doc refuses more at publish
+MAX_SELECT, MAX_SELECT_OPTIONS = 200, 200  # characters of a dropdown's name or option, options of one
 MAX_LOG = 400
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # A section still to write: `<!-- pending: what comes here -->` on its own line. The viewer shows the
@@ -102,8 +105,11 @@ def split_markdown(text: str) -> list[str]:
                     cur.append(nxt); i += 1; continue
                 if kind == "list" and (re.match(r"^\s*([-+*]|\d{1,9}[.)])\s+", nxt) or (nxt.startswith(("  ", "\t")) and nxt.strip())):
                     cur.append(nxt); i += 1; continue
-                if kind == "list" and not nxt.strip() and i + 1 < len(lines) and re.match(r"^\s*([-+*]|\d{1,9}[.)])\s+|^\s{2,}\S", lines[i + 1]):
-                    cur.append(nxt); i += 1; continue
+                if kind == "list" and not nxt.strip():
+                    after = next((k for k in range(i + 1, len(lines)) if lines[k].strip()), len(lines))
+                    follows = lines[after] if after < len(lines) else ""  # code in an item may hold several blank lines
+                    if re.match(r"\s{2,}\S", follows) or (after == i + 1 and re.match(r"\s*([-+*]|\d{1,9}[.)])\s+", follows)):
+                        cur += lines[i:after]; i = after; continue
                 break
             flush()
     flush()
@@ -135,7 +141,7 @@ def block_kind(md: str) -> str:
         return "quote"
     if "|" in s.split("\n", 1)[0] and len(s.split("\n")) > 1 and re.match(r"\s*\|?\s*:?-{2,}", s.split("\n")[1]):
         return "table"
-    if re.match(r"!\[[^\]]*\]\([^)]+\)\s*$", s):
+    if re.match(r"\[?!\[[^\]]*\]\([^)]+\)(\]\{[^}]*\})?\s*$", s):
         return "image"
     return "p"
 
@@ -164,7 +170,7 @@ def _fresh(aid: str, meta: dict) -> dict:
         selects = _clean_selects(spec.get("selects"))
         settings = _clean_settings(spec.get("settings"))
         for t in spec.get("tabs") or []:
-            tabs.append({"id": _new_id("t"), "title": str(t.get("title") or "Tab")[:120],
+            tabs.append({"id": _new_id("t"), "title": str(t.get("title") or "Tab"),
                          "blocks": blocks_from_markdown(t.get("markdown") or ""), "rev": 1})
     except (FileNotFoundError, ValueError, AttributeError):
         pass
@@ -173,7 +179,7 @@ def _fresh(aid: str, meta: dict) -> dict:
             md = store.read_file(aid, "doc.md").decode("utf-8")
         except FileNotFoundError:
             md = ""
-        tabs = [{"id": _new_id("t"), "title": meta.get("title", "Doc")[:120], "blocks": _some(blocks_from_markdown(md)), "rev": 1}]
+        tabs = [{"id": _new_id("t"), "title": meta.get("title", "Doc"), "blocks": _some(blocks_from_markdown(md)), "rev": 1}]
     return {"version": meta["versions"][-1]["n"], "tabs": tabs, "log": [], "edits": 0, "updated": time.time(),
             "hermes_at": time.time(),  # Hermes just published it
             "selects": selects, "settings": settings, "suggestions": [],
@@ -184,8 +190,13 @@ def _fresh(aid: str, meta: dict) -> dict:
 SETTINGS = {"head": ("serif", "sans"), "body": ("serif", "sans"), "wide": (True, False)}
 
 
+def _is_system(aid) -> bool:
+    return isinstance(aid, str) and (store.peek_meta(aid) or {}).get("type") == "design-system"
+
+
 def _clean_settings(v) -> dict:
-    out = {}
+    """The settings this doc keeps: its fonts, its width, "system" (the design system it follows, by its id)."""
+    out = {"system": v["system"]} if isinstance(v, dict) and _is_system(v.get("system")) else {}
     for k, ok in SETTINGS.items():
         if isinstance(v, dict) and v.get(k) in ok:
             out[k] = v[k]
@@ -196,15 +207,83 @@ def _clean_selects(v) -> dict:
     """Dropdown option lists by name: {"Status": ["Not started", "In progress", "Done"]}."""
     out = {}
     for name, opts in (v.items() if isinstance(v, dict) else []):
-        name = str(name).strip()[:60]
+        name = str(name).strip()
         if name and isinstance(opts, list):
             seen = []
-            for o in opts[:30]:
-                o = str(o).strip()[:80]
+            for o in opts:
+                o = str(o).strip()
                 if o and o not in seen and "}" not in o and "{" not in o:
                     seen.append(o)
             out[name] = seen
-    return dict(list(out.items())[:40])
+    return out
+
+
+def _tab_title(o: dict, otherwise: str) -> str:
+    title = str(o.get("title") or otherwise)
+    if len(title) > MAX_TAB_TITLE:
+        raise DocError("too_large", f"a tab's title is at most {MAX_TAB_TITLE} characters")
+    return title
+
+
+def _op_text(o: dict) -> str:
+    text = str(o.get("md", ""))
+    if len(text) > MAX_OP_CHARS:
+        raise DocError("too_large", f"one block or insert takes up to {MAX_OP_CHARS} characters: split the text into several")
+    return text
+
+
+def _row_cells(line: str) -> list:
+    """A table row's cells, as markdown.js splits it: an escaped bar and one in code are the cell's own."""
+    row, cells, cur, code, escaped = line.strip(), [], "", False, False
+    row = row[1:] if row.startswith("|") else row
+    row = row[:-1] if row.endswith("|") and not row.endswith("\\|") else row
+    for c in row:
+        if c == "|" and not code and not escaped:
+            cells.append(cur.strip())
+            cur = ""
+            continue
+        code = code != (c == "`" and not escaped)
+        escaped = c == "\\" and not escaped
+        cur += c
+    return cells + [cur.strip()]
+
+
+def _with_cell(md: str, cell, text: str) -> str:
+    """A table's Markdown with one cell's words changed: cell is [row, column], row 0 the headings."""
+    lines = md.strip().split("\n")
+    if block_kind(md) != "table" or not (isinstance(cell, list) and len(cell) == 2 and all(type(n) is int and n >= 0 for n in cell)):
+        raise DocError("invalid", "cell is [row, column] of a table block, row 0 its headings")
+    at, columns = cell[0] + (1 if cell[0] else 0), len(_row_cells(lines[0]))  # the line of dashes is no row
+    if at >= len(lines) or cell[1] >= columns:
+        raise DocError("absent", f"the table has rows 0-{len(lines) - 2} and columns 0-{columns - 1}")
+    cells = _row_cells(lines[at])
+    cells += [""] * (columns - len(cells))  # (one with more than the headings keeps them)
+    width = re.match(r"\[\]\{\.col-\d+\} ?", cells[cell[1]]) if not cell[0] else None  # a heading's mark of the width someone dragged
+    words = re.sub(r"(?<!\\)\|", r"\\|", " ".join(text.split()))
+    cells[cell[1]] = ((width.group(0).strip() + " ") if width else "") + words
+    lines[at] = "| " + " | ".join(cells) + " |"
+    return "\n".join(lines)
+
+
+def _new_text(t: dict, o: dict) -> str:
+    """What a replace makes of its block: its md, or the block with old's one place changed to new, or one cell of its table."""
+    if "old" not in o and "cell" not in o:
+        return _op_text(o)
+    now = t["blocks"][_index(t, str(o.get("block")))]["md"]
+    if "cell" in o:
+        return _with_cell(now, o["cell"], _op_text(o))
+    old, new = o["old"], _op_text({"md": o.get("new")})
+    if not isinstance(old, str) or now.count(old) != 1 or not old:
+        raise DocError("invalid", f"old must be in the block exactly once (it is there {now.count(old) if isinstance(old, str) and old else 0} times): copy it from a fresh read")
+    return now.replace(old, new)
+
+
+def _free_id(o: dict, taken: list, prefix: str = "b") -> str:
+    """The id an undone delete asks to have back, when nothing took it since; else a new one."""
+    asked = o.get("id")
+    if isinstance(asked, str) and re.fullmatch(prefix + r"-[0-9a-f]{4,32}", asked) and all(x["id"] != asked for x in taken):
+        return asked
+    return _new_id(prefix)
 
 
 def _some(blocks: list) -> list:
@@ -220,30 +299,38 @@ def _state_put(p: Path, stamp: tuple, st: dict) -> None:
     store._cache_put(_STATES, store.STATES_KEPT, p, stamp, st)
 
 
+def _kept_state(aid: str) -> tuple:
+    """(its meta, the state on disk; None: none, or of another version)."""
+    meta = store.peek_meta(aid)
+    if not meta or meta.get("type") != "doc":
+        raise DocError("absent", "not a doc")
+    p = _state_path(aid)
+    try:
+        s = os.stat(p)
+    except FileNotFoundError:
+        return meta, None
+    stamp = (s.st_mtime_ns, s.st_size, s.st_ino)
+    hit = _STATES.get(p)
+    st = hit[1] if hit and hit[0] == stamp else store.load_state(p)
+    if st is None or st.get("version") != meta["versions"][-1]["n"]:
+        return meta, None
+    _state_put(p, stamp, st)  # (a hit too: the most recently used goes last)
+    return meta, st
+
+
 def load(aid: str) -> dict:
     """The doc's state, parsed again only when state.json changed (another process's write included: every
     write replaces the file). The same dict is handed to every caller in this process: a reader only looks
     (under _LOCK when it walks it); a writer changes it under _writing, which saves it or, on any error,
     drops it so the next load reads the file again (an edit that fails changes nothing)."""
-    meta = store.peek_meta(aid)
-    if not meta or meta.get("type") != "doc":
-        raise DocError("absent", "not a doc")
     with _LOCK:
-        p = _state_path(aid)
-        try:
-            s = os.stat(p)
-        except FileNotFoundError:
-            s = None
-        st = None
-        if s is not None:
-            stamp = (s.st_mtime_ns, s.st_size, s.st_ino)
-            hit = _STATES.get(p)
-            st = hit[1] if hit and hit[0] == stamp else store.load_state(p)
-            if st is not None:
-                _state_put(p, stamp, st)  # (a hit too: the most recently used goes last)
-        if st is None or st.get("version") != meta["versions"][-1]["n"]:
-            st = _fresh(aid, meta)
-            _save(aid, st)
+        meta, st = _kept_state(aid)
+        if st is None:
+            with store._meta_lock():
+                meta, st = _kept_state(aid)  # another process may have made it meanwhile
+                if st is None:
+                    st = _fresh(aid, meta)
+                    _save(aid, st)
         for k in ("parts", "parts_done"):  # left by a test build that kept batches in parts: not used, dropped
             st.pop(k, None)
         return st
@@ -251,9 +338,9 @@ def load(aid: str) -> dict:
 
 @contextmanager
 def _writing(aid: str):
-    """The lock for a change of the doc's state: on any error the state in memory (perhaps half changed) is
-    dropped, and the next load reads the file again."""
-    with _LOCK:
+    """The locks for a change of the doc's state (their order: store._meta_lock): load it inside. On any error the
+    state in memory (perhaps half changed) is dropped, and the next load reads the file again."""
+    with _LOCK, store._meta_lock():
         try:
             yield
         except BaseException:
@@ -403,7 +490,7 @@ def _read(aid: str, st: dict, tab, since_rev, search, blocks) -> dict:
         out["selects"] = dict(st["selects"])
     if st.get("settings"):
         out["settings"] = dict(st["settings"])
-    sug = [dict(s) for s in st.get("suggestions", []) if s["tab"] == t["id"]]
+    sug = [dict(s) for s in st.get("suggestions", []) if s["tab"] == t["id"] and not _orphan(t, s)]
     if sug:
         out["suggestions"] = sug
     done = {d["cid"]: d["result"].get("per_op", []) for d in st.get("done", []) if d["tab"] == t["id"]}
@@ -447,8 +534,14 @@ CONFLICT_BLOCKS = 20  # blocks a conflict hands back
 CONFLICT_BLOCK_CHARS = 2000  # of each block's text
 
 
-def _conflict(aid: str, t: dict, ids: list[str], base: int) -> DocError:
-    """Hermes' edit met the user's: the blocks as they are now ({id, kind, md}; a removed one {id, deleted})."""
+def _of_user(st: dict, t: dict) -> list:
+    """The person's open suggestions in a tab."""
+    return [s for s in st.get("suggestions", []) if s["by"] == "user" and s["tab"] == t["id"]]
+
+
+def _conflict(aid: str, st: dict, t: dict, ids: list[str], base: int) -> DocError:
+    """Hermes' edit met the user's: the blocks as they are now ({id, kind, md, suggested: the person's open suggestions
+    on it}; a removed one {id, deleted})."""
     have = {b["id"]: b for b in t["blocks"]}
     current = None
     if len(ids) <= CONFLICT_BLOCKS:
@@ -458,10 +551,9 @@ def _conflict(aid: str, t: dict, ids: list[str], base: int) -> DocError:
             if b is None:
                 current.append({"id": bid, "deleted": True})
                 continue
-            md = b["md"]
-            if len(md) > CONFLICT_BLOCK_CHARS:
-                md = md[:CONFLICT_BLOCK_CHARS] + "…(cut: ha_live_read blocks=[its id])"
-            current.append({"id": bid, "kind": block_kind(b["md"]), "md": md})
+            md, *suggested = (x if len(x) <= CONFLICT_BLOCK_CHARS else x[:CONFLICT_BLOCK_CHARS] + "…(cut: ha_live_read blocks=[its id])"
+                              for x in [b["md"], *(s["md"] or s["kind"] for s in _of_user(st, t) if s["block"] == bid)])
+            current.append({"id": bid, "kind": block_kind(b["md"]), "md": md, **({"suggested": suggested} if suggested else {})})
     return store.conflict(DocError, "blocks", ids, base, t["rev"], current,
                           f"ha_live_read id={aid} tab=<tab> blocks=<ids>", tab=t["id"])
 
@@ -559,7 +651,8 @@ def _batch_run(aid: str, entries: list, by: str, tab: Optional[str], made: dict,
 
     for e in entries:
         ops = e.get("ops") if isinstance(e, dict) else None
-        if not isinstance(ops, list) or not ops or not all(isinstance(o, dict) for o in ops):
+        if not isinstance(ops, list) or not ops or not all(isinstance(o, dict) for o in ops) \
+                or any(isinstance(o.get(k), (list, dict)) for o in ops for k in ("block", "after")):
             out.append({"ok": False, "refused": "invalid", "message": "an entry needs ops"})
             continue
         ids = named(ops) | {made.get(x, x) for x in named(ops)}
@@ -586,6 +679,11 @@ def _batch_run(aid: str, entries: list, by: str, tab: Optional[str], made: dict,
             failed |= own(ops) | {made.get(y, y) for y in own(ops)}
             out.append({"ok": False, "conflict": True, **x.extra} if x.code == "conflict"
                        else {"ok": False, "refused": x.code, "message": x.message})
+            continue
+        except (TypeError, ValueError, KeyError, AttributeError) as x:  # one malformed entry never stops the others
+            logger.warning("doc %s: an edit could not be read: %s", aid, type(x).__name__)
+            failed |= own(ops)
+            out.append({"ok": False, "refused": "invalid", "message": "this edit could not be read"})
             continue
         per = r.get("per_op") or []
         for i, o in enumerate(ops):
@@ -641,10 +739,13 @@ def _note(st: dict, last: dict, ids: list, rev: int, by: str, tab: str) -> None:
 def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base_rev: Optional[int] = None) -> dict:
     """Apply edits to one tab, atomically. Ops:
       {"op": "replace", "block": id, "md": "…"}           change a block (or split it: md with blank lines)
+      {"op": "replace", "block": id, "old": "…", "new": "…"}    its words in one place; the rest stays whoever wrote it
+      {"op": "replace", "block": id, "cell": [row, col], "md": "…"}    one cell of a table (row 0: the headings)
+      {"op": "withdraw", "suggestion": id}                 the author's own open suggestion goes
       {"op": "insert", "after": id | null, "md": "…"}      new block(s) after a block (null = at the top)
       {"op": "delete", "block": id}
       {"op": "move", "block": id, "after": id | null}
-      {"op": "add_tab", "title": "…", "md": "…"} / {"op": "rename_tab", "title": "…"} / {"op": "delete_tab"}
+      {"op": "add_tab", "title": "…", "md": "…"} / {"op": "rename_tab", "title": "…"} / {"op": "delete_tab"} / {"op": "move_tab", "at": 0}
     With ``base_rev``: a block someone else changed after that rev is not overwritten (code "conflict").
     All or nothing: an op that fails leaves the doc as it was. An op may carry ``cid`` (the client's id for
     this edit, the same when it sends the edit again): an edit already applied under that cid is not
@@ -665,16 +766,16 @@ def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base
         # Filling a section still to write needs no guard: nobody else writes into a pending block (typing
         # into it makes it an ordinary block, and then the guard applies).
         def guarded(o):
-            if o.get("op") == "delete":
+            if o.get("op") in ("delete", "delete_tab"):
                 return True
-            if o.get("op") != "replace":
+            if o.get("op") != "replace" or "old" in o:  # old is its own guard: words changed meanwhile are not found
                 return False
             try:
                 return not pending_intent(t["blocks"][_index(t, str(o.get("block")))]["md"])
             except DocError:
                 return False  # gone: the op itself says so
         if by == "hermes" and base_rev is None and any(guarded(o) for o in ops):
-            raise DocError("missing_guard", "replace and delete need base_rev: the rev you read (ha_live_read)",
+            raise DocError("missing_guard", "replace, delete and delete_tab need base_rev: the rev you read (ha_live_read)",
                            rev=t["rev"])
         # A text op older than one the same page already applied to that block (it arrived late) is skipped:
         # never older words over newer ones from the same page (see _seq).
@@ -686,18 +787,21 @@ def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base
             _save(aid, st)
             return dict(out)
         last, since = _last(st, t)
+        removed = {o["block"] for i, o in enumerate(ops) if o.get("op") == "delete" and o.get("block") and i not in skip}
+        if any(o.get("op") == "delete_tab" for o in ops):  # takes every block in it along
+            removed |= {b["id"] for b in t["blocks"]}
         if by == "hermes":  # words the user is typing there, not saved yet, are never written over
-            # a tab removed takes every block in it along
-            busy = store.typing_hits(aid, [o.get("block") for o in ops if o.get("op") in ("replace", "delete") and o.get("block")]
-                                     + ([b["id"] for b in t["blocks"]] if any(o.get("op") == "delete_tab" for o in ops) else []))
+            busy = store.typing_hits(aid, removed | {o["block"] for o in ops if o.get("op") == "replace" and o.get("block")})
             if busy:
                 raise store.typing_conflict(DocError, "blocks", busy, t["rev"], f"ha_live_read id={aid} blocks=<ids>", tab=t["id"])
         if base_rev is not None:
             base = int(base_rev)
             # Only a change of a block's text (replace, delete) overwrites someone's words: a move does not,
             # and a block someone else only moved meanwhile is no conflict either.
-            touched = {o.get("block") for i, o in enumerate(ops) if o.get("op") in ("replace", "delete") and o.get("block") and i not in skip}
-            hits = set()
+            touched = {o["block"] for i, o in enumerate(ops) if o.get("op") == "replace" and "old" not in o and o.get("block") and i not in skip}
+            if by == "hermes" or not any(o.get("op") == "delete_tab" for o in ops):
+                touched |= removed
+            hits, writers, page = set(), set(), (_seq(cid) or [None])[0]
             revs = [e["rev"] for e in st["log"] if e["tab"] == t["id"]]
             if base < t["rev"] and (not revs or min(revs) > base + 1):
                 # The log keeps the last entries only. Beyond it, each block's last text change (kept for
@@ -705,15 +809,22 @@ def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base
                 # nothing is known, so it counts as changed (never overwritten unseen).
                 hits |= {b for b in touched if (b in last and last[b][0] > base and last[b][1] != by)
                          or (b not in last and base < since)}
+                if by == "hermes":
+                    hits |= removed & {s["block"] for s in _of_user(st, t)}
             else:
                 for e in st["log"]:
-                    if e["tab"] == t["id"] and e["rev"] > base and e["by"] != by:
+                    # Two windows of one person are two writers too; an edit that names no page is taken as this one's.
+                    other = e["by"] != by or (page and e.get("page") and e["page"] != page)
+                    if e["tab"] == t["id"] and e["rev"] > base and other:
+                        writers.add(e["by"])
                         hits |= touched & (set(e.get("blocks", [])) - set(e.get("moved", [])))
+                        if by == "hermes":  # the person's suggestions go with the blocks they are on
+                            hits |= removed & set(e.get("on", ()))
             if hits:
                 if by == "hermes":
-                    raise _conflict(aid, t, sorted(hits), int(base_rev))
+                    raise _conflict(aid, st, t, sorted(hits), int(base_rev))
                 raise DocError("conflict", "a block you changed was changed meanwhile: read it again",
-                               rev=t["rev"], blocks=sorted(hits))
+                               rev=t["rev"], blocks=sorted(hits), by="user" if writers == {"user"} else "hermes")
         changed: list[str] = []
         moved: list[str] = []  # blocks whose place changed (not their words)
         starts: list[int] = []  # where each op's blocks begin in changed
@@ -729,7 +840,7 @@ def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base
                 except DocError:
                     raise DocError("absent", f"no block {o.get('block')!r} in this tab: the user may have removed it "
                                              "(a removed pending section is not wanted: leave it out)")
-                pieces = split_markdown(str(o.get("md", ""))[:MAX_BLOCK_CHARS]) or [""]
+                pieces = split_markdown(_new_text(t, o)) or [""]
                 t["blocks"][i]["md"] = pieces[0]
                 extra = [{"id": _new_id(), "md": p} for p in pieces[1:]]
                 t["blocks"][i + 1:i + 1] = extra
@@ -737,9 +848,8 @@ def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base
             elif kind == "insert":
                 after = o.get("after")
                 at = 0 if after in (None, "") else _index(t, str(after)) + 1
-                new = [{"id": _new_id(), "md": p} for p in split_markdown(str(o.get("md", ""))[:MAX_BLOCK_CHARS * 10])]
-                if not new:
-                    new = [{"id": _new_id(), "md": ""}]
+                new = [{"id": _new_id(), "md": p} for p in split_markdown(_op_text(o)) or [""]]
+                new[0]["id"] = _free_id(o, t["blocks"])
                 t["blocks"][at:at] = new
                 changed += [b["id"] for b in new]
             elif kind == "delete":
@@ -747,6 +857,7 @@ def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base
                 if len(t["blocks"]) == 1:
                     raise DocError("last_block", "a tab keeps at least one block: replace it instead")
                 changed.append(t["blocks"].pop(i)["id"])
+                _reanchor(st, t, changed[-1], t["blocks"][i - 1]["id"] if i else None)
             elif kind == "move":
                 i = _index(t, str(o.get("block")))
                 b = t["blocks"].pop(i)
@@ -756,20 +867,51 @@ def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base
                 changed.append(b["id"])
                 moved.append(b["id"])
             elif kind == "add_tab":
-                new_tab = {"id": _new_id("t"), "title": str(o.get("title") or "Tab")[:120],
-                           "blocks": _some(blocks_from_markdown(o.get("md") or "")), "rev": 1}
-                st["tabs"].append(new_tab)
+                new_tab = {"id": _free_id(o, st["tabs"], "t"), "title": _tab_title(o, "Tab"),
+                           "blocks": _some(blocks_from_markdown(_op_text(o))), "rev": 1}
+                back = o.get("blocks") if by == "user" else None  # a deleted tab the person takes back: its blocks and its place
+                if isinstance(back, list):
+                    new_tab["blocks"] = []
+                    for b in back:
+                        if isinstance(b, dict):
+                            new_tab["blocks"].append({"id": _free_id(b, new_tab["blocks"]), "md": _op_text(b)})
+                    new_tab["blocks"] = _some(new_tab["blocks"])
+                    new_tab["rev"] = 1 + max((e["rev"] for e in st["log"] if e["tab"] == new_tab["id"]), default=0)
+                at = o.get("at")
+                st["tabs"].insert(at if isinstance(at, int) and at >= 0 else len(st["tabs"]), new_tab)
             elif kind == "settings":
-                st["settings"] = {**st.get("settings", {}), **_clean_settings(o.get("set"))}
+                asked = o.get("set") if isinstance(o.get("set"), dict) else {}
+                if asked.get("system") is not None and not _is_system(asked["system"]):
+                    raise DocError("invalid", "system is the id of a design-system artifact, or null for none")
+                kept = {k: v for k, v in st.get("settings", {}).items() if not (k in asked and asked[k] is None)}
+                st["settings"] = {**kept, **_clean_settings(asked)}
                 changed.append("settings")
             elif kind == "set_select":
                 sel = _clean_selects({o.get("name"): o.get("options")})
                 if not sel:
                     raise DocError("invalid", "set_select needs a name and a list of options")
+                texts = [str(o["name"]), *map(str, o["options"])]
+                if len(texts) - 1 > MAX_SELECT_OPTIONS or max(map(len, texts)) > MAX_SELECT:
+                    raise DocError("too_large", f"a dropdown has at most {MAX_SELECT_OPTIONS} options; its name and each option at most {MAX_SELECT} characters")
+                if any("{" in x or "}" in x for x in texts[1:]):
+                    raise DocError("invalid", "a dropdown's option holds no { or }")
                 st.setdefault("selects", {}).update(sel)
                 changed.append("selects")
+            elif kind == "withdraw":
+                mine = [s for s in st.get("suggestions", []) if s["id"] == o.get("suggestion") and s["by"] == by and s["tab"] == t["id"]]
+                if not mine:
+                    raise DocError("absent", "no open suggestion of yours with that id in this tab (the read lists them)")
+                st["suggestions"] = [s for s in st["suggestions"] if s is not mine[0]]
+                changed.append("suggestions")
+            elif kind == "move_tab":  # its place among the tabs, from 0
+                at = o.get("at")
+                if type(at) is not int or not 0 <= at < len(st["tabs"]):
+                    raise DocError("invalid", f"at is the tab's new place, 0-{len(st['tabs']) - 1}")
+                st["tabs"].remove(t)
+                st["tabs"].insert(at, t)
+                changed.append("tab")
             elif kind == "rename_tab":
-                t["title"] = str(o.get("title") or t["title"])[:120]
+                t["title"] = _tab_title(o, t["title"])
                 changed.append("tab")
             elif kind == "delete_tab":
                 if len(st["tabs"]) == 1:
@@ -785,7 +927,9 @@ def apply(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None, base
         if by == "hermes":
             st["hermes_at"] = time.time()
         entry = {"tab": t["id"], "rev": t["rev"], "by": by, "blocks": changed, "at": time.time()}
-        text = [c for c in dict.fromkeys(changed) if c not in ("settings", "selects", "tab")
+        if by == "user" and _seq(cid):
+            entry["page"] = _seq(cid)[0]
+        text = [c for c in dict.fromkeys(changed) if c not in ("settings", "selects", "suggestions", "tab")
                 and changed.count(c) > moved.count(c)]  # blocks whose words this edit wrote (or removed)
         only_moved = sorted(set(moved) - set(text))
         if only_moved:
@@ -827,9 +971,57 @@ def outline(aid: str) -> dict:
 
 
 # ----------------------------------------------------------------------------- suggestions
-# A change proposed, not made: {id, tab, kind: replace | insert | delete, block (insert: the block it
-# follows, null = the top), md, by, at}. Accepting applies it as an edit by the person; rejecting drops it.
-MAX_SUGGESTIONS = 300
+# A change proposed, not made: {id, tab, kind: replace | insert | delete | move, block (insert: the block it
+# follows, null = the top), after (move), was (replace, delete: the block's text then), md, by, at}. Accepting
+# applies it as an edit by the person; rejecting drops it.
+MAX_SUGGESTIONS = 300  # open ones of one author; none is ever dropped for a new one
+
+
+def _orphan(t: dict, s: dict) -> bool:
+    """A suggestion on a block that was removed: kept unlisted, the removal undone brings it back."""
+    return s["kind"] != "insert" and all(b["id"] != s["block"] for b in t["blocks"])
+
+
+def _reanchor(st: dict, t: dict, gone: str, before: Optional[str]) -> None:
+    """Suggestions that place a block after the removed one place it after the block before that."""
+    for s in st.get("suggestions", []):
+        key = {"insert": "block", "move": "after"}.get(s["kind"])
+        if key and s["tab"] == t["id"] and s[key] == gone:
+            s[key] = before
+
+
+MERGE_WORDS = 4000  # words and the spaces between them: comparing takes the square of it (2,000 words: half a second)
+
+
+def _merge_words(was: str, now: str, suggested: str) -> Optional[str]:
+    """``was`` with both the changes that made it ``now`` and the suggested ones; None where they meet, or too long to compare."""
+    if now == was or now == suggested:
+        return suggested
+    words, theirs, ours = (re.split(r"(\s+)", x) for x in (was, now, suggested))
+    if max(len(words), len(theirs), len(ours)) > MERGE_WORDS:
+        return None
+
+    def changes(to: list) -> list:
+        return [(i, j, to[a:b]) for tag, i, j, a, b in SequenceMatcher(None, words, to).get_opcodes() if tag != "equal"]
+    mine, others = changes(ours), changes(theirs)
+    if any(a <= j and i <= b for a, b, _ in mine for i, j, _ in others):
+        return None
+    for i, j, to in sorted(mine + others, key=lambda change: change[0], reverse=True):
+        words[i:j] = to
+    return "".join(words)
+
+
+def _accepted_op(t: dict, s: dict) -> dict:
+    """The edit an accepted suggestion makes on the tab as it is now."""
+    if s["kind"] == "insert":
+        return {"op": "insert", "after": s["block"], "md": s["md"]}
+    if s["kind"] == "move":
+        return {"op": "move", "block": s["block"], "after": s["after"]}
+    now = t["blocks"][_index(t, s["block"])]["md"]
+    text = _merge_words(s.get("was", now), now, s["md"] if s["kind"] == "replace" else "")
+    if text is None or (s["kind"] == "delete" and s.get("was", now) != now):
+        raise DocError("conflict", "that text was changed after the suggestion was made")
+    return {"op": s["kind"], "block": s["block"], "md": text}
 
 
 def suggest(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None) -> dict:
@@ -846,29 +1038,48 @@ def suggest(aid: str, ops: list[dict], *, by: str, tab: Optional[str] = None) ->
         made = []
         for o in ops:
             kind = o.get("op")
-            if kind not in ("replace", "insert", "delete"):
-                raise DocError("invalid", "a suggestion is a replace, an insert or a delete")
+            if kind not in ("replace", "insert", "delete", "move"):
+                raise DocError("invalid", "a suggestion is a replace, an insert, a delete or a move")
             block = o.get("after") if kind == "insert" else o.get("block")
             if block not in (None, ""):
                 _index(t, str(block))
             elif kind != "insert":
                 raise DocError("invalid", f"{kind} needs a block")
-            md = str(o.get("md", ""))[:MAX_BLOCK_CHARS * 10]
+            more = {}
+            if kind == "move":
+                more["after"] = o.get("after") or None
+                if more["after"]:
+                    _index(t, str(more["after"]))
+            elif kind != "insert":
+                more["was"] = t["blocks"][_index(t, str(block))]["md"]
+                if by == "user" and isinstance(o.get("was"), str) and len(o["was"]) <= MAX_OP_CHARS:
+                    more["was"] = o["was"]  # the text it was typed on: Hermes may have changed the block since
+            elif by == "user" and isinstance(o.get("key"), str) and len(o["key"]) <= 60:
+                more["key"] = o["key"]  # a new line being typed: its next words change this suggestion
+            md = _new_text(t, o) if kind == "replace" else _op_text(o)
             # One open proposal per block and author: typing on in Suggesting mode updates it.
-            same = next((s for s in sugs if s["tab"] == t["id"] and s["by"] == by and s["kind"] == kind
-                         and s["block"] == block and kind != "insert"), None)
+            words = ("replace", "delete")
+            same = next((s for s in sugs if s["tab"] == t["id"] and s["by"] == by and (
+                s["kind"] == "insert" and "key" in more and s.get("key") == more["key"] if kind == "insert"
+                else s["block"] == block and s["kind"] in (words if kind in words else (kind,)))), None)
             if same:
-                same.update(md=md, at=time.time())
+                same.update(kind=kind, md=md, at=time.time(), **more)
                 made.append(same["id"])
                 continue
-            s = {"id": _new_id("sg"), "tab": t["id"], "kind": kind, "block": block, "md": md, "by": by, "at": time.time()}
-            if kind == "replace":
-                s["was"] = t["blocks"][_index(t, str(block))]["md"]
+            s = {"id": _new_id("sg"), "tab": t["id"], "kind": kind, "block": block, "md": md, "by": by, "at": time.time(), **more}
             sugs.append(s)
             made.append(s["id"])
-        st["suggestions"] = sugs[-MAX_SUGGESTIONS:]
+        tabs = {x["id"]: x for x in st["tabs"]}
+        mine = [s for s in sugs if s["by"] == by]
+        unlisted = [s for s in mine if s["tab"] not in tabs or _orphan(tabs[s["tab"]], s)]  # they wait for an undo: the oldest make room
+        if len(mine) - len(unlisted) > MAX_SUGGESTIONS:
+            raise DocError("too_large", f"at most {MAX_SUGGESTIONS} open suggestions of one author: nothing was added. "
+                                        "The user accepts or rejects some first, or withdraw yours")
+        out_of_room = {s["id"] for s in unlisted[:max(0, len(mine) - MAX_SUGGESTIONS)]}
+        st["suggestions"] = [s for s in sugs if s["id"] not in out_of_room]
         t["rev"] += 1
-        st["log"].append({"tab": t["id"], "rev": t["rev"], "by": by, "blocks": ["suggestions"], "at": time.time()})
+        on = [(o.get("after") if o["op"] == "insert" else o.get("block")) or t["blocks"][0]["id"] for o in ops]
+        st["log"].append({"tab": t["id"], "rev": t["rev"], "by": by, "blocks": ["suggestions"], "on": sorted(set(on)), "at": time.time()})
         st["log"] = st["log"][-MAX_LOG:]
         if by == "hermes":
             st["hermes_at"] = time.time()
@@ -888,36 +1099,41 @@ def decide(aid: str, sid: str, verdict: str) -> dict:
         s = next((x for x in st.get("suggestions", []) if x["id"] == sid), None)
         if not s:
             raise DocError("absent", "no such open suggestion")
+        t = _tab(st, s["tab"])
+        if verdict == "accept":
+            try:
+                r = apply(aid, [_accepted_op(t, s)], by="user", tab=s["tab"])
+            except DocError as e:
+                raise DocError(e.code, "the suggestion no longer fits the doc: " + e.message)
+            r["accepted"] = sid
+            st = load(aid)
+        else:
+            t["rev"] += 1
+            st["log"].append({"tab": t["id"], "rev": t["rev"], "by": "user", "blocks": ["suggestions"], "at": time.time()})
+            st["log"] = st["log"][-MAX_LOG:]
+            r = {"ok": True, "tab": t["id"], "rev": t["rev"], "rejected": sid}
+        # Only now: one that could not be applied stays open.
         st["suggestions"] = [x for x in st["suggestions"] if x["id"] != sid]
         _save(aid, st)
-    if verdict == "reject":
-        t = _tab(load(aid), s["tab"])
-        return {"ok": True, "tab": t["id"], "rev": t["rev"], "rejected": sid}
-    op = {"op": s["kind"], "block": s["block"], "md": s["md"]} if s["kind"] != "insert" else {"op": "insert", "after": s["block"], "md": s["md"]}
-    try:
-        r = apply(aid, [op], by="user", tab=s["tab"])
-    except DocError as e:
-        raise DocError(e.code, "the suggestion no longer fits the doc: " + e.message)
-    r["accepted"] = sid
-    return r
+        return r
 
 
 # ----------------------------------------------------------------------------- pictures in the doc
 MAX_UPLOAD = 8 * 1024 * 1024
-_IMG = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+_MEDIA = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm"}
 
 
 def upload(aid: str, data_url: str) -> dict:
-    """A picture the person put in the doc: kept beside it, referenced as `doc:<name>`."""
+    """A picture or video the person put in the doc: kept beside it, referenced as `doc:<name>`."""
     load(aid)
-    m = re.match(r"^data:(image/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$", str(data_url or ""))
+    m = re.match(r"^data:(image/(?:png|jpeg|gif|webp)|video/(?:mp4|webm));base64,([A-Za-z0-9+/=\s]+)$", str(data_url or ""))
     if not m:
-        raise DocError("invalid", "a picture (png, jpeg, gif or webp) as a data URL")
+        raise DocError("invalid", "a picture (png, jpeg, gif or webp) or a video (mp4, webm) as a data URL")
     raw = base64.b64decode(m.group(2))
     if len(raw) > MAX_UPLOAD:
-        raise DocError("too_large", "pictures are up to 8 MB")
+        raise DocError("too_large", "pictures and videos are up to 8 MB")
     digest = hashlib.sha256(raw).hexdigest()
-    name = digest[:20] + "." + _IMG[m.group(1)]
+    name = digest[:20] + "." + _MEDIA[m.group(1)]
     p = store._dir(aid) / "doc" / "files" / name
     p.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -935,12 +1151,12 @@ def upload(aid: str, data_url: str) -> dict:
 
 
 def file_data(aid: str, name: str) -> dict:
-    if not re.match(r"^[0-9a-f]{20}\.(png|jpg|gif|webp)$", str(name or "")):
+    if not re.match(r"^[0-9a-f]{20}\.(png|jpg|gif|webp|mp4|webm)$", str(name or "")):
         raise DocError("invalid", "bad file name")
     p = store._dir(aid) / "doc" / "files" / name
     if not p.is_file():
         raise DocError("absent", "no such picture")
-    mime = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}[name.rsplit(".", 1)[1]]
+    mime = next(mime for mime, ending in _MEDIA.items() if name.endswith("." + ending))
     return {"name": name, "url": f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode("ascii")}
 
 
@@ -955,7 +1171,7 @@ def file_data(aid: str, name: str) -> dict:
 # first use, newest first within the bounds.
 MAX_SNAPS = 120
 MAX_HIST_BYTES = 12_000_000  # the snapshot files of one doc together
-SNAP_GAP = 120  # seconds: edits by the same author closer than this share one snapshot
+SNAP_GAP = 120  # seconds: the person's edits within this long of the first of them share one snapshot
 
 
 def _hist_path(aid: str) -> Path:
@@ -981,7 +1197,7 @@ def _hist_index(aid: str) -> dict:
     except (FileNotFoundError, ValueError):
         pass
     if _old_hist_path(aid).is_file():
-        with _LOCK:
+        with _LOCK, store._meta_lock():
             return _migrate(aid)
     return {}
 
@@ -999,19 +1215,23 @@ def _write_snap(aid: str, seq: int, blocks: list) -> tuple:
     index never write one file each over the other's."""
     d = _snaps_dir(aid)
     d.mkdir(parents=True, exist_ok=True)
-    data = json.dumps({"blocks": blocks}, ensure_ascii=False, separators=(",", ":"))
+    data = json.dumps({"blocks": blocks}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     while True:
         try:
-            os.close(os.open(d / f"{seq}.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            f = open(d / f"{seq}.json", "xb")
             break
         except FileExistsError:
             seq += 1
     try:
-        store.write_atomic(d / f"{seq}.json", data)
+        with f:  # written in place, flushed before the index names it: until then nobody reads it
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        store._fsync_dir(d)
     except BaseException:
         (d / f"{seq}.json").unlink(missing_ok=True)
         raise
-    return seq, len(data.encode("utf-8"))
+    return seq, len(data)
 
 
 def _entry(snap: dict, seq: int, size: int) -> dict:
@@ -1105,8 +1325,9 @@ def _record(aid: str, st: dict, t: dict, by: str, before: Optional[dict]) -> Non
     if not mine and before:  # the tab as it started: always restorable
         entries.append(add(before))
     last = mine[-1] if mine else None
-    if last and last["by"] == by and by == "user" and time.time() - last["at"] < SNAP_GAP:
-        entries[entries.index(last)] = add(_snap(t, by))  # the same burst of typing: a new file, the old one goes
+    since = last and last.get("since", last["at"])  # when the stretch of edits this snapshot holds began
+    if last and last["by"] == by and by == "user" and time.time() - since < SNAP_GAP:
+        entries[entries.index(last)] = {**add(_snap(t, by)), "since": since}  # the same burst of typing: a new file, the old one goes
         drop.append(last)
     else:
         entries.append(add(_snap(t, by)))
@@ -1124,7 +1345,7 @@ def sweep(aid: str, dd: Path, now: float, out: dict) -> None:
         except OSError:
             pass
     old_age = lambda p: store._age(p, now) > store.ORPHAN_AGE  # noqa: E731
-    with _LOCK:
+    with _LOCK, store._meta_lock():
         ip, old, snaps = dd / "hist.json", dd / "history.json", dd / "snaps"
         st0 = store._stamp(ip)
         try:

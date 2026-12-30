@@ -128,7 +128,10 @@
   function textEditable(node) {
     if (!node || node.nodeType !== 1 || node.namespaceURI !== HTML_NS || inHelmet(node)) return false;
     var tag = node.localName;
-    if (VOID[tag] || SKIP[tag] || CONTROL[tag] || /^(dc-import|x-import|helmet|style|svg|select|textarea|table|tr|tbody|thead|ul|ol)$/.test(tag)) return false;
+    if (VOID[tag] || SKIP[tag] || CONTROL[tag] || /^(dc-import|x-import|helmet|style|svg|select|textarea|table|tr|tbody|thead)$/.test(tag)) return false;
+    if (/^[uo]l$/.test(tag)) return node.children.length > 0 && Array.prototype.every.call(node.childNodes, function (c) {
+      return c.nodeType === 1 ? c.localName === "li" && textEditable(c) : !(c.nodeType === 3 && c.data.trim());
+    });
     if (!node.textContent.trim() || node.textContent.indexOf("{{") >= 0) return false;
     var ok = true;
     node.querySelectorAll("*").forEach(function (e) {
@@ -142,21 +145,23 @@
   function applyText(node, html) {
     var t = document.createElement("template");
     t.innerHTML = html;
-    var doc = node.ownerDocument, frag = doc.createDocumentFragment();
+    var doc = node.ownerDocument, frag = doc.createDocumentFragment(), isList = /^[uo]l$/.test(node.localName);
     (function copy(src, dst) {
       for (var n = src.firstChild; n; n = n.nextSibling) {
-        if (n.nodeType === 3) { dst.appendChild(doc.createTextNode(n.data)); continue; }
+        // typed braces stay words: "{{" would be a template hole, so a zero-width space parts them
+        if (n.nodeType === 3) { dst.appendChild(doc.createTextNode(n.data.replace(/\{(?=\{)/g, "{\u200B"))); continue; }
         if (n.nodeType !== 1) continue;
         var tag = n.localName;
         if (/^(div|p)$/.test(tag)) { // a line the editor made with Enter
           if (dst.lastChild) dst.appendChild(doc.createElement("br"));
           copy(n, dst); continue;
         }
-        if (!INLINE[tag]) { copy(n, dst); continue; }
+        var item = isList && tag === "li";
+        if (!INLINE[tag] && !item) { copy(n, dst); continue; }
         var e = doc.createElement(tag);
         for (var i = 0; i < n.attributes.length; i++) {
           var a = n.attributes[i];
-          if (KEEP_ATTR[a.name] && !(a.name === "href" && /^\s*javascript:/i.test(a.value))) e.setAttribute(a.name, a.value);
+          if ((KEEP_ATTR[a.name] || item) && !kit.unsafeAttribute(e, a.name, a.value)) e.setAttribute(a.name, a.value);
         }
         copy(n, e);
         dst.appendChild(e);
@@ -319,10 +324,8 @@
   Instance.prototype.resume = function () { this.paused = false; if (this.pending) { this.pending = false; this.render(); } };
   Instance.prototype.helmet = function () {
     var doc = this.doc, head = doc.head, file = this.file, self = this;
-    head.querySelectorAll("[data-dc-helmet]").forEach(function (n) { if (n.getAttribute("data-dc-helmet") === file) n.remove(); });
-    var hel = this.parsed && topHelmet(this.parsed);
-    if (!hel) return;
-    for (var c = hel.firstElementChild; c; c = c.nextElementSibling) {
+    var hel = this.parsed && topHelmet(this.parsed), made = [];
+    for (var c = hel && hel.firstElementChild; c; c = c.nextElementSibling) {
       var n = null;
       if (c.localName === "style") {
         n = doc.createElement("style");
@@ -336,9 +339,17 @@
           if (css != null) { n = doc.createElement("style"); n.textContent = fixUrls(css, self); }
         }
       }
-      if (n) { n.setAttribute("data-dc-helmet", file); head.appendChild(n); }
+      if (n) { n.setAttribute("data-dc-helmet", file); made.push(n); }
     }
+    replaceHead(head, '[data-dc-helmet="' + CSS.escape(file) + '"]', made);
   };
+  /** The head's nodes matching selector become made; the same ones stay (their fonts and styles are not loaded again). */
+  function replaceHead(head, selector, made) {
+    var old = Array.prototype.slice.call(head.querySelectorAll(selector));
+    if (old.length === made.length && old.every(function (n, i) { return n.outerHTML === made[i].outerHTML; })) return;
+    old.forEach(function (n) { n.remove(); });
+    made.forEach(function (n) { head.appendChild(n); });
+  }
   function fixUrls(css, inst) {
     if (!inst.opts.url) return css;
     return String(css).replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, function (m, q, ref) {
@@ -378,10 +389,29 @@
     el.__dcT = node; el.__dcOwner = this;
     if (this.map) this.map.set(el, this.opts.owner ? { tpl: this.opts.owner.tpl, file: this.opts.owner.file, inner: true } : { tpl: node, file: this.file });
   };
+  // A long text is drawn as text nodes of about this many characters, parted after a space: in one node, a web font
+  // served in subsets (accented letters in a file of their own) makes the browser's layout quadratic (250,000 characters:
+  // 3 s, in pieces 0.3 s; the lines are the same). While longTexts.hold is set only the first piece is drawn and `held`
+  // says so: laid out while its fonts are still coming, even a text in pieces may take 2.5 s, and once more for each.
+  var PIECE_CHARS = 2000, longTexts = { hold: false, held: false };
+  function piecesOf(text) {
+    var pieces = [], from = 0;
+    while (text.length - from > PIECE_CHARS) {
+      var space = text.indexOf(" ", from + PIECE_CHARS);
+      if (space < 0) break;
+      pieces.push(text.slice(from, space + 1));
+      from = space + 1;
+    }
+    pieces.push(text.slice(from));
+    return pieces;
+  }
   Instance.prototype.build = function (node, scope, out, counts) {
     var doc = this.doc, self = this;
     if (node.nodeType === 3) {
-      out.appendChild(doc.createTextNode(interp(node.data, scope, this)));
+      piecesOf(interp(node.data, scope, this)).forEach(function (piece, i) {
+        if (i && longTexts.hold) longTexts.held = true;
+        else out.appendChild(doc.createTextNode(piece));
+      });
       return;
     }
     if (node.nodeType !== 1) return;
@@ -517,11 +547,9 @@
       var s = raw === true ? "" : name === "style" && typeof raw === "object" ? cssFromObject(raw) : str(raw) === "" && typeof raw === "object" ? "" : String(raw);
       if (name === "style") s = fixUrls(s, this);
       if ((name === "src" || name === "poster" || (name === "href" && !html) || name === "xlink:href") && this.opts.url) {
-        if (/^\s*javascript:/i.test(s)) continue;
         if (name !== "href" || el.localName === "image") { var u = this.opts.url(s, this.file); if (u) s = u; }
       }
-      if (name === "href" && /^\s*javascript:/i.test(s)) continue;
-      if (name === "srcset" || name === "srcdoc") continue;
+      if (name === "srcset" || kit.unsafeAttribute(el, name, s)) continue;
       var attrName = html ? name : (orig.indexOf(":") > 0 ? orig : a.name);
       if (!SAFE_ATTR.test(attrName)) continue;
       try { el.setAttribute(attrName, s); } catch (e) {}
@@ -575,7 +603,9 @@
   function same(o, n) {
     if (o.nodeType !== n.nodeType) return false;
     if (o.nodeType !== 1) return true;
-    return o.localName === n.localName && o.namespaceURI === n.namespaceURI && o.__dcT === n.__dcT && !o.__dcX === !n.__dcX &&
+    // the same template element: by its place, as an edited file is parsed again into new ones
+    var place = function (el) { return el.__dcT ? el.__dcT.__dcPath : null; };
+    return o.localName === n.localName && o.namespaceURI === n.namespaceURI && o.__dcOwner === n.__dcOwner && place(o) === place(n) && !o.__dcX === !n.__dcX &&
       (!n.__dcImport || (o.__dcImport && o.__dcImport.key === n.__dcImport.key && o.__dcImport.file === n.__dcImport.file));
   }
   function morphChildren(oldP, newP, inst) {
@@ -646,6 +676,6 @@
     return inst;
   }
 
-  window.DC = { parse: parse, index: index, serialize: serialize, textEditable: textEditable, applyText: applyText,
-    styleGet: styleGet, styleSet: styleSet, mount: mount, DCLogic: DCLogic, sibling: sibling };
+  window.DC = { longTexts: longTexts, piecesOf: piecesOf, parse: parse, index: index, serialize: serialize, textEditable: textEditable, applyText: applyText,
+    styleGet: styleGet, styleSet: styleSet, parseStyle: parseStyle, mount: mount, DCLogic: DCLogic, sibling: sibling, replaceHead: replaceHead };
 })();

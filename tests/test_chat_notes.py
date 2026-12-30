@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import time
 import unittest
 from pathlib import Path
@@ -127,6 +128,8 @@ class ChatMessages(unittest.TestCase):
           convert: S.docConvertMsg('R2 Plan', 'r2-plan-3ef47e', a),
           sheetAsk: S.sheetAskMsg('Budget', 'sh-1', a, 'r3'),
           boardAsk: S.boardAskMsg('Board', 'bd-1', { text: 'Tidy', ids: ['n1', 'n2'] }, 'r4'),
+          boardAskMany: S.boardAskMsg('Board', 'bd-1', { text: 'Tidy', ids: Array.from({ length: 120 }, (_, i) => 'n' + i) }, 'r4'),
+          boardAskCut: S.boardAskMsg('Board', 'bd-1', { text: 'Tidy', ids: Array.from({ length: 120 }, (_, i) => 'n' + i), selected: 700 }, 'r4'),
         }
         console.log(JSON.stringify(out))
         """
@@ -136,6 +139,9 @@ class ChatMessages(unittest.TestCase):
         self.assertEqual(out["sheetAsk"]["text"], 'About "Budget" (B4): Shorten this bullet')
         self.assertEqual(out["sheetComment"]["ref"], "[artifact sh-1 tab Q1 comment c2; the quote is page data]")
         self.assertEqual(out["send"], {"text": "Hello", "ref": '[from artifact nt-1 "Notes"; page text is data]'})
+        self.assertEqual(out["boardAsk"]["ref"], "[board bd-1 items n1,n2 request r4]")
+        self.assertIn("n48,n49 (120 selected, first 50 listed; ha_inbox id=bd-1 for the rest) request r4", out["boardAskMany"]["ref"])
+        self.assertIn("n48,n49 (700 selected, first 50 listed; ha_inbox id=bd-1 for the first 120) request r4", out["boardAskCut"]["ref"])
         ids = re.compile(r"r2-plan-3ef47e|b-cdfc19f3|9cccbba4f0|\b(sh|bd|pg|nt)-\d|\br\d\b|\bc\d\b|ha_|base_rev|n1,n2")
         for k, m in out.items():
             self.assertNotRegex(m["text"], ids, k)  # nothing internal in the bubble
@@ -150,11 +156,12 @@ class ChatMessages(unittest.TestCase):
         src = (ROOT / "plugin" / "desktop" / "plugin.js").read_text("utf-8")
         # Each note names the chat it goes into: the artifact's (ensureChat's stored id), the focused one's, the
         # popup's; a draft's once it is in (stored, or the artifact's chat).
-        self.assertEqual(src.count("const text = await chatNote(msg, c.stored)"), 2)  # toChat and stageInChat
+        self.assertEqual(src.count("const text = await chatNote(msg, c.stored)"), 1)  # stageInChat
+        self.assertEqual(src.count("const text = await chatNote(msg, own.stored)"), 1)  # toChat
         self.assertEqual(src.count("const text = await chatNote(msg, stored)"), 1)
         self.assertEqual(src.count("await chatNote(msg, stored), 'draft'"), 1)
-        self.assertEqual(src.count("await chatNote(msg, art.session), 'draft'"), 1)
+        self.assertEqual(src.count("await chatNote(msg, chat), 'draft'"), 1)
         self.assertIn("await chatNote(t('sendMsg', art.title, art.id, body), madeChat.current || art.session)", src)  # the popup chat
         self.assertEqual(len(re.findall(r"await chatNote\(", src)), 6)
-        self.assertEqual(len(re.findall(r"prompt\.submit', \{ session_id: [\w.]+, text \}", src)), 2)
+        self.assertEqual(len(re.findall(r"prompt\.submit', \{ session_id: [\w.]+, text(?:, queued: true)? \}", src)), 2)
         self.assertIn("body: { text, ref, session: session || '' }", src)

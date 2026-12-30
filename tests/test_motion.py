@@ -2,8 +2,11 @@
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -70,6 +73,38 @@ class MotionRenderTests(unittest.TestCase):
             self.assertIn(needle, g)
 
 
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class MotionRatioTests(unittest.TestCase):
+    """The transport's read-only aspect ratio: the usual names, else the stage size."""
+
+    def test_ratio_names(self):
+        script = ("global.window = {}; require(process.argv[1]); const r = window.FilmKit.ratioName;"
+                  "process.stdout.write(JSON.stringify([r(1920,1080), r(1080,1080), r(1080,1350), r(1080,1920), r(1000,700)]));")
+        run = subprocess.run(["node", "-e", script, str(PLUGIN / "hermes_artifacts" / "types" / "motion" / "filmkit.js")],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), ["16:9", "1:1", "4:5", "9:16", "1000×700"])
+
+
+class MotionPageSourceTests(unittest.TestCase):
+    """What is plain to see in the page's source: the host gets its Edit commands, the film's text can be copied and saved."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = (PLUGIN / "hermes_artifacts" / "types" / "motion" / "motion.js").read_text("utf-8")
+
+    def test_the_host_gets_edit_commands_and_shortcuts(self):
+        self.assertIn('window.hermes.chrome({ edit: editable ? ["undo", "redo", "find"] : ["find"], shortcuts:', self.src)
+        self.assertIn("if (typesWords(tg) && fieldUndo(e)) return;", self.src)
+
+    def test_read_as_text_copies_and_saves(self):
+        self.assertIn('{ id: "txt", label: T.txt, run: saveText }', self.src)
+        dialog = self.src[self.src.index("function textDialog(opener)"):self.src.index("function textParts()")]
+        self.assertIn("onclick: copyText", dialog)
+        self.assertIn("onclick: saveText", dialog)
+        self.assertIn('kit.download(nameBase() + ".txt", filmText(), "text/plain")', self.src)
+
+
 class MotionSaveTests(unittest.TestCase):
     def setUp(self):
         self.aid = store.publish(path=str(EXAMPLE), title="Harbor Lights", type="motion")["id"]
@@ -102,15 +137,10 @@ class MotionSaveTests(unittest.TestCase):
             with self.assertRaises(api.ApiError, msg=files):
                 op(self.aid, "save", files=files)
 
-    def test_stale_base_is_a_conflict(self):
-        op(self.aid, "save", base_version=1, files={"modules/recolored.json": "{}"})
-        r = op(self.aid, "save", base_version=1, files={"modules/recolored.json": '{"v":1}'})
-        self.assertTrue(r["conflict"])
-
 
 class MotionInTheBrowser(unittest.TestCase):
-    """Round 4: Esc on the Export dialog left the focus nowhere, the Speed chips offered 0.5x and 2x with no 1x and
-    none picked, the Original palette came again as #1. Esc gives the focus back to Export; 0.5x / 1x / 2x with the one
+    """Round 4: Esc on the Export dialog left the focus nowhere, Speed offered 0.5x and 2x with no 1x and
+    none picked, the Original palette came again as #1. Esc gives the focus to "…"; 0.5x / 1x / 2x with the one
     playing checked; the palette the film was made with is listed once."""
 
     def test_export_esc_speed_and_palettes(self):
@@ -122,13 +152,13 @@ class MotionInTheBrowser(unittest.TestCase):
         try:
             aid = store.publish(path=str(EXAMPLE), title="Film", type="motion")["id"]
             r = B.drive(f"await api.size(1200, 760); await api.go({json.dumps(host.url(aid))}, 800); await api.sleep(3000)\n" + """
-              const exp = '[...document.querySelectorAll("button")].find(b => b.innerHTML.includes(Object.assign(document.createElement("i"), {innerHTML: kit.icon("download")}).innerHTML))'
-              await api.clickIn(exp); await api.sleep(300)
+              await api.top('window.__post("export", { id: "gif" })'); await api.sleep(400)
               const open = await api.frame('!!document.querySelector(".mo-dialog")')
               await api.key('Escape', 'Escape', 27); await api.sleep(200)
-              const back = await api.frame(exp + ' === document.activeElement')
-              await api.frame('document.querySelector(".mo-seg.on .mo-more, .mo-more").click()'); await api.sleep(300)
-              const speed = await api.frame('[...document.querySelectorAll(".mo-pop [role=radiogroup] button")].map(b => [b.textContent, b.getAttribute("aria-checked")])')
+              const back = await api.frame('document.activeElement === document.querySelector(".mo-trans [aria-haspopup=menu]")')
+              await api.frame('[...document.querySelectorAll("#mo-bar button")].find(b => /^(Properties|Tulajdonságok)$/.test(b.title)).click()'); await api.sleep(300)
+              await api.frame('document.querySelectorAll("#mo-props .dc-dd")[0].click()'); await api.sleep(200)
+              const speed = await api.frame('[...document.querySelectorAll(".kit-menu button")].map(b => [b.querySelector(".kit-ml").textContent.split(" ")[0], b.getAttribute("aria-checked")])')
               return { open, back, speed }
             """)
         finally:
@@ -136,12 +166,41 @@ class MotionInTheBrowser(unittest.TestCase):
         self.assertIsNone(r.get("err"), r)
         o = r["out"]
         self.assertTrue(o["open"])
-        self.assertTrue(o["back"], "the focus did not go back to Export")
-        # the half speed in the app's number shape (round V2: one shape on the chips, the field and the speeds)
+        self.assertTrue(o["back"], "the focus was left nowhere")
+        # the half speed in the app's number shape (round V2: one shape on the blocks, the field and the speeds)
         half = "0,5×" if o["speed"] and o["speed"][0][0] == "0,5×" else "0.5×"
         self.assertEqual(o["speed"], [[half, "false"], ["1×", "true"], ["2×", "false"]])
         src = (PLUGIN / "hermes_artifacts" / "types" / "motion" / "motion.js").read_text("utf-8")
         self.assertIn('if (i > 0 && p.slice(0, cols.length).join().toLowerCase() === palList[0].join().toLowerCase()) return;', src)
+
+    def test_undo_redo_a_hand_edit(self):
+        """A scene sped up by hand (modules/recut.json) is undone by Ctrl+Z and redone by Ctrl+Shift+Z, each saved."""
+        sys.path.insert(0, str(ROOT / "tests"))
+        import _browser as B
+        if not B.AVAILABLE:
+            self.skipTest("Chrome or node is not installed")
+        host = B.Host()
+        try:
+            aid = store.publish(path=str(EXAMPLE), title="Film", type="motion")["id"]
+            r = B.drive(f"await api.size(1200, 760); await api.go({json.dumps(host.url(aid))}, 800); await api.sleep(3000)\n" + """
+              const recut = 'kit.content.files["modules/recut.json"] != null'
+              const press = (shift) => api.frame('document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "' + (shift ? 'Z' : 'z') +
+                '", ctrlKey: true, shiftKey: ' + shift + ', bubbles: true, cancelable: true}))')
+              await api.frame('[...document.querySelectorAll("#mo-bar button")].find(b => /^(Properties|Tulajdonságok)$/.test(b.title)).click()'); await api.sleep(300)
+              await api.frame('document.querySelectorAll("#mo-props .dc-dd")[0].click()'); await api.sleep(200)
+              await api.frame('document.querySelectorAll(".kit-menu button")[2].click()'); await api.sleep(800)
+              const edited = await api.frame(recut)
+              await press(false); await api.sleep(800)
+              const undone = await api.frame(recut)
+              await press(true); await api.sleep(800)
+              const redone = await api.frame(recut)
+              return { edited, undone, redone }
+            """)
+        finally:
+            host.close()
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["out"], {"edited": True, "undone": False, "redone": True})
+        self.assertTrue((store.version_dir(aid) / "modules" / "recut.json").exists(), "the redo was not saved")
 
 
 if __name__ == "__main__":

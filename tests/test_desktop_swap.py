@@ -15,6 +15,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -41,7 +42,7 @@ export default {}
 """
 JSX = "export const jsx = (type, props, key) => ({ type, props, key }), jsxs = jsx, Fragment = Symbol('Fragment')\n"
 EXPORTS = ("\nexport { makeFrames, inSightOf, hostReport, diagBody, PASS_OPS, STRINGS, useBridge, Frame, FrameBand, $list, $selected,"
-           " $picking, $comments, $presenting, $exports, LIVE_TYPES, PROTOCOL }\n"
+           " $picking, $comments, $presenting, $exports, LIVE_TYPES, PROTOCOL, frameFor, documentUrl, giveDocument }\n"
            "export const __reports = () => ({ off: reportsOff, queued: [...reportQ.values()].reduce((n, q) => n + q.items.length, 0) })\n")
 
 
@@ -96,6 +97,50 @@ class SwapTests(unittest.TestCase):
 
     def js(self, body: str) -> dict:
         return run(self.d, SETUP + body)
+
+    def test_an_older_version_never_takes_the_frame_its_own_page_saved_on_from(self):
+        # loaded at 5, the page saved 6 and stays; Versions > 5 took that frame, which showed and edited 6
+        out = self.js("""
+          const own = new Set([6, 7])
+          const steps = [[5, null], [6, null], [6, 5], [6, null], [7, null], [8, null], [8, 8]]
+          let frame = null
+          const seen = steps.map(([version, shown]) => (frame = m.frameFor(frame, { id: 'a', version }, shown, 0, '', own), [frame.v, frame.key]))
+          console.log(JSON.stringify({ seen }))
+        """)
+        versions, keys = [v for v, _ in out["seen"]], [k for _, k in out["seen"]]
+        self.assertEqual(versions, [5, 5, 5, 6, 6, 8, 8])
+        self.assertEqual(keys[1], keys[0])  # its own save: the frame stays
+        self.assertNotIn(keys[2], keys[:2])  # version 5 as it was: a frame of its own
+        self.assertNotEqual(keys[3], keys[2])  # back to the latest: loaded again...
+        self.assertEqual(keys[4], keys[3])  # ...and kept by its next save
+        self.assertNotEqual(keys[5], keys[4])  # a version someone else made
+
+    def test_back_from_an_older_version_that_never_came_the_latests_own_frame_stays(self):
+        # loaded at 5 and saved on to 6; Versions > 2 does not load, Back: the frame still on screen is the latest's.
+        # Once another frame took its place, the latest is loaded again.
+        out = self.js("""
+          const own = new Set([6]), art = { id: 'a', version: 6 }
+          const latest = m.frameFor(null, { id: 'a', version: 5 }, null, 0, '', own)
+          const old = m.frameFor(latest, art, 2, 0, '', own, latest.key)
+          const older = m.frameFor(old, art, 1, 0, '', own, latest.key)
+          console.log(JSON.stringify({ first: latest.key, back: m.frameFor(older, art, null, 0, '', own, latest.key).key,
+            replaced: m.frameFor(older, art, null, 0, '', own, older.key).key }))
+        """)
+        self.assertEqual(out["back"], out["first"])
+        self.assertNotEqual(out["replaced"], out["first"])
+
+    def test_a_big_document_a_frame_still_shows_is_never_dropped(self):
+        out = self.js("""
+          const urls = []
+          globalThis.document = { querySelectorAll: () => [{ getAttribute: () => urls[0] }] }
+          for (let i = 0; i < 50; i++) urls.push(m.documentUrl(i + ':' + 'x'.repeat(2e6), "wanted: 'DOCUMENT_ID'"))
+          const given = url => { let html = null
+            const id = /wanted: '([^']+)'/.exec(atob(url.split(',')[1]))[1]
+            m.giveDocument({ data: { __hermes_document_wanted: id }, source: { postMessage: d => { html = d.__hermes_document } } })
+            return html && html.split(':')[0] }
+          console.log(JSON.stringify([0, 1, 49].map(i => given(urls[i]))))
+        """)
+        self.assertEqual(out, ["0", None, "49"])
 
     def test_a_new_version_is_shown_when_its_page_is_ready(self):
         out = self.js("""
@@ -644,7 +689,7 @@ class SwapTests(unittest.TestCase):
         # the stage (both frames) is what is checked, so the pending wrapper's own opacity 0 does not count
         self.assertIn("F.tick(inSightOf(stage.current, io))", viewer)
         self.assertIn("ref: stage,", viewer)
-        self.assertIn("useEffect(() => { if (art && fv !== v) F.advance(key, v) }, [key, v])", viewer)
+        self.assertIn("useEffect(() => { if (art && fv !== v && !newer) F.advance(key, v) }, [key, v, newer])", viewer)
         self.assertIn("F.ready(rec, detail?.threw === true, detail?.blank === true)", src)
         self.assertIn("kind: 'port', v: PROTOCOL", src)
         # while a hung page's process is released, no frame of the plugin mounts: the viewers' nor the gallery's cards
@@ -739,6 +784,21 @@ const wait = () => new Promise(r => setTimeout(r, 20))
   p2.postMessage({ id: 62, op: 'storage.set', args: { key: 'k', value: 'v2 too late' } })
   await wait()
   out.afterGrace = api()
+  // Ask Hermes: the browser's own question, only from a gesture, sent as hermes.send does
+  let words = ' Warmer '; const asked = []
+  win.prompt = (...args) => { asked.push(args); return words }
+  const ask = async () => { p3.postMessage({ id: 70, op: 'ask.open', args: { label: 'Hero', data: { artboard: 'b1' } } }); await wait() }
+  Object.defineProperty(globalThis, 'navigator', { value: { userActivation: { isActive: false } }, configurable: true })
+  await ask(); navigator.userActivation.isActive = true
+  await ask(); words = null; await ask()
+  out.ask = { asked, sent: fetches.filter(f => f[0].endsWith('/send') || f[0].endsWith('/ask.open')).map(f => [f[0], f[1]]) }
+  // A page's own hermes.send: the browser's question first, with all of it; too long for that is refused
+  const seen = []; let yes = false; win.confirm = text => { seen.push(text); return yes }
+  const sends = () => fetches.filter(f => f[0].endsWith('/send')).length, before = sends()
+  const send = async (text, data) => { p3.postMessage({ id: 71, op: 'send', args: { text, data } }); await wait() }
+  await send('Do it', { row: 7 }); const declined = sends() - before
+  await send('x'.repeat(1600), null); yes = true; await send('Do it', null)
+  out.send = { seen, declined, sent: sends() - before }
   console.log(JSON.stringify(out))
   process.exit(0) // the bridge's ports keep node alive
 })()
@@ -777,6 +837,8 @@ class ShellSwapTests(unittest.TestCase):
         self.assertEqual(out["recovered"]["body"], {"outcome": "threw", "recovered": True, "version": 3})
         self.assertEqual(out["grace"], [1, "v2 last words"])  # v2's held storage.set earlier, then its last words
         self.assertEqual(out["afterGrace"], out["grace"])
+        self.assertEqual(out["ask"], {"asked": [['Ask Hermes: Hero\n\nAlso sent: {"artboard":"b1"}', ""]] * 2, "sent": [["/api/a/send", {"text": "(Hero) Warmer", "data": {"artboard": "b1"}}]]})
+        self.assertEqual(out["send"], {"seen": ['Send this to Hermes?\n\nDo it\n\nAlso sent: {"row":7}', "Send this to Hermes?\n\nDo it"], "declined": 0, "sent": 1})
         self.assertEqual(out["blank"]["body"], {"outcome": "threw", "blank": True, "version": 4})
 
 

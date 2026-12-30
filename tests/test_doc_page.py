@@ -28,7 +28,7 @@ Invariants, for a remote change (Hermes' ha_live_edit) arriving while the person
       the page settles one whose answer it lost without showing its blocks twice;
   (k) nothing typed is lost when the page is hidden or unloaded while a save is pending or debounced, as far
       as the page can see to it: on pagehide and on visibilitychange to hidden it saves what waits for a
-      pause and sends every edit in the outbox at once; beforeunload warns while anything is unsent;
+      pause and sends every edit in the outbox at once; beforeunload does the same and never asks to stay;
   (l) edits from one page are applied in the order they were made, however they are sent: the pump sends
       one at a time; a flush sends the whole outbox (the one in flight included) as ONE ordered batch that
       the server applies in order under the doc's lock (docs.apply_batch); and the server never applies a
@@ -52,6 +52,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -202,6 +203,19 @@ group('batchFit', [
   [[], 2000, 1000, 0],
 ], (c) => P.batchFit(c[0], c[1], c[2]));
 
+// [an earlier state's blocks, the doc's blocks now, each earlier block marked]
+group('pastMarks', [
+  [[{ id: 'a', md: 'x' }, { id: 'b', md: 'y' }, { id: 'c', md: 'z' }], [{ id: 'a', md: 'x' }, { id: 'b', md: 'y2' }], ['same', 'changed', 'gone']],
+  [[], [{ id: 'a', md: 'x' }], []],
+], (c) => P.pastMarks(c[0], c[1]));
+
+// [a code block, the language set on it, [its language before, the block after]]
+group('codeLang', [
+  ['```\nx = 1\n```', 'python', ['', '```python\nx = 1\n```']],
+  ['~~~~js\na ``` b\n~~~~', '', ['js', '~~~~\na ``` b\n~~~~']],
+  ['```sql\nselect 1\n```', 'bash', ['sql', '```bash\nselect 1\n```']],
+], (c) => [P.codeLangOf(c[0]), P.withCodeLang(c[0], c[1])]);
+
 // the page's string table holds the same keys in both languages
 function keysIn(body) {
   const ks = [];
@@ -260,6 +274,40 @@ class DocPageTests(unittest.TestCase):
     def test_what_a_read_does_to_the_block_being_typed_in(self):  # (e)
         self.check("onRead", 8)
 
+    def test_history_shows_an_earlier_state_with_what_differs_marked(self):
+        self.check("pastMarks", 2)
+        show = fn(self.src, "function showPast(t, snap) {", "\n  function leavePast(")
+        self.assertIn("hm.doc.at(t.id, snap.rev)", show)
+        self.assertIn("if (showingPast()) return;", fn(self.src, "function patch(redrawMine) {", "\n  function onScreen("))
+        self.assertIn("diffMd(now[b.id], b.md, true)", fn(self.src, "function drawPast() {", "\n  function render("))
+        self.assertIn("if (showingPast()) { drawPast(); drawToc(); drawTabs(); return; }", self.src)  # its outline, not today's
+
+    def test_the_doc_tells_the_shell_its_edit_commands_and_shortcuts(self):
+        self.assertIn('hm.chrome({ edit: ["undo", "redo", "find"], shortcuts:', self.src)
+        # strikethrough is Ctrl+Shift+X as in the sheet; Ctrl+S is never a format
+        self.assertIn('["Ctrl+Shift+X", T.strike]', self.src)
+        self.assertNotIn('s: "strikeThrough"', self.src)
+        self.assertIn('e.shiftKey && e.key.toLowerCase() === "x") { e.preventDefault(); format("strikeThrough"); return; }', self.src)
+        take = fn(self.src, 'window.addEventListener("hermes-edit"', "\n  if (live && hm.chrome)")
+        self.assertIn('takeStep(command === "redo")', take)  # the page's own steps (tests/test_doc_steps.py), a field's own while it is typed in
+        self.assertIn('if (command === "find") { e.preventDefault(); finder.open(false); return; }', take)
+        # the host menu took the focus: the block typed in is not drawn again on the way
+        leave = fn(self.src, 'page.addEventListener("focusout"', "\n  function floating(")
+        self.assertIn("if (!document.hasFocus() || el.contains(document.activeElement) || floating()) return;", leave)
+
+    def test_every_callout_kind_is_tinted_alike(self):
+        # a theme colour with an alpha of its own (Hermes' dark "ok") is made opaque before the 10 % tint
+        css = (PAGE.parent / "doc.css").read_text(encoding="utf-8")
+        self.assertIn("--callout-solid: rgb(from var(--callout) r g b / 1);", css)
+        self.assertIn("background: color-mix(in srgb, var(--callout-solid) 10%, transparent);", css)
+
+    def test_a_code_block_has_a_language_picker_and_a_copy_button(self):
+        self.check("codeLang", 3)
+        ui = fn(self.src, "function codeUi(b, canEdit) {", "\n  function setCodeLang(")
+        self.assertIn('"data-ui": ""', ui)  # never part of the block's Markdown
+        self.assertIn("if (canEdit)", ui)  # the copy button is there while viewing too; the picker only where it can edit
+        self.assertIn("setCodeLang(b.id, x)", ui)
+
     def test_a_read_patches_the_page_instead_of_drawing_it_again(self):  # (a) (b) (c) (d)
         merge = fn(self.src, "function merge(full, flash) {", "\n  if (live) {")
         self.assertIn('patch(act === "redraw");', merge)
@@ -277,9 +325,9 @@ class DocPageTests(unittest.TestCase):
 
     def test_the_kept_block_redrawn_keeps_its_caret_and_focus(self):  # (b)
         kept = fn(self.src, "function redrawKept(b, el) {", "\n  function caretOffset(")
-        self.assertIn("off = had ? caretOffset(el) : -1;", kept)
+        self.assertIn("was = had && placesIn(el);", kept)
         self.assertIn("tg.focus({ preventScroll: true });", kept)
-        self.assertIn("caretAtOffset(tg, off);", kept)
+        self.assertIn("now.at(movedPlace(was.text, now.text, at))", kept)
 
     def test_unsaved_words_and_ime_count_as_the_persons(self):  # (e) (f) and the IME
         self.assertIn('page.addEventListener("compositionstart", function () { composing = true; });', self.src)
@@ -318,7 +366,7 @@ class DocPageTests(unittest.TestCase):
         self.assertIn("f.timer = null;", save)
         send = fn(self.src, "function send(e) {", "\n  function pump() {")
         self.assertIn("baseOf(e);", send)
-        self.assertIn("if (!e.sent) { e.sent = true; e.sentBase = e.base != null && e.base < e.t.rev ? e.base : e.t.rev; }", fn(self.src, "function baseOf(e) {", "\n  function send("))  # the same base when sent again
+        self.assertIn("if (!e.sent) { e.sentBase = baseNow(e); e.sent = true; }", fn(self.src, "function baseOf(e) {", "\n  function send("))  # the same base when sent again
         self.assertIn("hm.doc.edit(t.id, ops, e.sentBase)", send)
         self.assertIn('if (how === "conflict") e.done(conflicted(e.t, e, r, i));', fn(self.src, "function answered(e, r) {", "\n  function took("))
         self.assertIn("base: tab().rev", fn(self.src, "function track(id, el) {", "\n"))
@@ -329,7 +377,7 @@ class DocPageTests(unittest.TestCase):
         self.assertIn("var text = f && el ? mdOf(el) : o.md;", c)  # what was typed since the save left, too
         self.assertIn("if (f) { f.sug = true; f.saved = text; }", c)  # the block keeps the focus and the words
         self.assertNotIn("focused = null", c)
-        self.assertIn('enqueue("suggest", [{ op: "replace", block: bid, md: text }], null, { asBlock: true, say: T.conflict });', c)
+        self.assertIn('enqueue("suggest", [{ op: "replace", block: bid, md: text }], null, { asBlock: true, say: r.by === "user" ? T.conflictWindow : T.conflict });', c)
         self.assertIn('if (rest.length) enqueue("edit", rest, e.sentBase, {', c)  # a split's new block is not lost with the refused edit
         self.assertNotIn("kit.toast", c)  # said when it is true (took), not before
         self.check("repairOps", 8)  # Hermes removed the block meanwhile: a new block, anchored on one still there
@@ -355,9 +403,9 @@ class DocPageTests(unittest.TestCase):
         self.assertNotIn("save(false).then(", paste)  # the pasted blocks never wait on an earlier save's answer
         self.assertIn('insertBlock(el.getAttribute("data-block"), mdText, null);', paste)
         self.assertIn("var p = edit([{ op: \"delete\", block: id }]);", fn(self.src, "function removeBlock(id) {", "\n\n"))
-        self.assertIn('edit([{ op: "move", block: id, after: after }]);', fn(self.src, "function moveBlock(id, after) {", "\n  // Turn a block"))
+        self.assertIn('changeBlocks([{ op: "move", block: id, after: after }]);', fn(self.src, "function moveBlock(id, after) {", "\n  /** A block's Markdown as another kind"))
         merge = fn(self.src, "function merge(full, flash) {", "\n  if (live) {")
-        self.assertIn("mergeBlocks(replayOps(full.blocks, outbox.concat(held), realIds), was, keepMd)", merge)  # and a block "+" made, unsent
+        self.assertIn("mergeBlocks(t.known, was, keepMd)", merge)
         mend = fn(self.src, "function mend(e, r) {", "\n  // Hermes changed a block meanwhile")
         self.assertIn("repairOps(e, (e.t.srv || []).slice(), realIds)", mend)
         self.assertNotIn("hm.doc.edit(", self.src.replace("hm.doc.edit(t.id, ops, e.sentBase)", "").replace('hm.doc.edit(tab().id, [{ op: "batch", entries: all.slice(0, n) }], null)', ""))  # every edit goes through the outbox
@@ -375,9 +423,9 @@ class DocPageTests(unittest.TestCase):
         self.assertLess(merge.index("took(e0, r0);"), merge.index("replayOps("))
 
     def test_leaving_the_page_sends_what_waits(self):  # (k)
-        self.assertIn('window.addEventListener("pagehide", function () { flush(true); });', self.src)
+        self.assertIn('window.addEventListener("pagehide", function () { settleFields(); flush(true); });', self.src)
         self.assertIn('document.addEventListener("visibilitychange", function () { if (document.hidden) flush(false); });', self.src)
-        self.assertIn('window.addEventListener("beforeunload", function (ev) { if (!live || !unsaved()) return; flush(false); ev.preventDefault(); ev.returnValue = ""; });', self.src)
+        self.assertIn('window.addEventListener("beforeunload", function () { settleFields(); flush(false); });', self.src)
         flush = fn(self.src, "function flush(going) {", "\n  // The answers to a batch")
         self.assertIn("if (focused && blockEl(focused.id)) save(false);", flush)  # no waiting for the pause
 
@@ -388,7 +436,7 @@ class DocPageTests(unittest.TestCase):
         self.assertIn("tab: e.t.id };", flush)  # each entry names its tab: one call for all tabs
         self.assertIn("run = outbox.slice(0, n);", flush)  # the oldest stretch that fits, never a later one
         self.assertIn('hm.doc.edit(tab().id, [{ op: "batch", entries: all.slice(0, n) }], null)', flush)
-        self.assertIn("if (!outbox.length || batching) return;", flush)  # one batch at a time
+        self.assertIn("if (outbox.every(function (e) { return e.batched; })) return;", flush)  # all of it on its way already: nothing is sent twice
         self.assertNotIn("part", flush.replace("depart", ""))
         self.assertIn("if (leaving || batching || sending", fn(self.src, "function pump() {", "\n  function inTime("))  # the rest after its answer
         self.assertIn("var BATCH_COUNT = 2000, BATCH_CHARS = 1900000", self.src)  # under docs.MAX_BATCH / MAX_BATCH_CHARS
@@ -490,9 +538,8 @@ class DocEditingInChrome(unittest.TestCase):
 
     def test_an_empty_heading_has_a_line_and_takes_enter(self):
         _, o = self.run_page("""
-          await api.clickIn('document.querySelectorAll(".doc-blk p")[1]'); await api.sleep(300)
-          await api.frame('document.querySelector(".doc-plus").click()'); await api.sleep(400)
-          await api.frame('[...document.querySelectorAll(".doc-rmenu .doc-rm-item")][1].click()'); await api.sleep(700)
+          await api.clickIn('document.querySelector(".doc-blk > p")'); await api.key('End', 'End', 35, 2); await api.press('Enter', 'Enter', 13, '\\r'); await api.sleep(300)
+          await api.type('##'); await api.type(' '); await api.sleep(700)
           const h2 = await api.frame('(() => { const b = document.activeElement.closest(".doc-blk"), h = b.querySelector("h2"), r = getSelection().getRangeAt(0); return [Math.round(h.getBoundingClientRect().height), getComputedStyle(b, "::before").content !== "none", h.contains(r.startContainer) || r.startContainer === h] })()')
           await api.key('Enter', 'Enter', 13); await api.sleep(600)
           await api.type('after'); await api.sleep(1500)
@@ -507,14 +554,15 @@ class DocEditingInChrome(unittest.TestCase):
 
     def test_full_width_shows_its_state_and_the_store_agrees(self):
         aid, o = self.run_page("""
-          const wb = '[...document.querySelectorAll(".doc-tool")][2]'
-          await api.frame(wb + '.click()'); await api.frame(wb + '.click()'); await api.sleep(3500)
-          const two = [await api.frame('document.documentElement.classList.contains("doc-wide")'), await api.frame(wb + '.getAttribute("aria-pressed")')]
-          await api.frame(wb + '.click()'); await api.sleep(3500)
-          return { two, three: [await api.frame('document.documentElement.classList.contains("doc-wide")'), await api.frame(wb + '.getAttribute("aria-pressed")')] }
+          await api.clickIn('document.querySelector("#doc-page h1")')
+          const wide = () => api.key('W', 'KeyW', 87, 9)
+          const shown = () => api.frame('document.documentElement.classList.contains("doc-wide")')
+          await wide(); await api.sleep(60); await wide(); await api.sleep(3500); const two = await shown()
+          await wide(); await api.sleep(3500)
+          return { two, three: await shown(), told: await api.top('window.__ops.filter(o => o.op === "chrome" && o.args.view).pop().args.view.map(c => [c.id, c.on])') }
         """)
-        self.assertEqual(o["two"], [False, "false"])
-        self.assertEqual(o["three"], [True, "true"])
+        self.assertEqual((o["two"], o["three"]), (False, True))
+        self.assertEqual(o["told"], [["zoomOut", False], ["zoomIn", False], ["zoom100", True], ["fit", False], ["wide", True], ["history", False]])  # what the title menu lists
         r = self.host.api.handle("POST", f"/artifacts/{aid}/op", {}, {"op": "doc.read", "args": {}})
         self.assertEqual(r.get("settings", {}).get("wide"), True)
 
@@ -523,7 +571,7 @@ class DocEditingInChrome(unittest.TestCase):
                  " const rows = [...m.querySelectorAll('button, .doc-rm-swatches')].map(c => c.getBoundingClientRect()).filter(b => b.bottom > r.top + 1.5 && b.top < r.bottom - 1.5);"
                  " return { left: r.left, width: r.width, vw: innerWidth, top: r.top, bottom: r.bottom, vh: innerHeight, cut: rows.filter(b => b.bottom > r.bottom + 0.5).length, scrolls: m.scrollHeight > m.clientHeight + 1,"
                  " lastGap: r.bottom - Math.max(...rows.map(b => b.bottom)) } })()")
-        open_ = {"fonts": 'document.querySelectorAll(".doc-tool")[1]', "insert": 'document.querySelector(".doc-plus")'}
+        open_ = {"more": 'document.querySelector(".doc-more")', "insert": 'document.querySelector(".doc-plus")', "comments": 'document.querySelector(".kit-comment-more")'}
         for w, h in ((1000, 760), (400, 760), (1000, 420)):
             body = "const out = {}\n"
             for k, sel in open_.items():
@@ -537,6 +585,134 @@ class DocEditingInChrome(unittest.TestCase):
                 if m["scrolls"]:
                     self.assertLess(m["lastGap"], 12, (w, h, k, m))  # cut to scroll: on a whole row, not a divider or a hint
                 self.assertAlmostEqual(m["left"], max(8, min(m["btn"], m["vw"] - m["width"] - 8)), delta=2, msg=(w, h, k, m))  # under its button, within the window
+
+    def test_the_rail_the_bars_and_the_panel_fit_every_width(self):
+        probe = """(() => { const box = s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom].map(Math.round) };
+          const bar = document.getElementById("doc-bar");
+          return { rail: box("#doc-toc"), tabs: box(".doc-tabbtn"), dashes: box("#doc-dashes"), pill: box(".doc-pill"), panel: box("#doc-panel"), page: box("#doc-page"), over: document.documentElement.scrollWidth - innerWidth, barOver: bar.scrollWidth - bar.clientWidth, w: innerWidth, h: innerHeight } })()"""
+        _, o = self.run_page("""
+          const probe = %s, out = {}
+          for (const w of [1500, 1000, 760, 420]) {
+            await api.size(w, 760); await api.sleep(400); out[w] = await api.frame(probe)
+            await api.clickIn('document.querySelector("#doc-page h1")'); await api.key('H', 'KeyH', 72, 9); await api.sleep(500); out[w + "panel"] = await api.frame(probe)
+            await api.clickIn('document.querySelector(".doc-panelhead .kit-btn")'); await api.sleep(300)
+          }
+          return out""" % json.dumps(probe), w=1500)
+        for name, m in o.items():
+            self.assertLessEqual(m["over"], 0, (name, m))  # nothing scrolls sideways
+            self.assertLessEqual(m["barOver"], 0, (name, m))
+            self.assertNotEqual(bool(m["rail"]), bool(m["tabs"]), (name, m))  # one way to the tabs, never two or none
+            self.assertEqual(bool(m["dashes"]), bool(m["tabs"]), (name, m))
+            self.assertEqual(bool(m["panel"]), name.endswith("panel"), (name, m))
+            if m["pill"]:
+                self.assertGreaterEqual(m["pill"][0], m["rail"][1] if m["rail"] else 0, (name, m))
+                self.assertLessEqual(m["pill"][1], m["panel"][0] if m["panel"] else m["w"], (name, m))
+            if m["panel"] and m["w"] >= 900:
+                self.assertLessEqual(m["page"][1], m["panel"][0], (name, m))  # beside the text, not over it
+        self.assertTrue(o["1500"]["rail"] and o["1500panel"]["rail"] and o["1000"]["rail"])
+        self.assertFalse(o["1000panel"]["rail"] or o["420"]["rail"])
+        self.assertEqual(o["760panel"]["page"], o["760"]["page"])  # narrow, the panel floats over the text, which keeps its width
+        left, right, top, bottom = o["760panel"]["panel"]
+        self.assertEqual((right - left, top, bottom), (318, 48, 752))
+        page = o["1500"]["page"]
+        self.assertAlmostEqual((page[0] + page[1]) / 2, o["1500"]["w"] / 2, delta=16)  # the column in the window's middle, whatever stands beside it
+        self.assertLessEqual(page[1] - page[0], 672)
+
+    def test_the_dashes_open_the_outline_and_esc_closes_it(self):
+        _, o = self.run_page("""
+          const seen = () => api.frame('[!document.querySelector("#doc-toc").hidden, document.querySelector("#doc-dashes").getAttribute("aria-expanded"), document.activeElement.id || document.activeElement.className]')
+          const out = [await api.frame('document.querySelectorAll("#doc-dashes i").length === Math.min(24, document.querySelectorAll("#doc-page :is(h1, h2, h3)").length)')]
+          await api.frame('document.querySelector("#doc-dashes").click()'); await api.sleep(200); out.push(await seen())
+          await api.key('Escape', 'Escape', 27); await api.sleep(200); out.push(await seen()); return out""", w=420)
+        self.assertTrue(o[0])
+        self.assertEqual(o[1][:2], [True, "true"])
+        self.assertEqual(o[2], [False, "false", "doc-dashes"])
+
+    def test_a_block_is_set_where_it_stands(self):
+        """A callout's kind on its icon, a picture's words and code's language from the handle, a chart in its own grid with its other fields kept."""
+        chart = {"type": "bar", "title": "Old", "x": "month", "y": "sum", "unit": "EUR", "note": "kept", "data": [{"month": "Jan", "sum": 1}, {"month": "Feb", "sum": 2}]}
+        md = "# T\n\n> [!NOTE]\n> Mind this\n\n```chart\n" + json.dumps(chart) + "\n```\n\n```js\nlet a\n```\n\nPlain words"
+        aid = self.store.publish(title="Blocks", type="doc", files={"doc.md": md})["id"]
+        r = self.B.drive(f"await api.size(1300, 900); await api.go({json.dumps(self.host.url(aid, lang='en'))}, 800); {self.READY}\n await api.sleep(1000)\n" + """
+          const pick = async label => { await api.clickIn(`[...document.querySelectorAll(".doc-rm-item, .kit-menu button")].find(b => b.textContent.trim() === ${JSON.stringify(label)})`); await api.sleep(400) }
+          const over = async sel => { const at = await api.frame(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2] })()`); await api.pointer('mouseMoved', at[0], at[1]); await api.sleep(200) }
+          const handle = () => api.frame('!document.querySelector(".doc-gutter").hidden')
+          const out = []
+          await api.clickIn('document.querySelector(".doc-callout-ui")'); await api.sleep(300); await pick('Warning'); await api.sleep(900)
+          await api.clickIn('document.querySelector(".w-edit")'); await api.sleep(400)
+          await api.clickIn('document.querySelector(".doc-data-in")'); await api.key('a', 'KeyA', 65, 2); await api.type('New'); await pick2('Done'); await api.sleep(900)
+          await over('.doc-blk pre'); out.push(await handle()); await api.clickIn('document.querySelector(".doc-g-grip")'); await api.sleep(300)
+          out.push(await api.frame('[...document.querySelectorAll(".doc-rm-item")].map(b => b.textContent.trim())')); await api.key('Escape', 'Escape', 27)
+          await over('.doc-blk > p'); out.push(await handle()); return out""".replace("pick2(", "((l) => api.clickIn(`[...document.querySelectorAll('.doc-data button, .doc-data-bar button')].find(b => b.textContent.trim() === ${JSON.stringify(l)})`))("))
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["logs"], [])
+        blocks = [b["md"] for b in self.host.api.handle("POST", f"/artifacts/{aid}/op", {}, {"op": "doc.read", "args": {}})["blocks"]]
+        self.assertEqual(blocks[1], "> [!WARNING]\n> Mind this")
+        self.assertEqual(json.loads(blocks[2].split("\n", 1)[1].rsplit("\n", 1)[0]), {**chart, "title": "New"})
+        self.assertEqual((r["out"][0], r["out"][2]), (True, False))  # a handle beside an object, none beside plain words
+        self.assertEqual([x for x in r["out"][1] if x in ("Copy code", "Set language", "Delete")], ["Copy code", "Set language", "Delete"])
+
+    def test_the_selection_bar_stays_in_a_narrow_window(self):
+        aid = self.store.publish(title="Bar", type="doc", files={"doc.md": "# T\n\n| A | B |\n|---|---|\n| one | 2 |"})["id"]
+        r = self.B.drive(f"await api.size(420, 700); await api.go({json.dumps(self.host.url(aid, lang='en'))}, 800); {self.READY}\n await api.sleep(800)\n" + """
+          const p = await api.frame('(() => { const r = document.querySelector(".doc-blk td").getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2] })()'); await api.mouse(p[0], p[1], 2); await api.sleep(500)
+          return await api.frame('(() => { const b = document.querySelector(".doc-selbar"), r = b.getBoundingClientRect(); return [b.hidden, r.left >= 0, r.right <= innerWidth, !!b.querySelector("[aria-label=Align]")] })()')""")
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["out"], [False, True, True, True])  # a cell's bar is the longest
+
+    def test_the_more_menu_counts_and_nothing_says_saved(self):
+        _, o = self.run_page("""
+          await api.clickIn('document.querySelectorAll(".doc-blk p")[0]'); await api.type('x'); await api.sleep(1500)
+          const said = await api.frame('document.querySelector(".doc-status").textContent')
+          await api.frame('document.querySelector(".doc-more").click()'); await api.sleep(300)
+          return { said, menu: await api.frame('document.querySelector(".doc-rmenu").innerText') }""")
+        self.assertEqual(o["said"], "")
+        self.assertRegex(o["menu"], r"\d+ (words|szó)[\s\S]*\d+ (characters|karakter)")
+
+    def test_the_work_grows_with_the_edit_not_with_the_document(self):
+        """Counted, not timed: typing draws no other block, a burst of keys is a few requests, and Hermes' edit draws its own block only."""
+        from hermes_artifacts import docs
+        aid = self.store.publish(title="Long", type="doc", files={"doc.md": "\n\n".join(f"## H {i}" if i % 10 == 0 else f"Words {i}" for i in range(300))})["id"]
+        ids = [b["id"] for b in docs.read(aid)["blocks"]]
+
+        def hermes():
+            docs.apply(aid, [{"op": "replace", "block": ids[250], "md": "Hermes wrote"}], by="hermes", base_rev=docs.read(aid)["rev"])
+            return {"ok": True}
+        self.host.hooks["hermes"] = hermes
+        r = self.B.drive(f"await api.size(1200, 800); await api.go({json.dumps(self.host.url(aid, lang='en'))}, 800); {self.READY}\n await api.sleep(1000)\n" + """
+          await api.clickIn('document.querySelectorAll("#doc-page .doc-blk[data-block]")[5]'); await api.sleep(300)
+          await api.frame(`(() => { window.__drawn = new Set(); new MutationObserver(list => list.forEach(m => { const b = (m.target.closest ? m.target : m.target.parentNode).closest(".doc-blk[data-block]"); __drawn.add(b ? b.dataset.block : m.target.id) })).observe(document.getElementById("doc-page"), { childList: true, characterData: true, subtree: true }) })()`)
+          const drawn = () => api.frame('(() => { const d = [...__drawn]; __drawn.clear(); return d })()'), sent = await api.top('window.__ops.length')
+          for (let i = 0; i < 40; i++) { await api.type('a'); await api.sleep(20) }
+          await api.sleep(1500)
+          const typed = await drawn(), requests = await api.top(`window.__ops.slice(${sent}).filter(o => o.op === "doc.edit").length`)
+          await api.top('fetch("/hook/hermes").then(r => r.json())'); await api.sleep(3500)
+          return { typed, requests, hermes: await drawn() }""")
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["out"]["typed"], [ids[5]])
+        self.assertLessEqual(r["out"]["requests"], 3)
+        self.assertEqual(r["out"]["hermes"], [ids[250]])
+
+    def test_a_design_system_reaches_the_text_and_never_the_page(self):
+        system = self.store.publish(path=str(ROOT / "examples" / "design-system"), title="Look", type="design-system")["id"]
+        aid = self.store.publish(title="Worn", type="doc", files={"doc.md": "# Head\n\nWords\n\n> [!TIP]\n> Tip"})["id"]
+        look = """(() => { const c = (s, p) => getComputedStyle(document.querySelector(s))[p]; return { text: c("#doc-page .doc-blk p", "color"), font: c("#doc-page .doc-blk p", "fontFamily"), head: c("#doc-page h1", "fontFamily"),
+          ground: c("#doc-view", "backgroundColor"), bar: c("#doc-bar", "color"), barFont: c("#doc-bar", "fontFamily"), body: c("body", "backgroundColor") } })()"""
+        r = self.B.drive(f"await api.size(1300, 800); await api.go({json.dumps(self.host.url(aid, lang='en'))}, 800); {self.READY}\n await api.sleep(1000)\n"
+                         f"const look = {json.dumps(look)}, out = [await api.frame(look)]\n"
+                         f"await api.frame('hermes.doc.edit(null, [{{ op: \"settings\", set: {{ system: {json.dumps(system)} }} }}], null)'); await api.sleep(3500); out.push(await api.frame(look))\n"
+                         """const row = label => `[...document.querySelectorAll(".doc-rm-item")].find(b => b.textContent.trim().startsWith(${JSON.stringify(label)}))`
+          await api.clickIn('document.querySelector(".doc-more")'); await api.sleep(300); await api.clickIn(row('Design system')); await api.sleep(300); out.push(await api.frame('[...document.querySelectorAll(".doc-rmenu")].map(m => m.innerText).join(" ")'))
+          await api.clickIn(row('Follow no design system')); await api.sleep(700); out.push(await api.frame(look)); return out""")
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["logs"], [])
+        plain, worn, row, off = r["out"]
+        self.assertEqual((worn["text"], worn["ground"]), ("rgb(42, 36, 32)", "rgb(246, 241, 233)"))
+        self.assertIn("Avenir Next", worn["font"])
+        self.assertIn("Iowan", worn["head"])
+        self.assertEqual([worn[k] for k in ("bar", "barFont", "body")], [plain[k] for k in ("bar", "barFont", "body")])
+        self.assertIn("Look", row)
+        self.assertEqual(off, plain)
 
 
 if __name__ == "__main__":

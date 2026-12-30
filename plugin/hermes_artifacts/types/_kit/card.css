@@ -1,0 +1,144 @@
+/* The Properties card (card.js): a card floating over the canvas at its right, as tall as the canvas leaves, whose list and body
+   scroll on their own; its rows and fields, and the popovers beside it. In Hermes' theme: its colours, radii and shadows. */
+.dc-card { position: absolute; right: 8px; top: 58px; bottom: 8px; z-index: 32; width: 334px; max-width: calc(100% - 16px); display: flex; flex-direction: column;
+  overflow: clip; border: 1px solid var(--color-border-line); border-radius: var(--kit-r-lg); background: var(--color-panel); box-shadow: var(--shadow-popover);
+  padding: 8px 0 0; font-size: 12px; }
+.dc-card[hidden] { display: none; }
+.dc-card > .dc-tabs { padding: 0 8px; }
+.dc-card > .dc-pbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 12px 16px; }
+/* Docked: a column at the page's side that takes its room, with tabs at its top (tabRow) and what it is about (aboutRow) */
+.dc-card.is-docked { position: relative; inset: auto; z-index: auto; flex: none; width: 336px; max-width: none; padding: 0; border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
+.dc-docktabs { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--color-border-line); }
+.dc-docktabs [role=tablist] { display: flex; gap: 4px; min-width: 0; }
+.dc-docktabs [role=tab] { height: 28px; padding: 0 9px; font-size: 12.5px; white-space: nowrap; }
+.dc-docktabs [role=tab][aria-selected=true] { background: var(--color-hover); color: var(--color-fg); }
+.dc-docktabs > .kit-btn, .dc-about > .kit-btn { flex: none; width: 28px; height: 28px; padding: 0; justify-content: center; }
+.dc-about { flex: none; display: flex; align-items: center; gap: 4px; padding: 12px 8px 12px 16px; border-bottom: 1px solid var(--color-border-line); }
+.dc-abouticon { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-right: 6px; border-radius: var(--kit-r-lg); background: var(--color-hover); color: var(--color-fg-secondary); }
+.dc-abouticon svg { width: 18px; height: 18px; }
+.dc-aboutname { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 11.5px; line-height: 1.4; color: var(--color-fg-muted); }
+.dc-aboutname > b, .dc-aboutname > input { min-width: 0; font: 600 13px/1.4 var(--font-sans); color: var(--color-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-aboutname > input { margin: 0 0 0 -5px; padding: 0 4px; border: 1px solid transparent; border-radius: var(--kit-r-btn); background: none; outline: none; }
+.dc-aboutname > input:hover, .dc-aboutname > input:focus { background: var(--color-input); }
+.is-docked > .dc-pbody { padding: 0 0 16px; }
+.is-docked .dc-sec { padding: 8px 16px 12px; }
+.is-docked .dc-row { grid-template-columns: 100px minmax(0, 1fr) auto; }
+.is-docked .dc-row.dc-tick { grid-template-columns: auto minmax(0, 1fr); }
+.dc-aligns { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--color-border-line); }
+.dc-aligns .kit-btn { width: 28px; height: 28px; padding: 0; justify-content: center; }
+.dc-aligns .dc-gap { flex: 1; }
+.dc-sec { padding: 8px 0; border-top: 1px solid var(--color-border-line); }
+.dc-sec:first-child { border-top: 0; }
+.dc-sech { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.dc-sech .kit-btn { width: 24px; height: 24px; padding: 0; justify-content: center; }
+.dc-sec h3 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--color-fg); }
+.dc-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 32px; color: var(--color-fg-secondary); }
+.dc-ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dc-ctl > * { min-width: 0; }
+.dc-ctl > .dc-field, .dc-ctl > .dc-dd, .dc-ctl > .kit-combo-btn, .dc-ctl > input[type=text], .dc-ctl > .dc-colorrow { flex: 1 1 0; }
+.dc-ctl > input[type=range] { flex: 1 1 0; }
+.dc-field { position: relative; display: flex; align-items: center; min-width: 0; height: 28px; border: 1px solid var(--color-border-line); border-radius: var(--kit-r-btn);
+  background: var(--color-input); }
+.dc-field:focus-within { border-color: var(--color-accent); } /* a field as Hermes' own: its border, no ring */
+.dc-row .dc-field input[type=text] { flex: 1; min-width: 0; height: 26px; border: 0; background: none; }
+.dc-row .dc-field input.is-token { color: var(--color-accent); }
+.dc-lead { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding-left: 4px; color: var(--color-fg-muted); font-size: 11px; }
+.dc-lead svg { width: 14px; height: 14px; }
+.dc-unit { flex: none; height: 26px; padding: 0 6px; border: 0; background: none; color: var(--color-fg-muted); font: inherit; font-size: 11px; cursor: pointer; }
+.dc-field .kit-btn.dc-tokbtn { width: 24px; height: 24px; padding: 0; justify-content: center; }
+.dc-sides { flex: 1 1 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; min-width: 0; }
+.dc-dd { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--color-border-line);
+  border-radius: var(--kit-r-btn); background: var(--color-input); color: var(--color-fg); font: inherit; font-size: 12px; cursor: pointer; }
+.dc-dd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-dd svg { flex: none; width: 14px; height: 14px; color: var(--color-fg-muted); }
+.dc-colorrow { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.dc-colorbtn { flex: 1 1 0; display: flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--color-border-line);
+  border-radius: var(--kit-r-btn); background: var(--color-input); color: var(--color-fg); font: 12px var(--font-mono); text-align: left; cursor: pointer; }
+.dc-colorbtn > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-colorbtn.is-token > span:last-child { font-family: var(--font-sans); color: var(--color-accent); }
+.dc-colorbtn:disabled { opacity: .55; cursor: default; }
+.dc-colorrow > .kit-btn { width: 24px; height: 24px; padding: 0; justify-content: center; }
+.dc-sw { flex: none; width: 16px; height: 16px; border-radius: var(--kit-r-sm); box-shadow: inset 0 0 0 1px var(--color-border-strong); }
+.dc-sw.is-none { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--color-bad) calc(50% - 1px), var(--color-bad) calc(50% + 1px), transparent calc(50% + 1px)); }
+.dc-contrast { flex: none; display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; color: var(--color-fg-muted); }
+.dc-contrast svg { width: 14px; height: 14px; }
+.dc-contrast.is-ok { color: var(--color-accent); }
+.dc-contrast.is-low, .dc-contrast-l.is-low { color: var(--color-bad); }
+.dc-contrast-l { font-size: 12px; font-weight: 600; color: var(--color-accent); }
+.dc-contrast-l[hidden] { display: none; }
+.dc-pop { position: fixed; z-index: 150; width: 264px; max-width: calc(100vw - 16px); max-height: min(70vh, 520px); overflow: auto; padding: 8px;
+  border: 1px solid var(--color-border-line); border-radius: var(--kit-r-lg); background: var(--color-elevated, var(--color-panel)); box-shadow: var(--shadow-popover); font-size: 12px; }
+.dc-pop.dc-toolpop { width: 300px; }
+.dc-pop .dc-tabs { margin-bottom: 6px; }
+.dc-pop-b { display: flex; flex-direction: column; gap: 6px; }
+.dc-swl { display: flex; flex-direction: column; gap: 1px; }
+.dc-swi { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: var(--kit-r-md); background: none; color: var(--color-fg); font: inherit; text-align: left; cursor: pointer; }
+.dc-swi > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-swi:hover, .dc-swi.is-on { background: var(--color-active); }
+.dc-swc { display: inline-flex; color: var(--color-accent); }
+.dc-swc svg { width: 14px; height: 14px; }
+.dc-sys { margin: 8px 6px 0; font-weight: 600; color: var(--color-fg-secondary); }
+span.dc-unit { height: auto; align-self: center; cursor: inherit; }
+.dc-row > span:first-child { overflow-wrap: break-word; min-width: 0; }
+.dc-row.dc-tick { grid-template-columns: auto minmax(0, 1fr); }
+.dc-row.dc-tick > span { overflow-wrap: break-word; min-width: 0; }
+.dc-row input[type=text], .dc-row input[type=number], .dc-row select, .dc-row textarea { width: 100%; min-width: 0; height: 26px; padding: 0 6px;
+  border: 1px solid var(--color-border-line); border-radius: var(--kit-r-btn); background-color: var(--color-input); color: var(--color-fg); font: inherit; font-size: 12px; }
+.dc-row textarea { height: auto; padding: 4px 6px; resize: vertical; }
+.dc-row input:disabled, .dc-row select:disabled { opacity: .55; }
+/* Checkboxes and sliders in the theme's own shapes: the browser's are foreign beside Hermes' controls */
+:is(.dc-card, .dc-pop) input[type=checkbox] { -webkit-appearance: none; appearance: none; flex: none; justify-self: start; display: grid; place-content: center; width: 16px; height: 16px; margin: 0;
+  border: 1px solid var(--color-border-strong); border-radius: var(--kit-r-icon); background: var(--color-input); cursor: pointer; }
+:is(.dc-card, .dc-pop) input[type=checkbox]:checked { border-color: var(--color-accent); background: var(--color-accent); }
+:is(.dc-card, .dc-pop) input[type=checkbox]:checked::before { content: ""; width: 8px; height: 4px; margin-top: -3px; border: solid var(--color-accent-fg); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.dc-slider { -webkit-appearance: none; appearance: none; height: 16px; margin: 0; background: none; cursor: pointer; --filled: 0%; }
+.dc-slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--color-accent) var(--filled), var(--color-border-strong) var(--filled)); }
+.dc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -4px; border-radius: 50%; background: var(--color-bg); border: 2px solid var(--color-accent); }
+.dc-slider:focus-visible { box-shadow: none !important; } /* the handle has the ring */
+.dc-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 50%, transparent); }
+.dc-slider:disabled { opacity: .4; cursor: default; }
+.dc-reset { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--kit-r-icon); background: none; color: var(--color-fg-muted); cursor: pointer; }
+.dc-reset svg { width: 13px; height: 13px; }
+.dc-reset:hover { background: var(--color-action-hover); color: var(--color-fg); }
+.dc-wide { width: 100%; justify-content: center; border: 1px solid var(--color-border-line) !important; }
+.dc-row .kit-seg .kit-btn { height: 24px; padding: 0 6px; }
+.dc-tabs { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; }
+.dc-tabs .kit-btn { height: 28px; font-size: 12.5px; justify-content: center; }
+.dc-tabs .kit-btn[aria-pressed="true"] { background: var(--color-hover); color: var(--color-fg); }
+.dc-tabs .dc-gap { flex: 1; }
+.dc-orow { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 6px; border: 0; border-radius: var(--kit-r-md); background: none;
+  color: var(--color-fg-secondary); font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; flex: none; }
+.dc-orow:hover { background: var(--color-active); }
+.dc-orow.is-on { background: var(--color-hover); color: var(--color-fg); }
+.dc-orow b { font-weight: 500; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dc-ocaret { cursor: pointer; }
+.dc-ocaret, .dc-oicon { flex: none; width: 14px; height: 14px; display: inline-flex; }
+.dc-ocaret svg, .dc-oicon svg { width: 14px; height: 14px; }
+.dc-oicon { color: var(--color-fg-muted); }
+/* tabs keep their whole words (Hungarian's are long): a row too narrow for them all takes a second one */
+.dc-tabs { flex-wrap: wrap; row-gap: 2px; }
+.dc-tabs .kit-btn { flex: none; padding: 0 6px; white-space: nowrap; }
+.dc-tabs .kit-btn:last-child { margin-left: auto; } /* Close stays at the right, on whichever row it lands */
+/* A link's address, in a popover */
+.dc-askrow { display: flex; gap: 6px; }
+.dc-linkfield { flex: 1; }
+.dc-linkbad { margin: 6px 2px 0; font-size: 12px; color: var(--color-bad); }
+.dc-linkbad:empty { display: none; }
+.dc-linkfield input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 0; outline: none; background: none; color: var(--color-fg); font: inherit; }
+/* A bar floating over the canvas */
+.dc-pill { position: absolute; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--kit-r-lg);
+  background: linear-gradient(var(--color-elevated, var(--color-panel)), var(--color-elevated, var(--color-panel))), var(--color-bg);
+  border: 1px solid var(--color-border-line); box-shadow: var(--shadow-popover); }
+.dc-pill[hidden] { display: none; }
+.dc-pill .kit-btn { min-width: 30px; height: 30px; padding: 0 6px; justify-content: center; gap: 4px; font-size: 12.5px; }
+.dc-pill .kit-btn.is-on { background: var(--color-hover); color: var(--color-accent); }
+/* Find and replace (Ctrl+F, Ctrl+H): at the canvas's top right. */
+.dc-find { right: 12px; top: 54px; z-index: 33; flex-direction: column; align-items: stretch; gap: 4px; }
+.dc-findrow { display: flex; align-items: center; gap: 2px; }
+.dc-findrow[hidden] { display: none; }
+.dc-findrow input { flex: 1 1 auto; width: 150px; min-width: 0; height: 28px; padding: 0 8px; box-sizing: border-box; border: 1px solid var(--color-border-line);
+  border-radius: var(--kit-r-btn); background: var(--color-input); color: var(--color-fg); font: inherit; font-size: 12.5px; outline: none; }
+.dc-findrow input:focus { border-color: var(--color-accent); }
+.dc-find .kit-btn[aria-pressed=true] { background: var(--color-hover); color: var(--color-accent); }
+.dc-find .kit-btn:disabled { opacity: .4; }
+.dc-findn { min-width: 34px; padding: 0 4px; font-size: 12px; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; text-align: center; }

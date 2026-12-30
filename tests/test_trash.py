@@ -9,9 +9,11 @@ import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
@@ -46,6 +48,19 @@ class TrashTests(unittest.TestCase):
         self.assertEqual(store.trash_list()[0]["id"], aid)
         with self.assertRaises(FileNotFoundError):
             store.delete(aid)
+
+    def test_a_folder_held_open_is_tried_again_then_refused_in_words(self):
+        aid = store.publish(title="Held", html="<p>x</p>")["id"]
+        rename, held = os.rename, PermissionError(13, "denied")
+        with mock.patch.object(store.os, "rename", side_effect=held), self.assertRaises(api.ApiError) as refused:
+            api.handle("DELETE", f"artifacts/{aid}", {}, None)
+        self.assertEqual(refused.exception.status, 503)
+        self.assertIn(f"{aid} is in use", refused.exception.detail)
+        self.assertEqual(store.get_meta(aid)["title"], "Held")  # nothing was changed
+        answers = [held, held]
+        with mock.patch.object(store.os, "rename", side_effect=lambda a, b: (_ for _ in ()).throw(answers.pop()) if answers else rename(a, b)):
+            store.delete(aid)
+        self.assertIsNone(store.get_meta(aid))
 
     def test_restore_brings_back_every_version_and_comment(self):
         aid = store.publish(title="Keep me", html="<p>1</p>")["id"]

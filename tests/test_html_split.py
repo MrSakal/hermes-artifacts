@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -114,6 +115,39 @@ class ExportTests(unittest.TestCase):
         self.assertIsNone(r.get("err"), r)
         self.assertEqual(r["logs"], [])
         self.assertEqual(r["out"], {"ran": "1", "color": "rgb(1, 2, 3)", "hermes": "undefined"})
+
+    USES_HERMES = """<!doctype html>
+<html lang="hu"><head><title>Tálca</title></head><body><p id="out"></p><script>
+(async () => {
+  const said = [];
+  hermes.on("theme", () => {});
+  await hermes.storage.set("n", { tea: 3 });
+  said.push((await hermes.storage.get("n")).tea, await hermes.storage.get("none"), (await hermes.storage.list()).join(), (await hermes.files.list()).length);
+  for (const call of [() => hermes.sample("x"), () => hermes.send("x"), () => hermes.files.pick(), () => hermes.newer("x")]) said.push(await call().catch(e => e.code));
+  hermes.hot.ready(d => { said.push(d === null); document.getElementById("out").textContent = JSON.stringify(said) });
+})()
+</script></body></html>"""
+
+    def test_a_page_that_uses_hermes_gets_a_stand_in_before_its_scripts(self):
+        aid = store.publish(title="Tray", html=self.USES_HERMES)["id"]
+        out = get(f"artifacts/{aid}/html", export=1)["html"]
+        self.assertTrue(out.startswith('<!doctype html>\n<html lang="hu"><head><meta charset="utf-8"><script>\nwindow.hermes = '), out[:200])
+        for reaches_out in ("fetch(", "postMessage", "XMLHttpRequest", "http", "__hermes_bridge"):
+            self.assertNotIn(reaches_out, out)
+
+    def test_an_exported_page_that_uses_hermes_works_on_its_own(self):
+        import _browser as B
+        if not B.AVAILABLE:
+            self.skipTest("Chrome or node is not installed")
+        import tempfile
+        aid = store.publish(title="Tray", html=self.USES_HERMES)["id"]
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "tray.html"
+            page.write_text(get(f"artifacts/{aid}/html", export=1)["html"], encoding="utf-8")
+            r = B.drive("await api.go(%s, 800); return await api.top('[document.title, document.getElementById(\"out\").textContent]')" % json.dumps(page.as_uri()))
+        self.assertIsNone(r.get("err"), r)
+        self.assertEqual(r["logs"], [])
+        self.assertEqual(r["out"], ["Tálca", '[3,null,"n",0,"unavailable","unavailable","unavailable","unavailable",true]'])
 
 
 if __name__ == "__main__":

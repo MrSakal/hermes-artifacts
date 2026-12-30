@@ -1,6 +1,6 @@
 /* The score (sound.md): S records notes, drums and effects against the film's timeline; this file
    synthesizes them on WebAudio, live against the playhead (with seeking) and offline for Export.
-   window.MotionSound = { build(fns, T, end, map), Live(score), render(score, seconds, rate) }. */
+   window.MotionSound = { build(fns, T, end, places), Live(score), render(score, seconds, rate, from) }. */
 (function () {
   "use strict";
 
@@ -17,10 +17,10 @@
   function hz(p) { return 440 * Math.pow(2, (midiOf(p) - 69) / 12); }
   var PATCHES = ["marimba", "vibes", "glock", "ep", "keys", "pluck", "bass", "pad"];
 
-  /** Run the score functions; returns {events, programs, master, end}. map(t) turns film seconds into
-   *  played seconds (a scene recut by hand plays slower or faster). */
-  function build(fns, T, end, map) {
-    map = map || function (t) { return t; };
+  /** Run the score functions; returns {events, programs, master, end}. end: how long
+   *  the film plays; places(t, dur, sustained) says where a sound of the film's time is heard, [{t, dur}] in played seconds: the
+   *  cut made by hand may play it slower, more than once or not at all. */
+  function build(fns, T, end, places) {
     var bpm = 120, t0 = 0, programs = {}, events = [], master = { gain: 0, fadeOut: 0 };
     function spb() { return 60 / bpm; }
     function beatT(b) { return t0 + b * spb(); }
@@ -33,9 +33,7 @@
     function push(ev) {
       if (!(ev.t >= -0.1) || !isFinite(ev.t)) return;   // an event 0.1 s or more before 0 is dropped
       ev.t = Math.max(0, ev.t);
-      var a = map(ev.t), b = ev.dur != null ? map(ev.t + ev.dur) : null;
-      ev.t = a; if (b != null) ev.dur = Math.max(0.02, b - a);
-      events.push(ev);
+      places(ev.t, ev.dur, ev.type === "note").forEach(function (heard) { events.push(Object.assign({}, ev, heard)); });
     }
     function patchOf(track) {
       var p = programs[track];
@@ -100,7 +98,7 @@
     // revswell swells INTO its t: it starts dur earlier.
     events.forEach(function (e) { if (e.type === "fx" && e.name === "revswell") { var d = e.dur || 1; e.t0 = e.t - d; } });
     events.sort(function (a, b) { return (a.t0 != null ? a.t0 : a.t) - (b.t0 != null ? b.t0 : b.t); });
-    return { events: events, programs: programs, master: master, end: map(end) };
+    return { events: events, programs: programs, master: master, end: end };
   }
 
   // ------------------------------------------------------------------ the synth
@@ -380,16 +378,19 @@
     };
   }
 
-  /** The whole score rendered offline (for Export): Promise<AudioBuffer>. */
-  function render(score, seconds, rate) {
+  /** `seconds` of the score rendered offline (for Export), from the second `from` on: Promise<AudioBuffer>. */
+  function render(score, seconds, rate, from) {
     var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OAC) return Promise.reject(new Error("no OfflineAudioContext"));
     rate = rate || 48000;
     var c = new OAC(2, Math.max(1, Math.ceil(seconds * rate)), rate);
     var master = masterChain(c, score), bus = c.createGain(); bus.connect(master);
-    var g = Graph(c, bus, score), fo = score.master.fadeOut, end = Math.min(score.end || seconds, seconds);
-    if (fo > 0) { bus.gain.setValueAtTime(1, Math.max(0, end - fo)); bus.gain.linearRampToValueAtTime(0, end); }
-    score.events.forEach(function (e) { if (e.t <= seconds) g.play(e, e.t, 0); });
+    var g = Graph(c, bus, score), fo = score.master.fadeOut, end = (score.end || from + seconds) - from;
+    if (fo > 0 && end > 0) { bus.gain.setValueAtTime(Math.min(1, end / fo), Math.max(0, end - fo)); bus.gain.linearRampToValueAtTime(0, end); }
+    score.events.forEach(function (e) {
+      if (!from || eventStart(e) >= from) { if (e.t <= from + seconds) g.play(e, e.t - from, 0); }
+      else if (e.type === "note" && eventEnd(e) > from) g.play(e, 0, from - e.t); // still sounding there
+    });
     return c.startRendering();
   }
 

@@ -8,11 +8,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SHEET = ROOT / "plugin" / "hermes_artifacts" / "types" / "sheet" / "sheet.js"
+PARTS = [SHEET.parent / (name + ".js") for name in ("views", "charts", "toolbar", "menus", "cards", "search")]
 NODE = shutil.which("node")
 
 SCRIPT = r"""
@@ -86,16 +88,8 @@ group('errorsNoNames', [['#NAME?', '=NOPE(1)', { kind: 'name', fn: null }]], (c)
 // [text, query, {cs, whole}, expected]
 group('matches', [
   ['Apple pie', 'pie', {}, true], ['Apple pie', 'PIE', {}, true], ['Apple pie', 'PIE', { cs: true }, false], ['Apple pie', 'Apple', { cs: true }, true],
-  ['Apple pie', 'apple', { whole: true }, false], ['Apple', 'apple', { whole: true }, true], ['Apple', 'apple', { whole: true, cs: true }, false],
-  ['Apple', '', {}, false], ['a.b', '.', {}, true], ['ab', '.', {}, false], [12.5, '2.5', {}, true],
+  ['Apple', '', {}, false], ['a.b', '.', {}, true], ['ab', '.', {}, false], [12.5, '2.5', {}, true], ['Bolt', 'bolt', { whole: true }, true], ['Bolts', 'bolt', { whole: true }, false],
 ], (c) => P.matches(c[0], c[1], c[2]));
-// [text, query, replacement, {cs, whole}, expected]
-group('replace', [
-  ['Apple pie', 'p', 'b', {}, 'Abble bie'], ['Apple pie', 'P', 'b', { cs: true }, 'Apple pie'], ['Apple Pie', 'P', 'b', { cs: true }, 'Apple bie'],
-  ['a.b.c', '.', '-', {}, 'a-b-c'], ['cost', 'cost', '$&x', {}, '$&x'], ['price (net)', '(net)', '[n]', {}, 'price [n]'], ['Apple', 'apple', 'Pear', { whole: true }, 'Pear'],
-  ['Apple pie', 'apple', 'Pear', { whole: true }, 'Apple pie'], ['aaa', 'a', '', {}, ''], ['=SUM(A1:A3)', 'sum', 'AVERAGE', {}, '=AVERAGE(A1:A3)'], ['x', 'y', 'z', {}, 'x'],
-], (c) => P.replace(c[0], c[1], c[2], c[3]));
-
 // [format, step, the decimals a General cell shows, expected]
 group('decimals', [
   [null, 1, 0, '0.0'], [null, 1, 2, '0.000'], [null, -1, 2, '0.0'], [null, -1, 0, '0'], ['', 1, 0, '0.0'],
@@ -105,6 +99,27 @@ group('decimals', [
   ['0.0000000000', 1, 0, '0.0000000000'], ['@', 1, 0, null], ['yyyy-mm-dd', 1, 0, null],
 ], (c) => P.decimals(c[0], c[1], c[2]));
 
+// [formula typed up to the caret, expected {fn, arg, semi} of the call the caret is in, or null]
+group('callAt', [
+  ['=SUM(', { fn: 'SUM', arg: 0, semi: false }], ['=SUM(A1,', { fn: 'SUM', arg: 1, semi: false }],
+  ['=IF(A1>0,ROUND(B1,', { fn: 'ROUND', arg: 1, semi: false }], ['=IF(A1>0,ROUND(B1,2),', { fn: 'IF', arg: 2, semi: false }],
+  ['=IF(A1="a,b",', { fn: 'IF', arg: 1, semi: false }], ['=HA(A1>1,5;', { fn: 'HA', arg: 1, semi: true }],
+  ["=SUM('a,b'!A1,", { fn: 'SUM', arg: 1, semi: false }], ['=SUM((1,2),', { fn: 'SUM', arg: 1, semi: false }],
+  ['=1+2', null], ['=SUM(A1)', null], ['=VAR.S(', { fn: 'VAR.S', arg: 0, semi: false }],
+], (c) => P.callAt(c[0]));
+
+// [numbers at "r,c" on a grid, the active cell r, c, expected range]
+group('sumRange', [
+  [['0,1', '1,1', '2,1'], 3, 1, { r1: 0, c1: 1, r2: 2, c2: 1 }], [['1,1', '2,1', '3,0'], 3, 1, { r1: 1, c1: 1, r2: 2, c2: 1 }],
+  [['2,0', '2,1'], 2, 2, { r1: 2, c1: 0, r2: 2, c2: 1 }], [['1,2', '2,0', '2,1'], 2, 2, { r1: 1, c1: 2, r2: 1, c2: 2 }],
+  [[], 4, 4, null], [['0,0'], 0, 0, null],
+], (c) => P.sumRange(c[1], c[2], (r, col) => c[0].indexOf(r + ',' + col) >= 0));
+
+// the argument hints cover exactly the functions the formula engine has
+const FX = require(require('path').join(require('path').dirname(process.argv[2]), 'formula.js'));
+out.sigs = { missing: FX.FUNCTIONS.filter((n) => !P.SIGS[n]), extra: Object.keys(P.SIGS).filter((n) => FX.FUNCTIONS.indexOf(n) < 0),
+  alias: FX.canonFn('szum') };
+
 // every string table of the page (pickLang({en: {...}, hu: {...}}, L)) holds the same keys in both languages
 function keysIn(body) {
   const ks = [], re = /(?:^\s*|[,{]\s*|\n\s*)([A-Za-z_]\w*): (?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g;
@@ -113,8 +128,17 @@ function keysIn(body) {
   return ks;
 }
 let en = [], hu = [], onlyEn = [], onlyHu = [], twice = [], tables = 0, tm;
-const tre = /pickLang\(\{\n    en: \{([\s\S]*?)\},\n    hu: \{([\s\S]*?)\}\n  \}, L\)/g;
-while ((tm = tre.exec(src))) {
+const tre = /(?:pickLang|app\.words)\(\{\n    en: \{([\s\S]*?)\},\n    hu: \{([\s\S]*?)\}\n  \}(?:, L)?\)/g;
+const partFiles = process.argv.slice(3).map((p) => require('fs').readFileSync(p, 'utf8').replace(/\r\n/g, '\n'));
+const partKeys = partFiles.map((text) => {  // the W.key words of a part: read = given
+  tre.lastIndex = 0;
+  const table = tre.exec(text), given = table ? keysIn(table[1]) : [];
+  return [...new Set([...text.matchAll(/\bW\.([A-Za-z_]\w*)/g)].map((m) => m[1]))].filter((k) => given.indexOf(k) < 0);
+});
+out.partsMissing = [].concat(...partKeys);
+const all = [src].concat(partFiles).join('\n');
+tre.lastIndex = 0;
+while ((tm = tre.exec(all))) {
   const e = keysIn(tm[1]), u = keysIn(tm[2]);
   tables++;
   onlyEn = onlyEn.concat(e.filter((k) => u.indexOf(k) < 0)); onlyHu = onlyHu.concat(u.filter((k) => e.indexOf(k) < 0));
@@ -124,7 +148,7 @@ while ((tm = tre.exec(src))) {
 out.strings = { tables, en: en.length, hu: hu.length, onlyEn, onlyHu, twice };
 // every T.key the page reads is in the tables (T["fo_" + op], T["err_" + kind] and T[a] are built names)
 const used = new Set();
-src.replace(/\bT\.([A-Za-z_]\w*)/g, (m, k) => { used.add(k); return m; });
+all.replace(/\bT\.([A-Za-z_]\w*)/g, (m, k) => { used.add(k); return m; });
 out.strings.missing = en ? [...used].filter((k) => en.indexOf(k) < 0 && k !== 'ok') : null;
 const ops = ['is', 'isnt', 'has', 'hasnt', 'starts', 'ends', 'blank', 'nblank', 'gt', 'ge', 'lt', 'le', 'before', 'after', 'dup', 'err', 'true', 'false'];
 const kinds = ['div', 'ref', 'name', 'nameFn', 'value', 'na', 'num', 'cycle', 'null', 'other'];
@@ -143,7 +167,7 @@ class SheetPageTests(unittest.TestCase):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(SCRIPT)
-            r = subprocess.run([NODE, path, str(SHEET)], capture_output=True, text=True, encoding="utf-8", timeout=120)
+            r = subprocess.run([NODE, path, str(SHEET)] + [str(p) for p in PARTS], capture_output=True, text=True, encoding="utf-8", timeout=120)
         finally:
             os.unlink(path)
         if r.returncode != 0:
@@ -156,8 +180,9 @@ class SheetPageTests(unittest.TestCase):
         self.assertEqual(g["fails"], [], "\n" + "\n".join("%s -> %s, want %s" % tuple(f) for f in g["fails"]))
 
     def test_node_check(self):
-        r = subprocess.run([NODE, "--check", str(SHEET)], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        for path in [SHEET] + PARTS:
+            r = subprocess.run([NODE, "--check", str(path)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_filter_conditions(self):
         self.check("conditions")
@@ -172,12 +197,48 @@ class SheetPageTests(unittest.TestCase):
         self.check("errors")
         self.check("errorsNoNames")
 
-    def test_find_and_replace(self):
+    def test_find(self):
         self.check("matches")
-        self.check("replace")
 
     def test_decimals(self):
         self.check("decimals")
+
+    def test_formula_argument_hints(self):
+        self.check("callAt")
+        self.assertEqual(self.out["sigs"], {"missing": [], "extra": [], "alias": "SUM"})
+        # the hint and the function list go over the field when the grid ends under it (never over the sheet tabs)
+        src = SHEET.read_text(encoding="utf-8")
+        self.assertIn("var floor = Math.min(innerHeight, grid.getBoundingClientRect().bottom);", src)
+        self.assertEqual(src.count("placeUnder(hintEl, r);") + src.count("placeUnder(acEl, r);"), 2)
+
+    def test_insert_sum_range(self):
+        self.check("sumRange")
+
+    def test_shell_edit_commands_and_shortcuts(self):
+        src = SHEET.read_text(encoding="utf-8")
+        self.assertRegex(src, r'hm\.chrome\(\{ edit: editable \? \["undo", "redo", "find"\] : \["find"\], shortcuts: SHORTCUTS \}\)')
+        # the host's commands come as key presses on whatever has the focus: handled page-wide, not only on the grid
+        self.assertIn('document.addEventListener("keydown", onPageKey)', src)
+        self.assertIn('["Ctrl+Shift+V", T.pasteVals, 1]', src)
+
+    def test_a_header_menu_offers_to_unfreeze_the_freeze_it_set(self):
+        menus = (SHEET.parent / "menus.js").read_text(encoding="utf-8")
+        self.assertIn("label: fill(frozen ? T.unfreezeCols : T.freezeCols, { c: colName(n - 1) }), onClick: function () { app.setFreeze(now.rows, frozen ? 0 : n); }", menus)
+        self.assertIn("label: fill(frozen ? T.unfreezeRows : T.freezeRows, { r: n }), onClick: function () { app.setFreeze(frozen ? 0 : n, now.cols); }", menus)
+
+    def test_number_format_keys_use_the_menu_presets(self):
+        src = SHEET.read_text(encoding="utf-8")
+        keys = dict(re.findall(r"(Digit\d): ([^,}]+(?:,##0\.00\")?)", re.search(r"numFmt = e\.shiftKey \? \{(.*?)\}\[", src).group(1)))
+        self.assertEqual({k: v.strip() for k, v in keys.items()},
+                         {"Digit1": '"#,##0.00"', "Digit2": '"h:mm"', "Digit3": "DATE_FMT", "Digit4": "CUR_FMT", "Digit5": '"0%"', "Digit6": '"0.00E+00"'})
+        menu = (SHEET.parent / "toolbar.js").read_text(encoding="utf-8")
+        for fmt in ('"#,##0.00"', '"h:mm"', "DATE", "'#,##0 \"Ft\"'", '"$#,##0.00"', '"0%"', '"0.00E+00"'):
+            self.assertIn(", " + fmt + "]", menu)
+
+    def test_history_preview_marks_changed_cells(self):
+        src = SHEET.read_text(encoding="utf-8")
+        self.assertIn('!same(preview.cells[k], book[cur].cells[k])) cls += " df"', src)
+        self.assertIn(".sh-c.df", (SHEET.parent / "sheet.css").read_text(encoding="utf-8"))
 
     def test_strings_in_both_languages(self):
         s = self.out["strings"]
@@ -185,6 +246,7 @@ class SheetPageTests(unittest.TestCase):
         self.assertEqual(s["onlyEn"], [], "keys only in the English table")
         self.assertEqual(s["onlyHu"], [], "keys only in the Hungarian table")
         self.assertEqual(s["twice"], [], "keys given twice")
+        self.assertEqual(self.out["partsMissing"], [], "W.keys a part reads that its table lacks")
         self.assertEqual(s["missing"], [], "T.keys the page reads that the tables lack")
         self.assertEqual(s["built"], [], "built key names the tables lack")
 

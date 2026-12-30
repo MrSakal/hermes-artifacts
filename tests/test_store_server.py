@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 import urllib.error
 import urllib.request
@@ -93,12 +94,6 @@ class ServerTests(unittest.TestCase):
                                              "Content-Type": "application/json"}, b"{}")
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body), {"keys": []})
-
-    def test_call_tool_denied_without_allowlist(self):
-        url = f"{self.cfg.shell_origin}/api/{self.aid}/callTool"
-        code, _ = self._req(url, "POST", {"Origin": self.cfg.shell_origin, "X-Hermes-Token": self.cfg.token},
-                            json.dumps({"name": "terminal"}).encode())
-        self.assertEqual(code, 403)
 
     def _csp(self, url):
         with urllib.request.urlopen(url, timeout=5) as r:

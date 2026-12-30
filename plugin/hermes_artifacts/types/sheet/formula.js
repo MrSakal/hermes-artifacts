@@ -5,10 +5,11 @@
 
   var MAX_COLS = 16384, MAX_ROWS = 1048576, DEF_ROWS = 5000, DEF_COLS = 100, DEEP = 120;
   var isArray = Array.isArray;
+  var Pivot = typeof module !== 'undefined' && module.exports ? require('./pivot.js') : root.sheetPivot;
 
   // ---------- errors (shared, frozen)
   var E = {};
-  ['#DIV/0!', '#NAME?', '#REF!', '#VALUE!', '#N/A', '#NUM!', '#CYCLE!', '#NULL!'].forEach(function (c) {
+  ['#DIV/0!', '#NAME?', '#REF!', '#VALUE!', '#N/A', '#NUM!', '#CYCLE!', '#NULL!', '#SPILL!'].forEach(function (c) {
     E[c] = Object.freeze({ error: c });
   });
   function isErr(v) { return v !== null && typeof v === 'object' && typeof v.error === 'string'; }
@@ -109,7 +110,7 @@
    'SZÖVEG.KERES SEARCH|SZÖVEG TEXT|ÉRTÉK VALUE|SOKSZOR REPT|AZONOS EXACT|MA TODAY|MOST NOW|DÁTUM DATE|ÉV YEAR|' +
    'HÓNAP MONTH|NAP DAY|HÉT.NAPJA WEEKDAY|HÉT.SZÁMA WEEKNUM|KALK.DÁTUM EDATE|HÓNAP.UTOLSÓ.NAP EOMONTH|' +
    'DÁTUMTÓLIG DATEDIF|NAPOK DAYS|ÖSSZ.MUNKANAP NETWORKDAYS|RÉSZLET PMT|JBÉ FV|MÉ PV|NMÉ NPV|BMR IRR|' +
-   'CSONK TRUNC|KITEVŐ EXP|IGAZ TRUE|HAMIS FALSE').split('|').forEach(function (p) {
+   'KIMUTATÁS PIVOT|ÉRTÉKGÖRBE SPARKLINE|CSONK TRUNC|KITEVŐ EXP|IGAZ TRUE|HAMIS FALSE').split('|').forEach(function (p) {
     var x = p.split(' '); ALIAS[x[0]] = x[1];
   });
   function canonFn(word) {
@@ -533,7 +534,7 @@
       case 'v': return n.v;
       case 'e': return E[n.v];
       case 'miss': return null;
-      case 'name': return E['#NAME?'];
+      case 'name': return named(n.v, false, cx);
       case 'ref': return mkRange(n, cx);
       case 'rng':
         var a = ev(n.a, cx), b = ev(n.b, cx);
@@ -562,6 +563,11 @@
     }
     return E['#VALUE!'];
   }
+  /** The range a name (or a table's column, Costs.Total) stands for; whole: a table with its header row. */
+  function named(word, whole, cx) {
+    var g = cx.W.name(word, whole), sh = g && cx.W.resolve(g.sheet);
+    return sh ? new Rng(sh, g.r1, g.c1, g.r2, g.c2) : E['#NAME?'];
+  }
   function mkRange(n, cx) {
     if (n.kind === 'err') return E['#REF!'];
     var W = cx.W, sh = n.sheet === null ? cx.sheet : W.resolve(n.sheet);
@@ -569,8 +575,8 @@
     var a = n.a, b = n.b || n.a, x;
     if (n.kind === 'cell') return new Rng(sh, Math.min(a.r, b.r), Math.min(a.c, b.c), Math.max(a.r, b.r), Math.max(a.c, b.c));
     x = W.ext(sh);
-    if (n.kind === 'col') return new Rng(sh, 0, Math.min(a.c, b.c), x.rows - 1, Math.max(a.c, b.c));
-    return new Rng(sh, Math.min(a.r, b.r), 0, Math.max(a.r, b.r), x.cols - 1);
+    if (n.kind === 'col') return new Rng(sh, 0, Math.min(a.c, b.c), W.reach(sh, 'c', Math.max(a.c, b.c), x.rows) - 1, Math.max(a.c, b.c));
+    return new Rng(sh, Math.min(a.r, b.r), 0, Math.max(a.r, b.r), W.reach(sh, 'r', Math.max(a.r, b.r), x.cols) - 1);
   }
   function finish(v, cx) {
     if (v instanceof Rng || isArray(v)) v = first(v, cx);
@@ -584,18 +590,75 @@
   function workbook(getCell, sheetNames, extent, opts) {
     if (extent && typeof extent === 'object') { opts = extent; extent = null; }
     var L = opts && opts.locale === 'hu' ? 'hu' : 'en';
-    var cache, mats, exts, names, busy, depth = 0, gen = 0;
+    var cache, mats, exts, names, depth = 0;
     // What each computed formula read, so that changing a few cells recomputes only what follows
     // from them (invalidateCells): readers['S!A1'] = {formula id: 1}; ranges[S]['r1,c1,r2,c2'] =
     // {r1, c1, r2, c2, by}; extReaders: formulas that read a sheet's extent (whole rows / columns);
-    // vol: formulas that are recomputed every time (NOW, RAND, a cycle); at[id] = [sheet, key, r, c].
+    // vol: formulas that are recomputed every time (NOW, RAND); at[id] = [sheet, key, r, c].
     // reading: the formula being computed now (null while a range is read on its behalf).
     var readers, ranges, extReaders, vol, at, reading;
+    // A pivot table's result: spills['S!A1'] = {r, c, h, w, rows, info (pivot.js build)}, kept while its formula's value is.
+    // anchors(sheet): the cells of the sheet that hold one, as the caller knows them. drawn['S!A1']: a sparkline's numbers.
+    var spills, drawn, anchorsOf = opts && opts.anchors, nameOf = opts && opts.name;
+    // Circular references: every formula of a circle is #CYCLE!, whichever of them is asked for first, so that computing a
+    // part gives what computing everything does (Tarjan's strongly connected components). open: the formulas begun whose
+    // circle, if any, is not known yet, in the order they were begun ({id, n: its place there, low: the first one it leads
+    // back to, busy, done, round: something it reads leads back to it}); opened: the same by id; now: the one being computed;
+    // waiting: how many are done but still open; met: how often an open one was read.
+    var open, opened, now, waiting, met;
+    function circle(o) {
+      met++; o.round = true;
+      if (reader()) note(readers, o.id, reader());
+      if (now) now.low = Math.min(now.low, o.low);
+    }
     function reset() {
       cache = Object.create(null); mats = Object.create(null); exts = Object.create(null);
-      names = null; busy = Object.create(null); depth = 0; gen++;
+      names = null; depth = 0;
+      open = []; opened = Object.create(null); now = null; waiting = met = 0;
       readers = Object.create(null); ranges = Object.create(null); extReaders = Object.create(null);
       vol = Object.create(null); at = Object.create(null); reading = [];
+      spills = Object.create(null); drawn = Object.create(null);
+    }
+    /** What a pivot table shows in the empty cell (r, c); null: none reaches it. */
+    function spilled(sh, r, c) {
+      var list = anchorsOf ? anchorsOf(sh) : null;
+      for (var i = 0; list && i < list.length; i++) {
+        var a = list[i], id = sh + '!' + a.key;
+        if (r < a.r || c < a.c) continue;
+        var o = opened[id];
+        if (o && (o.busy || o.done)) { if (o !== now) circle(o); continue; }  // its own source may lie beside it
+        get(sh, a.key, a.r, a.c);
+        var s = spills[id];
+        if (s && r < s.r + s.h && c < s.c + s.w) return s.rows[r - s.r][c - s.c];
+      }
+      return null;
+    }
+    /** How many rows (axis c) or columns (axis r) whole columns or rows up to `last` have, pivot tables counted. */
+    function reach(sh, axis, last, n) {
+      (anchorsOf && anchorsOf(sh) || []).forEach(function (a) {
+        if (a[axis] > last) return;
+        var o = opened[sh + '!' + a.key];
+        if (o && (o.busy || o.done)) { if (o !== now) circle(o); return; }
+        get(sh, a.key, a.r, a.c);
+        var s = spills[sh + '!' + a.key];
+        if (s) n = Math.max(n, axis === 'c' ? s.r + s.h : s.c + s.w);
+      });
+      return n;
+    }
+    /** A formula's result as its cell's value, what goes beyond the cell (a pivot table, a sparkline's numbers) put aside. */
+    function settle(id, sh, r, c, v) {
+      if (drawn[id]) delete drawn[id];
+      if (v && v.spark) { drawn[id] = v.spark; return v.text; }
+      if (!isArray(v) || !v.pivot) return finish(v, { W: W });
+      var s = spills[id] = { r: r, c: c, h: v.length, w: v[0].length, rows: v, info: v.pivot };
+      if (r + s.h > DEF_ROWS || c + s.w > DEF_COLS) s.blocked = true;
+      for (var i = 0; i < s.h && !s.blocked; i++) for (var j = 0; j < s.w && !s.blocked; j++) {
+        var there = i || j ? getCell(sh, colName(c + j) + (r + i + 1)) : null;
+        if (there !== undefined && there !== null && there !== '') s.blocked = true;
+      }
+      if (!s.blocked) return v[0][0];
+      spills[id] = { r: r, c: c, h: 1, w: 1, rows: [[E['#SPILL!']]], blocked: true };
+      return E['#SPILL!'];
     }
     function reader() { return reading.length ? reading[reading.length - 1] : null; }
     function note(map, k, f) { (map[k] || (map[k] = Object.create(null)))[f] = 1; }
@@ -623,21 +686,37 @@
       var f = reader();
       if (f) note(readers, sh + '!' + key, f);
       var m = cache[sh];
-      if (m) { var hit = m[key]; if (hit !== undefined) return hit; }
+      if (m) { var hit = m[key]; if (hit !== undefined) { if (waiting && opened[sh + '!' + key]) circle(opened[sh + '!' + key]); return hit; } }
       var v = getCell(sh, key);
       if (typeof v === 'string' && v.length > 1 && v.charAt(0) === '=') return formula(sh, key, r, c, v);
-      return v === undefined || v === '' ? null : v;
+      return v === undefined || v === null || v === '' ? spilled(sh, r, c) : plainText(v);
     }
     function formula(sh, key, r, c, text) {
       var id = sh + '!' + key;
-      if (busy[id]) return E['#CYCLE!'];
+      var me = opened[id], before = now, v;
+      if (me && me.busy) { circle(me); return E['#CYCLE!']; }
       if (depth >= DEEP) throw new Deep(sh, key, r, c);
-      busy[id] = 1; depth++;
+      if (!me) open.push(me = opened[id] = { id: id, n: open.length, low: open.length, busy: false, done: false, round: false });
+      me.busy = true; depth++; now = me;
       at[id] = [sh, key, r, c]; reading.push(id);
-      var v;
-      try { v = finish(ev(parse(text), { W: W, sheet: sh, r: r, c: c, L: L }), { W: W }); }
-      finally { busy[id] = 0; depth--; reading.pop(); }
+      // No try here: a Deep thrown on at every level of a long chain costs far more than the values. begun() tidies up after it.
+      v = settle(id, sh, r, c, ev(parse(text), { W: W, sheet: sh, r: r, c: c, L: L }));
+      depth--; reading.pop(); now = before;
+      me.busy = false; me.done = true;
+      if (me.round || me.low < me.n) {
+        v = E['#CYCLE!'];
+        if (drawn[id]) delete drawn[id];
+        if (anchorsOf && (anchorsOf(sh) || []).some(function (a) { return a.key === key; })) spills[id] = { r: r, c: c, h: 1, w: 1, rows: [[v]], blocked: true };
+      }
       (cache[sh] || (cache[sh] = Object.create(null)))[key] = v;
+      if (me.low < me.n) { waiting++; if (now) now.low = Math.min(now.low, me.low); }
+      else {
+        while (open.length > me.n) {
+          var o = open.pop();
+          opened[o.id] = null;  // not delete: that turns the map slow
+          if (o.low < o.n) waiting--;
+        }
+      }
       return v;
     }
     function cell(sh, r, c) { return get(sh, colName(c) + (r + 1), r, c); }
@@ -648,15 +727,15 @@
       if (f) dep.by[f] = 1;
       if (out) return out;
       out = [];
+      var had = met;
       reading.push(null);  // the range is noted once above, not cell by cell
-      try {
-        for (var r = g.r1; r <= g.r2; r++) {
-          var row = new Array(g.w);
-          for (var c = g.c1; c <= g.c2; c++) row[c - g.c1] = cell(g.sheet, r, c);
-          out.push(row);
-        }
-      } finally { reading.pop(); }
-      if (g.h * g.w > 1) mats[k] = out;
+      for (var r = g.r1; r <= g.r2; r++) {
+        var row = new Array(g.w);
+        for (var c = g.c1; c <= g.c2; c++) row[c - g.c1] = cell(g.sheet, r, c);
+        out.push(row);
+      }
+      reading.pop();
+      if (g.h * g.w > 1 && met === had) mats[k] = out;  // of an open circle: who reads it next must meet it too
       return out;
     }
     // Forget the values that follow from these cells of one sheet (typed values or formulas
@@ -678,12 +757,28 @@
         if (++n > 20000) return reset();
         var t = todo.pop(), s = t[0], r = t[2], c = t[3], rs = ranges[s];
         if (cache[s]) delete cache[s][t[1]];
+        var pivot = spills[t[4]] || anchorsOf && (anchorsOf(s) || []).some(function (a) { return a.r === r && a.c === c; });
+        if (pivot && !spills[t[4]]) for (x in readers) {  // a new one: the empty cells it may fill now were read without it
+          m = x.slice(0, s.length + 1) === s + '!' && /^([A-Z]{1,3})([0-9]+)$/.exec(x.slice(s.length + 1));
+          if (m && +m[2] > r && colIndex(m[1]) >= c) for (f in readers[x]) addF(f);
+        }
+        if (spills[t[4]]) delete spills[t[4]];  // whatever reads right of it or under it may have read its result
+        if (!pivot && anchorsOf) (anchorsOf(s) || []).forEach(function (a) {  // a cell written in its result, or taken out of its way
+          var had = spills[s + '!' + a.key];
+          if (had && r >= a.r && c >= a.c && (had.blocked || r < had.r + had.h && c < had.c + had.w)) add(s, a.key, a.r, a.c);
+        });
         if (readers[t[4]]) for (f in readers[t[4]]) addF(f);
         if (rs) for (x in rs) {
           var g = rs[x];
-          if (r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) { delete mats[s + '|' + x]; for (f in g.by) addF(f); }
+          if (pivot ? r <= g.r2 && c <= g.c2 : r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) { delete mats[s + '|' + x]; for (f in g.by) addF(f); }
         }
       }
+    }
+    /** After a Deep: the formulas begun since `reading` had `from` entries, still busy, taken off it. */
+    function begun(from) {
+      var ids = reading.slice(from).filter(Boolean);
+      reading.length = from;
+      return ids.map(function (id) { return opened[id]; });
     }
     // Deep dependency chains are resolved bottom-up from an explicit stack instead of the JS stack
     function value(sheet, key) {
@@ -694,36 +789,29 @@
       key = String(key).toUpperCase().replace(/\$/g, '');
       var m = /^([A-Z]{1,3})([0-9]+)$/.exec(key);
       if (!m) return E['#REF!'];
-      var r = +m[2] - 1, c = colIndex(m[1]), deep;
+      var r = +m[2] - 1, c = colIndex(m[1]), deep, from = reading.length, outer = now;
       // Most chains fit the JS stack: the explicit one is built only when one does not.
-      try { return get(sh, key, r, c); } catch (e) { if (!(e instanceof Deep)) throw e; deep = e; }
-      var stack = [new Deep(sh, key, r, c)], on = Object.create(null);
-      on[sh + '!' + key] = 1;
+      try { return get(sh, key, r, c); } catch (e) { if (!(e instanceof Deep)) { drop(); throw e; } deep = e; }
+      var stack = [{ s: sh, key: key, r: r, c: c, path: begun(from) }];
+      now = outer;
       for (;;) {
-        if (deep) {
-          depth = 0;
-          var id = deep.s + '!' + deep.key;
-          if (on[id]) {
-            (cache[deep.s] || (cache[deep.s] = Object.create(null)))[deep.key] = E['#CYCLE!'];
-            at[id] = [deep.s, deep.key, deep.r, deep.c]; vol[id] = 1;
-          }
-          else { on[id] = 1; stack.push(deep); }
-          deep = null;
-        }
+        if (deep) { depth = 0; stack.push({ s: deep.s, key: deep.key, r: deep.r, c: deep.c, path: [] }); deep = null; }
         var t = stack[stack.length - 1];
+        t.path.forEach(function (o) { o.busy = false; });  // begun again from here
         try {
           var v = get(t.s, t.key, t.r, t.c);
           stack.pop();
-          on[t.s + '!' + t.key] = 0;  // not delete: that turns the map slow
           if (!stack.length) return v;
         } catch (e) {
-          if (!(e instanceof Deep)) throw e;
-          deep = e;
+          if (!(e instanceof Deep)) { drop(); throw e; }
+          deep = e; t.path = begun(from); now = outer;
         }
       }
     }
+    /** After a formula that failed: nothing is being computed any more. */
+    function drop() { open.forEach(function (o) { opened[o.id] = null; }); open = []; now = null; waiting = depth = reading.length = 0; }
     function volatile() { var f = reader(); if (f) vol[f] = 1; }
-    var W = { cell: cell, mat: mat, resolve: resolve, ext: ext, volatile: volatile, L: L };
+    var W = { cell: cell, mat: mat, resolve: resolve, ext: ext, reach: reach, volatile: volatile, L: L, name: function (word, whole) { return nameOf ? nameOf(word, whole) : null; } };
     // A formula that stands in no cell (a conditional format's rule), computed as if it stood in
     // that one; nothing is kept, and what it reads is not noted.
     function evalAt(sheet, key, text) {
@@ -735,9 +823,11 @@
         try { return finish(ev(parse(text), cx), { W: W }); }
         catch (e) {
           if (isErr(e)) return e;
-          if (!(e instanceof Deep)) throw e;
-          depth = 0; reading.length = 0;
+          if (!(e instanceof Deep)) { drop(); throw e; }
+          var path = begun(0);
+          depth = 0; now = null;
           value(e.s, e.key);  // a long chain it reads: computed first, from the explicit stack
+          path.forEach(function (o) { o.busy = false; });
           continue;
         }
         finally { if (reading.length) reading.pop(); }
@@ -747,9 +837,11 @@
     return {
       value: value,
       evalAt: evalAt,
+      /** The result of the pivot table at a cell: {r, c, h, w, rows, info, blocked}. */
+      spill: function (sheet, key) { value(sheet, key); return spills[resolve(sheet) + '!' + key] || null; },
+      numbers: function (sheet, key) { value(sheet, key); return drawn[resolve(sheet) + '!' + key] || null; },
       invalidate: reset,
       invalidateCells: invalidateCells,
-      generation: function () { return gen; },
       locale: L
     };
   }
@@ -1425,6 +1517,12 @@
     if (!isFinite(v)) return '#NUM!';
     if (g) return gen(v, true, L);
     if (f === '@') return gen(v, false, L);
+    var special = /^0(?:\.(0+))?E\+00$/i.exec(f);
+    if (special) return v.toExponential(special[1] ? special[1].length : 0).replace(/e([+-])(\d)$/, 'e$10$2').toUpperCase().replace('.', hu ? ',' : '.');
+    if (/^\[h+\]:mm(:ss)?$/i.test(f)) {  // hours past a day go on
+      var span = Math.round(Math.abs(v) * 86400);
+      return (v < 0 && span ? '-' : '') + Math.floor(span / 3600) + ':' + pad(Math.floor(span / 60) % 60) + (/ss$/i.test(f) ? ':' + pad(span % 60) : '');
+    }
     var secs = compileFmt(f), sec = secs[0], minus = false;
     if (v < 0 && secs.length > 1 && secs[1].toks.length) { sec = secs[1]; v = -v; }
     else if (v === 0 && secs.length > 2 && secs[2].toks.length) sec = secs[2];
@@ -1464,11 +1562,13 @@
     return { n: x, dec: dec, grouped: grouped };
   }
   function zeros(n) { return new Array(n + 1).join('0'); }
+  // Text that starts with "=" is kept with the ' it is typed with, or it would be a formula; this is the text.
+  function plainText(v) { return typeof v === 'string' && v.length > 2 && v.charAt(0) === "'" && v.charAt(1) === '=' ? v.slice(1) : v; }
   function parseInput(text, locale) {
     if (text === null || text === undefined) return { value: '' };
     if (typeof text !== 'string') return { value: text };
     var hu = locale === 'hu', t = text.trim(), m;
-    if (text.charAt(0) === "'") return { value: text.slice(1) };
+    if (text.charAt(0) === "'") return { value: text.length > 2 && text.charAt(1) === '=' ? text : text.slice(1) };
     if (!t) return { value: '' };
     if (t.charAt(0) === '=' && t.length > 1) return { value: normalize(t, locale) };
     var up = t.toUpperCase();
@@ -1492,7 +1592,8 @@
     }
     if ((m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t)) && +m[1] < 24 && +m[2] < 60 && (!m[3] || +m[3] < 60))
       return { value: (+m[1] * 3600 + +m[2] * 60 + (+m[3] || 0)) / 86400, num: m[3] ? 'hh:mm:ss' : 'hh:mm' };
-    // numbers, percent, currency
+    // numbers, percent, currency; not a code (0123) or a phone number (+36301234567), which a number would change
+    if (/^0\d+$|^\+\d{8,}$/.test(t)) return { value: text };
     m = /^([-+]?)\s*(\$|€)?\s*([-+]?)\s*([\d\s\u00a0.,]*\d[\d\s\u00a0.,]*|[.,]\d+)\s*(Ft|HUF|€|EUR|\$|USD|%)?$/i.exec(t);
     if (m && !(m[1] && m[3])) {
       var cur = m[2] || m[5] || '', body = m[4].replace(/\s+$/, ''), p = plainNum(body, hu);
@@ -1584,6 +1685,22 @@
     });
     return '=' + out + src.slice(last);
   }
+  /** References into the sheet `target` after its rows or columns moved: place(first, last) -> [first, last] of an
+   *  interval along the axis ('row' or 'col'), or null when it is gone. own: the sheet the formula stands in. */
+  function moveRefs(f, target, own, axis, place) {
+    if (typeof f !== 'string' || f.charAt(0) !== '=') return f;
+    var src = f.slice(1), toks, out = '', last = 0, part = axis === 'row' ? 'r' : 'c';
+    try { toks = lex(src); } catch (e) { if (e === SYN) return f; throw e; }
+    toks.forEach(function (t) {
+      if (t.k !== 'ref' || t.kind === 'err' || String(t.sheet || own).toLowerCase() !== target.toLowerCase() || t.a[part] === undefined) return;
+      var a = t.a, b = t.b || a, got = place(Math.min(a[part], b[part]), Math.max(a[part], b[part])), swap = a[part] > b[part];
+      function at(p, x) { var q = { c: p.c, r: p.r, ca: p.ca, ra: p.ra }; q[part] = x; return partText(q, 0, 0); }
+      var to = got && at(a, got[swap ? 1 : 0]) + (t.b ? ':' + at(b, got[swap ? 0 : 1]) : '');
+      out += got ? src.slice(last, t.rs) + to : src.slice(last, t.s) + '#REF!';
+      last = t.e;
+    });
+    return '=' + out + src.slice(last);
+  }
   function refs(f) {
     if (typeof f !== 'string' || f.charAt(0) !== '=') return [];
     var toks;
@@ -1597,6 +1714,27 @@
     return out;
   }
 
+  // a pivot table (pivot.js), and a little chart in its cell
+  def('PIVOT', 1, MANY, function (a, cx) {
+    if (a.length === 1) return cx.L === 'hu' ? 'Válaszd ki a kimutatás mezőit' : "Choose the pivot table's fields";
+    var source = a[0].t === 'name' ? named(a[0].v, true, cx) : ev(a[0], cx);
+    if (isErr(source)) return source;
+    var table = arr(source, cx), spec = Pivot.read(a.slice(1).map(function (x) { return sc(ev(x, cx), cx); }));
+    if (!spec || table.length < 2) return E['#VALUE!'];
+    var made = Pivot.build(table, spec, cx.L);
+    if (typeof made === 'string') return E[made];
+    made.rows.pivot = { spec: spec, columns: made.columns, heads: made.heads, source: source instanceof Rng ? source : null };
+    return made.rows;
+  }, true);
+  var BLOCKS = '▁▂▃▄▅▆▇█';
+  def('SPARKLINE', 1, 2, function (a, cx) {
+    var kind = opt(a, 1) ? str(a[1], cx).toLowerCase() : 'line', xs = nums([a[0]], cx);
+    if (kind !== 'line' && kind !== 'bar' || xs.length > 1000) return E['#VALUE!'];
+    if (!xs.length) return '';
+    var low = Math.min.apply(null, xs), high = Math.max.apply(null, xs);
+    return { spark: { kind: kind, values: xs }, text: xs.map(function (x) { return BLOCKS.charAt(high > low ? Math.round((x - low) / (high - low) * 7) : 3); }).join('') };
+  });
+
   // Their value changes without any cell changing: recomputed on every invalidation.
   ['RAND', 'RANDBETWEEN', 'TODAY', 'NOW'].forEach(function (n) { F[n].vol = true; });
 
@@ -1606,6 +1744,8 @@
     parseInput: parseInput,
     normalize: normalize,
     shiftRefs: shiftRefs,
+    plainText: plainText,
+    moveRefs: moveRefs,
     refs: refs,
     colName: colName,
     colIndex: colIndex,
@@ -1615,6 +1755,7 @@
     isDate: isISO,
     toSerial: function (iso) { return isISO(iso) ? isoSerial(iso) : null; },
     fromSerial: toISO,
+    canonFn: canonFn,
     FUNCTIONS: Object.keys(F).sort()
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

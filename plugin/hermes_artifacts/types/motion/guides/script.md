@@ -1,7 +1,7 @@
 # A film with no list of scenes
 
 Without `modules/script.js` the script is implicit: `window.CUT = kit.scenes();`. A `modules/script.js` may
-define the whole film instead (no `scenes.json` needed):
+define the whole film instead (`scenes.json` still there, with `"scenes":[]`):
 
 ```js
 window.CUT = {

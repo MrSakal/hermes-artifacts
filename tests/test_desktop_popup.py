@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -45,7 +46,7 @@ await settle()
 const card = id => ({ type: I.ChatArtifactCard, props: { ctx, attrs: { id } } })
 const making = (session, phase, extra = {}) => emit('plugin.hermes-artifacts.making', { payload: { session, phase, started: 1, ...extra } })
 const opened = art => emit('plugin.hermes-artifacts.open', { payload: { id: art.id, title: art.title, type: art.type, version: 1, session: art.session } })
-const titles = el => buttons(el).map(b => b.props.title)
+const titles = el => buttons(el).map(b => b.props['aria-label'] ?? b.props.title).filter(name => name !== 'askHermes') // a button's name (its tooltip may say more); the page's round Ask Hermes button is not the header's
 const pop = el => buttons(el).find(b => b.props.title === 'popOut')
 function find(el, name) {
   if (el == null || typeof el !== 'object') return null
@@ -191,7 +192,7 @@ await S('with the popup layout picked, the page\'s Chat: beside its chat, docked
   I.$chatMode.set('expanded')
   I.openOnPage(ctx, 'b1'); await settle()
   const ts = titles(routeEl())
-  want(ts.slice(-5).join() === 'comment,moreComment,chat,popOut,close', 'page order ' + ts.join(' '))
+  want(ts.slice(-4).join() === 'Beta,chat,popOut,close', 'page order ' + ts.join(' ')) // a sheet's comment control is in its own row
   click(routeEl(), b => b.props.title === 'chat', 'Chat'); await settle()
   want(mode() === 'docked/false', 'mode ' + mode())
 }, { split: true, expanded: false, page: false, selected: 'b1', lit: 'chat:chatB' })

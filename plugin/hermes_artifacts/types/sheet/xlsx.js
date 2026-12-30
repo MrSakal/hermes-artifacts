@@ -16,6 +16,7 @@
   var NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   var NS_PKG = "http://schemas.openxmlformats.org/package/2006/relationships";
   var CT = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
+  var LINK_INK = "#0563c1";  // a link's colour in a workbook
   var ERRORS = ["#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A", "#GETTING_DATA"];
   var ISO = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/;
   // Functions newer than Excel 2007 are stored with the _xlfn. prefix, or Excel shows #NAME?
@@ -52,6 +53,7 @@
     return {r: r, c: c};
   }
   function isFormula(v) { return typeof v === "string" && v.length > 1 && v.charAt(0) === "="; }
+  function textMark(v) { return v.length > 2 && v.charAt(0) === "'" && v.charAt(1) === "="; }  // text that starts with "="
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   // ---- XML text ----
@@ -130,18 +132,18 @@
         out += f.slice(i, j + 1); i = j + 1; continue;
       }
       var prev = i ? f.charAt(i - 1) : "";
-      if (!/[A-Za-z0-9_.$]/.test(prev) && /[A-Za-z$0-9]/.test(ch)) {
+      if (!/[\p{L}\p{N}_.$]/u.test(prev) && /[\p{L}_$0-9]/u.test(ch)) {
         var rest = f.slice(i), kind = null;
         if ((m = RE_CELL.exec(rest))) kind = "cell";
         else if ((m = RE_COLS.exec(rest))) kind = "cols";
         else if (/[0-9$]/.test(ch) && (m = RE_ROWS.exec(rest))) kind = "rows";
-        if (kind && !/^[A-Za-z0-9_(!.]/.test(f.charAt(i + m[0].length))) {
+        if (kind && !/^[\p{L}\p{N}_(!.]/u.test(f.charAt(i + m[0].length))) {
           var rep = onRef ? onRef(m, kind) : null;
           if (rep === false) return null;
           out += rep == null ? m[0] : rep; i += m[0].length; continue;
         }
-        if (/[A-Za-z_]/.test(ch)) {
-          var id = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(rest)[0];
+        if (/[\p{L}_]/u.test(ch)) {
+          var id = /^[\p{L}_][\p{L}\p{N}_.]*/u.exec(rest)[0];
           var call = /^\s*\(/.test(f.slice(i + id.length));
           var nrep = onName ? onName(id, call) : null;
           out += nrep == null ? id : nrep; i += id.length; continue;
@@ -151,6 +153,36 @@
       out += crep == null ? ch : crep; i++;
     }
     return out;
+  }
+  /** A formula with its names written as ranges: place(word) -> {sheet, r1, c1, r2, c2}, or null for a word that stays. */
+  function plainNames(f, place) {
+    return f.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'!?|(?<![\p{L}\p{N}_.$!#])[\p{L}_][\p{L}\p{N}_.]*(?![\p{L}\p{N}_.(!\[])/gu, function (word) {
+      var at = /^["']/.test(word) ? null : place(word);
+      return at ? rangeText(at) : word;
+    });
+  }
+  /** 'Costs'!$B$2:$B$9 */
+  function rangeText(at) {
+    var a = "$" + colName(at.c1) + "$" + (at.r1 + 1), z = "$" + colName(at.c2) + "$" + (at.r2 + 1);
+    return "'" + at.sheet.replace(/'/g, "''") + "'!" + (a === z ? a : a + ":" + z);
+  }
+  /** A file's structured references as ours: Costs[Unit price] -> Costs.Unit_price, Costs[[#This Row],[Qty]] -> B7 (the formula's
+   *  own row). tables: {name in small letters: {name, sheet, r1, c1, r2, c2 with the header row, heads: [text]}}. */
+  function structured(f, tables, row) {
+    if (f.indexOf("[") < 0) return f;
+    return f.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|([\p{L}_][\p{L}\p{N}_.]*)\[((?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*)\]/gu, function (all, name, inner) {
+      var t = name && own(tables, name.toLowerCase()) && tables[name.toLowerCase()], m;
+      if (!t) return all;
+      function column(text) { return t.heads.indexOf(text.replace(/'(.)/g, "$1").toLowerCase()); }
+      if (inner === "" || inner === "#Data") return t.name;
+      if (inner === "#All") return rangeText(t);
+      if ((m = /^\[#This Row\],\[((?:[^\[\]']|'.)*)\]$/.exec(inner)) && column(m[1]) >= 0) return colName(t.c1 + column(m[1])) + (row + 1);
+      m = /^\[((?:[^\[\]']|'.)*)\]$/.exec(inner);
+      var c = column(m ? m[1] : inner);
+      if (c < 0) return all;
+      var words = t.heads.map(function (h) { return h.replace(/[^\p{L}\p{N}_]+/gu, "_").replace(/^_+|_+$/g, ""); }), named = words[c] && words.indexOf(words[c]) === c;
+      return named ? t.name + "." + words[c] : rangeText({sheet: t.sheet, r1: t.r1 + 1, c1: t.c1 + c, r2: t.r2 - (t.total ? 1 : 0), c2: t.c1 + c});
+    });
   }
   // Relative references moved by (dr, dc); null when one would leave the sheet
   function shiftFormula(f, dr, dc) {
@@ -200,14 +232,16 @@
       fillIx = {"": 0};
     var numFmts = [], numIx = {}, xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'], xfIx = {};
     var borders = ["<border><left/><right/><top/><bottom/><diagonal/></border>"], borderIx = {"": 0}, dxfs = [], dxfIx = {};
-    // A cell's edges (fmt.bd: of "tblr") as a border of thin lines in the automatic colour.
-    function borderId(bd) {
-      var k = "", i, E = {l: "left", r: "right", t: "top", b: "bottom"};
+    // A cell's edges (fmt.bd: of "tblr") as a border, in its thickness (1-3) and colour (else thin, automatic).
+    function borderId(fm) {
+      var bd = fm.bd, k = "", i, line = ["thin", "thin", "medium", "thick"][fm.border_width || 1] || "thin", ink = argb(fm.border_color), E = {l: "left", r: "right", t: "top", b: "bottom"};
       for (i = 0; i < 4; i++) if (typeof bd === "string" && bd.indexOf("tblr".charAt(i)) >= 0) k += "tblr".charAt(i);
+      var edges = k;
+      if (k) k += line + (ink || "");
       if (!own(borderIx, k)) {
         borderIx[k] = borders.length;
         var x = "<border>";
-        for (i = 0; i < 4; i++) { var e = "lrtb".charAt(i); x += k.indexOf(e) >= 0 ? "<" + E[e] + ' style="thin"><color auto="1"/></' + E[e] + ">" : "<" + E[e] + "/>"; }
+        for (i = 0; i < 4; i++) { var e = "lrtb".charAt(i); x += edges.indexOf(e) >= 0 ? "<" + E[e] + ' style="' + line + '"><color ' + (ink ? 'rgb="' + ink + '"' : 'auto="1"') + "/></" + E[e] + ">" : "<" + E[e] + "/>"; }
         borders.push(x + "<diagonal/></border>");
       }
       return borderIx[k];
@@ -234,11 +268,11 @@
       if (!num && dateKind) num = dateKind === "dt" ? DATETIME_FMT : DATE_FMT;
       var nid = num ? numId(clean(num)) : 0;
       var fg = argb(fm.fg), bg = argb(fm.bg);
-      var fk = (fm.bold ? "b" : "") + (fm.italic ? "i" : "") + (fm.underline ? "u" : "") + (fg || "");
+      var fk = (fm.bold ? "b" : "") + (fm.italic ? "i" : "") + (fm.strike ? "s" : "") + (fm.underline ? "u" : "") + (fg || "") + (fm.size ? "@" + fm.size : "");
       if (!own(fontIx, fk)) {
         fontIx[fk] = fonts.length;
-        fonts.push("<font>" + (fm.bold ? "<b/>" : "") + (fm.italic ? "<i/>" : "") + (fm.underline ? "<u/>" : "") +
-          '<sz val="11"/>' + (fg ? '<color rgb="' + fg + '"/>' : "") + '<name val="Calibri"/><family val="2"/></font>');
+        fonts.push("<font>" + (fm.bold ? "<b/>" : "") + (fm.italic ? "<i/>" : "") + (fm.strike ? "<strike/>" : "") + (fm.underline ? "<u/>" : "") +
+          '<sz val="' + (fm.size || 11) + '"/>' + (fg ? '<color rgb="' + fg + '"/>' : "") + '<name val="Calibri"/><family val="2"/></font>');
       }
       var lk = bg || "";
       if (!own(fillIx, lk)) {
@@ -246,12 +280,12 @@
         fills.push('<fill><patternFill patternType="solid"><fgColor rgb="' + bg + '"/><bgColor indexed="64"/></patternFill></fill>');
       }
       var al = fm.align === "left" || fm.align === "center" || fm.align === "right" ? fm.align : null;
-      var bid = fm.bd ? borderId(fm.bd) : 0;
-      var key = nid + "|" + fontIx[fk] + "|" + fillIx[lk] + "|" + (al || "") + "|" + (fm.wrap ? 1 : 0) + (bid ? "|" + bid : "");
+      var bid = fm.bd ? borderId(fm) : 0, upright = { top: "top", middle: "center", bottom: "bottom" }[fm.valign] || "";
+      var key = nid + "|" + fontIx[fk] + "|" + fillIx[lk] + "|" + (al || "") + "|" + (fm.wrap ? 1 : 0) + (bid || upright ? "|" + bid + upright : "");
       if (key === "0|0|0||0") return 0;
       if (!own(xfIx, key)) {
         xfIx[key] = xfs.length;
-        var align = al || fm.wrap ? "<alignment" + (al ? ' horizontal="' + al + '"' : "") + (fm.wrap ? ' wrapText="1"' : "") + "/>" : "";
+        var align = al || upright || fm.wrap ? "<alignment" + (al ? ' horizontal="' + al + '"' : "") + (upright ? ' vertical="' + upright + '"' : "") + (fm.wrap ? ' wrapText="1"' : "") + "/>" : "";
         xfs.push('<xf numFmtId="' + nid + '" fontId="' + fontIx[fk] + '" fillId="' + fillIx[lk] + '" borderId="' + bid + '" xfId="0"' +
           (nid ? ' applyNumberFormat="1"' : "") + (fontIx[fk] ? ' applyFont="1"' : "") + (fillIx[lk] ? ' applyFill="1"' : "") + (bid ? ' applyBorder="1"' : "") +
           (align ? ' applyAlignment="1">' + align + "</xf>" : "/>"));
@@ -294,7 +328,7 @@
     return out;
   }
   // A format that shows in the file's cell style (a dropdown or a checkbox alone does not).
-  function styled(f) { return !!(f.bold || f.italic || f.underline || f.align || f.num || f.bg || f.fg || f.wrap || f.bd); }
+  function styled(f) { return !!(f.bold || f.italic || f.underline || f.strike || f.align || f.num || f.bg || f.fg || f.wrap || f.bd || f.size || f.valign); }
   // "A1:C2" (or "A1") -> {r1, c1, r2, c2}, or null
   function parseBox(s) {
     var p = String(s || "").replace(/\$/g, "").split(":"), a = parseCell(p[0]), b = parseCell(p[1] || p[0]);
@@ -312,6 +346,20 @@
     }
     return n ? '<mergeCells count="' + n + '">' + out + "</mergeCells>" : "";
   }
+  // Progress bars (fmt.progress): data bars from 0 to 1, a run down a column each.
+  function progressXml(fmt, priority) {
+    var refs = flagRuns(fmt, "progress");
+    return refs.length ? '<conditionalFormatting sqref="' + refs.join(" ") + '"><cfRule type="dataBar" priority="' + priority + '"><dataBar><cfvo type="num" val="0"/><cfvo type="num" val="1"/><color rgb="FF5AA2E6"/></dataBar></cfRule></conditionalFormatting>' : "";
+  }
+  function flagRuns(fmt, flag) {
+    var cols = {}, out = [], k, p, c;
+    for (k in fmt) if (own(fmt, k) && fmt[k] && fmt[k][flag] && (p = parseCell(k))) (cols[p.c] = cols[p.c] || []).push(p.r);
+    for (c in cols) if (own(cols, c)) {
+      var rows = cols[c].sort(function (a, b) { return a - b; }), from = rows[0];
+      rows.forEach(function (r, i) { if (rows[i + 1] !== r + 1) { out.push(boxName({r1: from, c1: +c, r2: r, c2: +c})); from = rows[i + 1]; } });
+    }
+    return out;
+  }
   function rulesXml(rules, st) {
     var out = "", n = (rules || []).length;
     for (var i = 0; i < n; i++) {
@@ -323,6 +371,8 @@
         if (!ok) continue;
         body = '<cfRule type="colorScale" priority="' + (n - i) + '"><colorScale><cfvo type="min"/>' +
           (r.scale.length === 3 ? '<cfvo type="percentile" val="50"/>' : "") + '<cfvo type="max"/>' + cols + "</colorScale></cfRule>";
+      } else if (argb(r.bar)) {
+        body = '<cfRule type="dataBar" priority="' + (n - i) + '"><dataBar><cfvo type="num" val="0"/><cfvo type="max"/><color rgb="' + argb(r.bar) + '"/></dataBar></cfRule>';
       } else if (isFormula(r["if"])) {
         body = '<cfRule type="expression" dxfId="' + st.dxf(r) + '" priority="' + (n - i) + '"><formula>' + esc(toFileFormula(r["if"])) + "</formula></cfRule>";
       } else continue;
@@ -382,7 +432,7 @@
   // text the sheet shows for its cell (sheet.label(key, value): a date as formatted there), else the value.
   function chartXml(sh, ch, sheetName, series) {
     var b = parseBox(ch.range);
-    if (!b) return null;
+    if (!b || ch.type === "timeline" || ch.type === "board") return null;  // no numbers in them
     b.r2 = Math.min(b.r2, b.r1 + 200); b.c2 = Math.min(b.c2, b.c1 + 8);
     var cells = sh.cells || {}, vals = sh.vals || {};
     function at(r, c) { var k = colName(c) + (r + 1), v = cells[k]; return isFormula(v) ? (own(vals, k) ? vals[k] : null) : v; }
@@ -400,7 +450,7 @@
       list.forEach(function (s, i) { o += '<c:pt idx="' + i + '"><c:v>' + esc(s) + "</c:v></c:pt>"; });
       return o + "</c:strCache>";
     }
-    var type = ch.type === "line" || ch.type === "pie" ? ch.type : "bar", ser = "", si = 0;
+    var type = ch.type === "line" || ch.type === "pie" ? ch.type : "bar", ser = "", si = 0, lying = ch.type === "hbar" || ch.type === "funnel" || ch.type === "progress";  // a kind a workbook does not have goes as its nearest: bars
     var labels = [];
     var label = typeof sh.label === "function" ? sh.label : null;
     function labelOf(r) {
@@ -428,13 +478,13 @@
     var axes = '<c:axId val="5001"/><c:axId val="5002"/>';
     var plot = type === "pie" ? '<c:pieChart><c:varyColors val="1"/>' + ser + '<c:firstSliceAng val="0"/></c:pieChart>' :
       (type === "line" ? '<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>' + ser + '<c:marker val="1"/>' + axes + "</c:lineChart>" :
-        '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>' + ser + '<c:gapWidth val="80"/>' + axes + "</c:barChart>") +
-      '<c:catAx><c:axId val="5001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>' +
+        '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>' + ser + '<c:gapWidth val="80"/>' + axes + "</c:barChart>").replace('barDir val="col"', 'barDir val="' + (lying ? "bar" : "col") + '"') +
+      '<c:catAx><c:axId val="5001"/><c:scaling><c:orientation val="' + (lying ? "maxMin" : "minMax") + '"/></c:scaling><c:delete val="0"/><c:axPos val="' + (lying ? "l" : "b") + '"/>' +
       '<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="5002"/><c:crosses val="autoZero"/>' +
       '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>' +
-      '<c:valAx><c:axId val="5002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/>' +
+      '<c:valAx><c:axId val="5002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="' + (lying ? "b" : "l") + '"/><c:majorGridlines/>' +
       '<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>' +
-      '<c:crossAx val="5001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
+      '<c:crossAx val="5001"/><c:crosses val="' + (lying ? "max" : "autoZero") + '"/><c:crossBetween val="between"/></c:valAx>';
     var title = ch.title ? '<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>' + esc(ch.title) + "</a:t></a:r></a:p></c:rich></c:tx>" +
       '<c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>' : '<c:autoTitleDeleted val="1"/>';
     var legend = type === "pie" || si > 1 ? '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>' : "";
@@ -451,7 +501,7 @@
       var p = parseCell(String(ch.at || "").replace(/\$/g, "")) || {r: 0, c: 0}, k = list.length + 1;
       list.push(x);
       anchors += '<xdr:oneCellAnchor><xdr:from><xdr:col>' + p.c + '</xdr:col><xdr:colOff>' + 4 * EMU + '</xdr:colOff><xdr:row>' + p.r +
-        '</xdr:row><xdr:rowOff>' + 4 * EMU + '</xdr:rowOff></xdr:from><xdr:ext cx="' + CHART_W * EMU + '" cy="' + CHART_H * EMU + '"/>' +
+        '</xdr:row><xdr:rowOff>' + 4 * EMU + '</xdr:rowOff></xdr:from><xdr:ext cx="' + (ch.w || CHART_W) * EMU + '" cy="' + (ch.h || CHART_H) * EMU + '"/>' +
         '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="' + (k + 1) + '" name="Chart ' + k + '"' + (ch.title ? ' descr="' + esc(ch.title) + '"' : "") + "/>" +
         '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>' +
         '<a:graphic><a:graphicData uri="' + NS_C + '"><c:chart xmlns:c="' + NS_C + '" xmlns:r="' + NS_R + '" r:id="rId' + k + '"/></a:graphicData></a:graphic>' +
@@ -464,9 +514,56 @@
       rels: head + '<Relationships xmlns="' + NS_PKG + '">' + rels + "</Relationships>" };
   }
 
+  // What only this page computes (pivot tables, sparklines) goes as its values, those a pivot table spills too.
+  var OURS = /(^|[^\p{L}\p{N}_.])(PIVOT|SPARKLINE)\s*\(/iu;
+  function portable(sh, place) {
+    var cells = {}, k, vals = sh.vals || {};
+    for (k in sh.cells) if (own(sh.cells, k)) {
+      var v = sh.cells[k];
+      if (isFormula(v)) v = OURS.test(v) ? worth(vals[k]) : place ? plainNames(v, place) : v;
+      cells[k] = v;
+    }
+    for (k in vals) if (own(vals, k) && !own(cells, k)) cells[k] = worth(vals[k]);
+    var out = {};
+    for (k in sh) out[k] = sh[k];
+    out.cells = cells;
+    return out;
+  }
+  function worth(v) { return v && typeof v === "object" ? (v.error ? errCode(v.error) : null) : isFormula(v) ? "'" + v : v === undefined ? null : v; }
+  /** The tables a workbook can hold as its own: with a name for each column, each once. {xml(id), ref} */
+  function tablesOf(sh) {
+    var tables = (sh.look || {}).tables || {}, merged = (sh.merges || []).map(parseBox);
+    return Object.keys(tables).map(function (name) {
+      var b = parseBox(tables[name].range), heads = [], seen = {}, c;
+      if (!b) return null;
+      if (tables[name].total) b.r2--;
+      for (c = b.c1; c <= b.c2; c++) {
+        var text = sh.cells[colName(c) + (b.r1 + 1)];
+        if (typeof text !== "string" || isFormula(text) || isoToSerial(text) !== null || /[\r\n]/.test(text) || !clean(text).trim() || text.length > 255 || own(seen, text.toLowerCase())) return null;
+        seen[text.toLowerCase()] = 1; heads.push(clean(textMark(text) ? text.slice(1) : text));
+      }
+      if (b.r2 <= b.r1 || merged.some(function (m) { return m && m.r1 <= b.r2 && b.r1 <= m.r2 && m.c1 <= b.c2 && b.c1 <= m.c2; })) return null;
+      return function (id) {
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<table xmlns="' + NS_MAIN + '" id="' + id + '" name="' + esc(name) + '" displayName="' + esc(name) + '" ref="' + boxName(b) + '" totalsRowShown="0"><autoFilter ref="' + boxName(b) + '"/><tableColumns count="' + heads.length + '">' +
+          heads.map(function (text, i) { return '<tableColumn id="' + (i + 1) + '" name="' + esc(text) + '"/>'; }).join("") + '</tableColumns><tableStyleInfo name="TableStyleLight1" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>';
+      };
+    }).filter(Boolean);
+  }
+  /** Outline levels: {line from 0: how many groups it is in}, the lines closed groups hide and those with their buttons. */
+  function outline(groups, index) {
+    var out = {level: {}, away: {}, closed: {}, deep: 0};
+    (groups || []).forEach(function (g) {
+      var ends = g.at.split(":"), a = index(ends[0]), b = index(ends[1] || ends[0]);
+      for (var n = a; n <= b; n++) { out.level[n] = Math.min(7, (out.level[n] || 0) + 1); out.deep = Math.max(out.deep, out.level[n]); if (g.closed) out.away[n] = 1; }
+      if (g.closed) out.closed[b + 1] = 1;
+    });
+    return out;
+  }
+
   function write(book) {
     var F = ff();
     var src = book && book.sheets && book.sheets.length ? book.sheets : [{name: "Sheet1", cells: {}}];
+    src = src.map(function (sh) { return portable(sh || {}, book && book.place); });
     var names = sheetNames(src), st = styleTable(), sst = [], sstIx = {}, sstRefs = 0, needCalc = false;
     function sharedString(s) {
       s = clean(s);
@@ -483,8 +580,9 @@
       c = String(c);
       return ERRORS.indexOf(c) >= 0 ? {t: "e", v: c} : {t: "str", v: esc(c)};
     }
-    function sheetXml(sh, idx, drawn) {
-      var cells = sh.cells || {}, fmt = sh.fmt || {}, vals = sh.vals || {}, rows = {}, rowKeys = [], k, p;
+    var firstSeen = Math.max(0, src.findIndex(function (sh) { return !(sh.look || {}).hidden_sheet; }));
+    function sheetXml(sh, idx, drawn, links, tableCount) {
+      var cells = sh.cells || {}, fmt = Object.assign({}, sh.fmt), vals = sh.vals || {}, rows = {}, rowKeys = [], k, p;
       var minR = Infinity, minC = Infinity, maxR = -1, maxC = -1;
       function add(key, isFmt) {
         if (!(p = parseCell(key))) return;
@@ -495,14 +593,25 @@
         if (p.c < minC) minC = p.c; if (p.c > maxC) maxC = p.c;
       }
       for (k in cells) if (own(cells, k) && cells[k] !== null && cells[k] !== undefined && cells[k] !== "") add(k, false);
-      for (k in fmt) if (own(fmt, k) && fmt[k] && typeof fmt[k] === "object" && styled(fmt[k])) add(k, true);
+      for (k in fmt) if (own(fmt, k) && fmt[k] && typeof fmt[k] === "object") {
+        if (fmt[k].link || fmt[k].progress && !fmt[k].num) fmt[k] = Object.assign(fmt[k].link ? {fg: LINK_INK, underline: true} : {num: "0%"}, fmt[k]);
+        if (styled(fmt[k])) add(k, true);
+      }
+      // rows with a height of their own, or hidden: "3:5" in look.hidden
+      var look = sh.look || {}, high = look.heights || {}, away = {}, awayCols = {};
+      ((look.hidden || {}).rows || []).forEach(function (band) { var ends = band.split(":"); for (var n = +ends[0]; n <= +(ends[1] || ends[0]); n++) away[n - 1] = 1; });
+      ((look.hidden || {}).cols || []).forEach(function (band) { var ends = band.split(":"); for (var n = colIndex(ends[0]); n <= colIndex(ends[1] || ends[0]); n++) awayCols[n] = 1; });
+      var rowGroups = outline((look.groups || {}).rows, function (n) { return n - 1; }), colGroups = outline((look.groups || {}).cols, colIndex);
+      Object.assign(away, rowGroups.away); Object.assign(awayCols, colGroups.away);
+      Object.keys(rowGroups.level).concat(Object.keys(rowGroups.closed)).forEach(function (n) { if (!own(rows, n)) { rows[n] = {}; rowKeys.push(+n); } });
+      Object.keys(high).map(function (n) { return n - 1; }).concat(Object.keys(away).map(Number)).forEach(function (n) { if (!own(rows, n)) { rows[n] = {}; rowKeys.push(n); } });
       rowKeys.sort(function (a, b) { return a - b; });
       var data = "";
       for (var ri = 0; ri < rowKeys.length; ri++) {
         var r = rowKeys[ri], cols = [], cx;
         for (cx in rows[r]) if (own(rows[r], cx)) cols.push(+cx);
         cols.sort(function (a, b) { return a - b; });
-        data += '<row r="' + (r + 1) + '">';
+        data += '<row r="' + (r + 1) + '"' + (high[r + 1] ? ' ht="' + high[r + 1] * 0.75 + '" customHeight="1"' : "") + (away[r] ? ' hidden="1"' : "") + (rowGroups.level[r] ? ' outlineLevel="' + rowGroups.level[r] + '"' : "") + (rowGroups.closed[r] ? ' collapsed="1"' : "") + ">";
         for (var ci = 0; ci < cols.length; ci++) {
           var ent = rows[r][cols[ci]], key = ent.k, orig = ent.ck;
           var v = orig ? cells[orig] : null, fm = ent.fk ? fmt[ent.fk] : null, t = "", body = "", dk = null;
@@ -516,6 +625,7 @@
             t = "b"; body = "<v>" + (v ? 1 : 0) + "</v>";
           } else if (v !== null && v !== undefined && v !== "") {
             v = String(v);
+            if (textMark(v)) v = v.slice(1);  // a string cell: Excel never computes it
             var serial = isoToSerial(v);
             if (serial !== null) { dk = ISO.exec(v)[4] ? "dt" : "d"; body = "<v>" + numText(serial) + "</v>"; }
             else if (ERRORS.indexOf(v) >= 0) { t = "e"; body = "<v>" + v + "</v>"; }
@@ -530,7 +640,7 @@
       var dim = maxR < 0 ? "A1" : colName(minC) + (minR + 1) + (maxR > minR || maxC > minC ? ":" + colName(maxC) + (maxR + 1) : "");
       // frozen panes
       var fr = sh.freeze || {}, fy = Math.max(0, Math.min(1048575, +fr.rows || 0)) | 0, fx = Math.max(0, Math.min(16383, +fr.cols || 0)) | 0;
-      var view = '<sheetView workbookViewId="0"' + (idx === 0 ? ' tabSelected="1"' : "");
+      var view = '<sheetView workbookViewId="0"' + (idx === firstSeen ? ' tabSelected="1"' : "") + (look.gridlines === false ? ' showGridLines="0"' : "");
       if (fy || fx) {
         var pane = fy && fx ? "bottomRight" : fy ? "bottomLeft" : "topRight", tl = colName(fx) + (fy + 1);
         view += '><pane' + (fx ? ' xSplit="' + fx + '"' : "") + (fy ? ' ySplit="' + fy + '"' : "") + ' topLeftCell="' + tl +
@@ -539,34 +649,48 @@
       // column widths: pixels -> character units (Calibri 11, 7 px per digit, 5 px padding)
       var cw = sh.cols || {}, colList = [];
       for (k in cw) if (own(cw, k) && /^[A-Za-z]{1,3}$/.test(k) && +cw[k] > 0 && colIndex(k) <= 16383) colList.push([colIndex(k), +cw[k]]);
+      Object.keys(Object.assign({}, awayCols, colGroups.level, colGroups.closed)).forEach(function (n) { if (!own(cw, colName(+n))) colList.push([+n, 96]); });
       colList.sort(function (a, b) { return a[0] - b[0]; });
       var colsXml = "";
       for (var i = 0; i < colList.length; i++) {
         var w = Math.max(0, Math.min(255, Math.round((colList[i][1] - 5) / 7 * 100) / 100));
-        colsXml += '<col min="' + (colList[i][0] + 1) + '" max="' + (colList[i][0] + 1) + '" width="' + w + '" customWidth="1"/>';
+        colsXml += '<col min="' + (colList[i][0] + 1) + '" max="' + (colList[i][0] + 1) + '" width="' + w + '" customWidth="1"' + (awayCols[colList[i][0]] ? ' hidden="1"' : "") + (colGroups.level[colList[i][0]] ? ' outlineLevel="' + colGroups.level[colList[i][0]] + '"' : "") + (colGroups.closed[colList[i][0]] ? ' collapsed="1"' : "") + "/>";
       }
+      var linked = "", tableParts = "";
+      for (k in fmt) if (own(fmt, k) && fmt[k] && fmt[k].link && parseCell(k)) {
+        if (fmt[k].link.charAt(0) === "#") linked += '<hyperlink ref="' + k + '" location="' + esc(fmt[k].link.slice(1)) + '"/>';
+        else { links.push(fmt[k].link); linked += '<hyperlink ref="' + k + '" r:id="rId' + (links.length + 1) + '"/>'; }
+      }
+      for (i = 0; i < tableCount; i++) tableParts += '<tablePart r:id="rId' + (links.length + 2 + i) + '"/>';
       return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="' + NS_MAIN + '" xmlns:r="' + NS_R + '">' +
-        '<dimension ref="' + dim + '"/><sheetViews>' + view + "</sheetViews>" + '<sheetFormatPr defaultColWidth="13" defaultRowHeight="15"/>' +
+        '<dimension ref="' + dim + '"/><sheetViews>' + view + "</sheetViews>" + '<sheetFormatPr defaultColWidth="13" defaultRowHeight="15"' + (rowGroups.deep ? ' outlineLevelRow="' + rowGroups.deep + '"' : "") + (colGroups.deep ? ' outlineLevelCol="' + colGroups.deep + '"' : "") + "/>" +
         (colsXml ? "<cols>" + colsXml + "</cols>" : "") + (data ? "<sheetData>" + data + "</sheetData>" : "<sheetData/>") +
-        mergesXml(sh.merges) + rulesXml(sh.rules, st) + validations(fmt) + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' +
-        (drawn ? '<drawing r:id="rId1"/>' : "") + "</worksheet>";
+        (look.protect === true ? '<sheetProtection sheet="1" objects="1" scenarios="1"/>' : "") +
+        mergesXml(sh.merges) + rulesXml(sh.rules, st) + progressXml(fmt, (sh.rules || []).length + 1) + validations(fmt) + (linked ? "<hyperlinks>" + linked + "</hyperlinks>" : "") + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' +
+        (drawn ? '<drawing r:id="rId1"/>' : "") + (tableCount ? '<tableParts count="' + tableCount + '">' + tableParts + "</tableParts>" : "") + "</worksheet>";
     }
 
     var files = {}, sheetsXml = "", relsXml = "", ctXml = "", n = src.length;
-    var parts = [], draws = [], chartNo = 1;
+    var parts = [], draws = [], chartNo = 1, sheetRels = [], tableNo = 0, defined = "";
     for (var i = 0; i < n; i++) {
       var dr = drawingOf(src[i] || {}, names[i], chartNo, book && typeof book.series === "string" ? book.series : "");
       if (dr) chartNo += dr.charts.length;
       draws.push(dr);
-      parts.push(sheetXml(src[i] || {}, i, !!dr));
+      var links = [], tables = tablesOf(src[i]), own_ = (src[i].look || {}).names || {}, rel = '<Relationship Id="rId';
+      parts.push(sheetXml(src[i], i, !!dr, links, tables.length));
+      sheetRels.push((dr ? rel + '1" Type="' + NS_R + '/drawing" Target="../drawings/drawing' + (i + 1) + '.xml"/>' : "") +
+        links.map(function (link, at) { return rel + (at + 2) + '" Type="' + NS_R + '/hyperlink" Target="' + esc(link) + '" TargetMode="External"/>'; }).join("") +
+        tables.map(function (xml, at) { tableNo++; files["xl/tables/table" + tableNo + ".xml"] = u8(xml(tableNo)); return rel + (links.length + 2 + at) + '" Type="' + NS_R + '/table" Target="../tables/table' + tableNo + '.xml"/>'; }).join(""));
+      Object.keys(own_).forEach(function (name) { var b = parseBox(own_[name]); if (b) defined += '<definedName name="' + esc(name) + '">' + esc(rangeText(Object.assign({sheet: names[i]}, b))) + "</definedName>"; });
     }
     var head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
     for (i = 0; i < n; i++) {
-      sheetsXml += '<sheet name="' + esc(names[i]) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+      sheetsXml += '<sheet name="' + esc(names[i]) + '" sheetId="' + (i + 1) + '"' + ((src[i].look || {}).hidden_sheet && i !== firstSeen ? ' state="hidden"' : "") + ' r:id="rId' + (i + 1) + '"/>';
       relsXml += '<Relationship Id="rId' + (i + 1) + '" Type="' + NS_R + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
       ctXml += '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="' + CT + 'worksheet+xml"/>';
       if (draws[i]) ctXml += '<Override PartName="/xl/drawings/drawing' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
     }
+    for (i = 1; i <= tableNo; i++) ctXml += '<Override PartName="/xl/tables/table' + i + '.xml" ContentType="' + CT + 'table+xml"/>';
     for (i = 1; i < chartNo; i++) ctXml += '<Override PartName="/xl/charts/chart' + i + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>';
     relsXml += '<Relationship Id="rId' + (n + 1) + '" Type="' + NS_R + '/styles" Target="styles.xml"/>' +
       '<Relationship Id="rId' + (n + 2) + '" Type="' + NS_R + '/sharedStrings" Target="sharedStrings.xml"/>';
@@ -585,8 +709,8 @@
     files["_rels/.rels"] = u8(head + '<Relationships xmlns="' + NS_PKG + '"><Relationship Id="rId1" Type="' + NS_R +
       '/officeDocument" Target="xl/workbook.xml"/></Relationships>');
     files["xl/workbook.xml"] = u8(head + '<workbook xmlns="' + NS_MAIN + '" xmlns:r="' + NS_R + '"><workbookPr/>' +
-      '<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="16384" windowHeight="8192" activeTab="0"/></bookViews>' +
-      "<sheets>" + sheetsXml + '</sheets><calcPr calcId="191029"' + (needCalc ? ' fullCalcOnLoad="1"' : "") + "/></workbook>");
+      '<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="16384" windowHeight="8192" activeTab="' + firstSeen + '"/></bookViews>' +
+      "<sheets>" + sheetsXml + "</sheets>" + (defined ? "<definedNames>" + defined + "</definedNames>" : "") + '<calcPr calcId="191029"' + (needCalc ? ' fullCalcOnLoad="1"' : "") + "/></workbook>");
     files["xl/_rels/workbook.xml.rels"] = u8(head + '<Relationships xmlns="' + NS_PKG + '">' + relsXml + "</Relationships>");
     files["xl/styles.xml"] = u8(st.xml());
     files["xl/sharedStrings.xml"] = u8(head + '<sst xmlns="' + NS_MAIN + '" count="' + sstRefs + '" uniqueCount="' + sst.length + '">' + sstXml + "</sst>");
@@ -594,9 +718,8 @@
     var cn = 1;
     for (i = 0; i < n; i++) {
       var d = draws[i];
+      if (sheetRels[i]) files["xl/worksheets/_rels/sheet" + (i + 1) + ".xml.rels"] = u8(head + '<Relationships xmlns="' + NS_PKG + '">' + sheetRels[i] + "</Relationships>");
       if (!d) continue;
-      files["xl/worksheets/_rels/sheet" + (i + 1) + ".xml.rels"] = u8(head + '<Relationships xmlns="' + NS_PKG + '"><Relationship Id="rId1" Type="' + NS_R +
-        '/drawing" Target="../drawings/drawing' + (i + 1) + '.xml"/></Relationships>');
       files["xl/drawings/drawing" + (i + 1) + ".xml"] = u8(d.drawing);
       files["xl/drawings/_rels/drawing" + (i + 1) + ".xml.rels"] = u8(d.rels);
       d.charts.forEach(function (x) { files["xl/charts/chart" + (cn++) + ".xml"] = u8(x); });
@@ -744,15 +867,27 @@
     return out.join("/");
   }
 
+  var MAX_UNPACKED = 200 * 1024 * 1024;  // the parts read, together, as xlsx_in.py MAX_XML_BYTES
+  var MAX_LIST_RANGES = 20000, MAX_LIST_CELLS = 500000;  // of a sheet's dropdowns
+
   function read(bytes) {
-    var F = ff(), z;
-    try { z = F.unzipSync(toU8(bytes)); } catch (e) { throw new Error("Not an xlsx file: it is not a zip archive"); }
-    var lower = {};
-    for (var zk in z) if (own(z, zk)) lower[zk.toLowerCase()] = zk;
+    var F = ff(), sizes = {}, lower = {}, unpacked = 0;
+    bytes = toU8(bytes);
+    function unzip(wanted) {
+      try { return F.unzipSync(bytes, {filter: wanted}); } catch (e) { throw new Error("Not an xlsx file: it is not a zip archive"); }
+    }
+    unzip(function (file) { sizes[file.name] = (own(sizes, file.name) ? sizes[file.name] : 0) + file.originalSize; lower[file.name.toLowerCase()] = file.name; return false; });
+    /** A part of the file, unpacked only now: the file may hold any size of others. */
     function part(p) {
-      var k = own(z, p) ? p : lower[p.toLowerCase()];
+      var k = own(sizes, p) ? p : own(lower, p.toLowerCase()) ? lower[p.toLowerCase()] : null;
       if (!k) return null;
-      var s = F.strFromU8(z[k]);
+      unpacked += sizes[k];
+      if (unpacked > MAX_UNPACKED) {
+        var tooLarge = new Error("Not opened: unpacked, this workbook is over 200 MB");
+        tooLarge.tooLarge = true;
+        throw tooLarge;
+      }
+      var s = F.strFromU8(unzip(function (file) { return file.name === k; })[k]);
       if (s.charCodeAt(0) === 0xFEFF) s = s.slice(1);
       try { return parseXml(s); } catch (e) { return null; }
     }
@@ -762,7 +897,9 @@
       var list = x ? kids(kid(x, "Relationships"), "Relationship") : [];
       for (var i = 0; i < list.length; i++) {
         var a = list[i].a;
-        if (a.Id && a.Target && a.TargetMode !== "External") out[a.Id] = {type: (a.Type || "").split("/").pop(), target: joinPath(dir, a.Target)};
+        var type = (a.Type || "").split("/").pop();
+        if (a.Id && a.Target && a.TargetMode !== "External") out[a.Id] = {type: type, target: joinPath(dir, a.Target)};
+        else if (a.Id && a.Target && type === "hyperlink") out[a.Id] = {type: type, address: a.Target};
       }
       return out;
     }
@@ -794,7 +931,8 @@
     list = kids(kid(ss, "fonts"), "font");
     for (i = 0; i < list.length; i++) {
       var fn = list[i], u = kid(fn, "u"), col = rgb(kid(fn, "color"));
-      fonts.push({bold: onOff(kid(fn, "b")), italic: onOff(kid(fn, "i")), underline: !!u && u.a.val !== "none",
+      var sz = kid(fn, "sz"), size = sz ? Math.round(+sz.a.val) : 0;
+      fonts.push({size: size >= 6 && size <= 96 ? size : 0, bold: onOff(kid(fn, "b")), italic: onOff(kid(fn, "i")), strike: onOff(kid(fn, "strike")), underline: !!u && u.a.val !== "none",
         fg: col === "#000000" ? null : col});
     }
     list = kids(kid(ss, "fills"), "fill");
@@ -802,13 +940,13 @@
       var pf = kid(list[i], "patternFill"), bg = pf && pf.a.patternType === "solid" ? rgb(kid(pf, "fgColor")) : null;
       fills.push(bg === "#ffffff" ? null : bg);
     }
-    // borders: the edges that have a line (any style reads as the thin one); dxfs: the looks conditional formats name
+    // borders: the edges that have a line, the first one's thickness and colour for all; dxfs: the looks conditional formats name
     var edges = [], dxfs = [];
     list = kids(kid(ss, "borders"), "border");
     for (i = 0; i < list.length; i++) {
-      var bd = "", EN = {t: "top", b: "bottom", l: "left", r: "right"};
-      for (var ei = 0; ei < 4; ei++) { var en = kid(list[i], EN["tblr".charAt(ei)]); if (en && en.a.style && en.a.style !== "none") bd += "tblr".charAt(ei); }
-      edges.push(bd);
+      var bd = "", line = null, EN = {t: "top", b: "bottom", l: "left", r: "right"};
+      for (var ei = 0; ei < 4; ei++) { var en = kid(list[i], EN["tblr".charAt(ei)]); if (en && en.a.style && en.a.style !== "none") { bd += "tblr".charAt(ei); line = line || en; } }
+      edges.push({bd: bd, width: line ? /^medium/.test(line.a.style) ? 2 : line.a.style === "thick" ? 3 : 0 : 0, color: line && rgb(kid(line, "color"))});
     }
     list = kids(kid(ss, "dxfs"), "dxf");
     for (i = 0; i < list.length; i++) {
@@ -824,7 +962,8 @@
       dxfs.push(look);
     }
     list = kids(kid(ss, "cellXfs"), "xf");
-    for (i = 0; i < list.length; i++) xfs.push(list[i]);
+    var unlocked = false;  // cells left open under a protected sheet
+    for (i = 0; i < list.length; i++) { xfs.push(list[i]); var prot = kid(list[i], "protection"); if (prot && prot.a.locked !== undefined && !truthy(prot.a.locked)) unlocked = true; }
     var styleCache = {};
     function style(s) {
       if (own(styleCache, s)) return styleCache[s];
@@ -832,16 +971,19 @@
       if (x) {
         var f = {}, fo = fonts[+x.a.fontId || 0], fl = fills[+x.a.fillId || 0], al = kid(x, "alignment");
         if (fo) {
-          if (fo.bold) f.bold = true; if (fo.italic) f.italic = true; if (fo.underline) f.underline = true;
+          if (fo.bold) f.bold = true; if (fo.italic) f.italic = true; if (fo.strike) f.strike = true; if (fo.underline) f.underline = true;
           if (fo.fg) f.fg = fo.fg;
+          if (fo.size && fo.size !== (fonts[0].size || 11)) f.size = fo.size;  // the file's own usual size is ours
         }
         if (fl) f.bg = fl;
         if (al) {
           var h = al.a.horizontal === "centerContinuous" ? "center" : al.a.horizontal;
           if (h === "left" || h === "center" || h === "right") f.align = h;
           if (truthy(al.a.wrapText)) f.wrap = true;
+          if (al.a.vertical === "top" || al.a.vertical === "center") f.valign = al.a.vertical === "top" ? "top" : "middle";
         }
-        if (edges[+x.a.borderId || 0]) f.bd = edges[+x.a.borderId || 0];
+        var edge = edges[+x.a.borderId || 0];
+        if (edge && edge.bd) { f.bd = edge.bd; if (edge.width) f.border_width = edge.width; if (edge.color) f.border_color = edge.color; }
         var nid = +x.a.numFmtId || 0, code = own(numFmts, nid) ? numFmts[nid] : BUILTIN[nid];
         out.kind = dateKind(nid, code);
         out.num = nid === 14 || nid === 22 ? null : normNum(code);
@@ -858,16 +1000,76 @@
       if (!rel || rel.type !== "worksheet") continue;
       var wx = part(rel.target), ws = wx && kid(wx, "worksheet");
       if (!ws) continue;
-      book.sheets.push(readSheet(se.a.name || "Sheet" + (si + 1), ws));
+      var one = readSheet(se.a.name || "Sheet" + (si + 1), ws, rels(rel.target));
+      if (se.a.state === "hidden" || se.a.state === "veryHidden") one.look.hidden_sheet = true;
+      book.sheets.push(one);
     }
+    // the workbook's names and tables: a name once, a table within what a sheet holds and apart from the others
+    var taken = {}, tables = {};
+    function good(name) { return /^[\p{L}_][\p{L}\p{N}_]{0,39}$/u.test(name) && !/^([A-Za-z]{1,3}\d+|true|false|r|c)$/i.test(name) && !own(taken, name.toLowerCase()); }
+    book.sheets.forEach(function (sh) {
+      var kept = [];
+      sh.found.forEach(function (t) {
+        if (!t.box || !good(t.name) || t.box.r2 - t.box.r1 < (t.total ? 2 : 1) || kept.some(function (b) { return b.r1 <= t.box.r2 && t.box.r1 <= b.r2 && b.c1 <= t.box.c2 && t.box.c1 <= b.c2; })) { sh.lost.tables++; return; }
+        taken[t.name.toLowerCase()] = 1; kept.push(t.box);
+        (sh.look.tables = sh.look.tables || {})[t.name] = t.total ? {range: boxName(t.box), total: true} : {range: boxName(t.box)};
+        tables[t.name.toLowerCase()] = Object.assign({name: t.name, sheet: sh.name, heads: t.heads, total: t.total}, t.box);
+      });
+      delete sh.found;
+    });
+    kids(kid(wb, "definedNames"), "definedName").forEach(function (d) {
+      var m = /^('(?:[^']|'')+'|[^'!]+)!(\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?)$/.exec(txt(d).trim()), box = m && clip(parseBox(m[2])), name = d.a.name || "";
+      var sh = m && book.sheets.filter(function (x) { return x.name === m[1].replace(/^'|'$/g, "").replace(/''/g, "'"); })[0];
+      if (!sh || !box || !good(name)) return;
+      taken[name.toLowerCase()] = 1;
+      (sh.look.names = sh.look.names || {})[name] = boxName(box);
+    });
+    book.sheets.forEach(function (sh) { for (var k in sh.cells) if (isFormula(sh.cells[k])) sh.cells[k] = structured(sh.cells[k], tables, parseCell(k).r); });
     return book;
 
-    function readSheet(name, ws) {
+    /** Lines' outline levels as groups; a closed one's lines are not hidden by themselves: they leave `hidden`. */
+    function groupsOf(level, closedAt, hiddenAt, name) {
+      var out = [];
+      for (var depth = 1; depth <= 7; depth++) {
+        var from = null;
+        for (var n = 0; n <= 5000; n++) {
+          var within = (level[n] || 0) >= depth;
+          if (within && from === null) from = n;
+          if (!within && from !== null) {
+            var closed = !!closedAt[n];
+            for (var i = from; closed && i < n; i++) closed = !!hiddenAt[i];
+            if (out.length < 500 && !out.some(function (g) { return g.a === from && g.b === n - 1; })) out.push({a: from, b: n - 1, closed: closed});
+            from = null;
+          }
+        }
+      }
+      return out;
+    }
+    function readSheet(name, ws, sheetRels) {
       var cells = {}, fmt = {}, vals = {}, cols = {}, freeze = {rows: 0, cols: 0}, masters = {};
-      var rows = kids(kid(ws, "sheetData"), "row"), rc = -1;
+      var lost = {drawings: kids(ws, "drawing").length > 0, rules: 0, lists: 0, merges: 0, tables: 0, protect: 0};  // what is there and not read
+      var rows = kids(kid(ws, "sheetData"), "row"), rc = -1, look = {}, heights = {}, hidden = {rows: [], cols: []}, band = null;
+      // "3:5" for neighbours hidden together
+      function hide(list, n, name) {
+        if (band && band.list === list && band.to === n - 1) { band.to = n; list[list.length - 1] = band.from + ":" + name; }
+        else if (list.length < 500) { band = {list: list, to: n, from: name}; list.push(name + ":" + name); }  // shortcut: past 500 runs (sheets.py MAX_BANDS) the rest shows; say so in the import list when someone meets it
+      }
+      // groups first: what a closed one hides comes back with it
+      var levels = {rows: {}, cols: {}}, shutAt = {rows: {}, cols: {}}, goneAt = {rows: {}, cols: {}}, shut = {rows: {}, cols: {}}, anyGroup = false;
+      rows.forEach(function (el, i) { var n = el.a.r ? el.a.r - 1 : i; if (+el.a.outlineLevel) { levels.rows[n] = +el.a.outlineLevel; anyGroup = true; } if (truthy(el.a.collapsed)) shutAt.rows[n] = 1; if (truthy(el.a.hidden)) goneAt.rows[n] = 1; });
+      kids(kid(ws, "cols"), "col").forEach(function (el) {
+        for (var n = Math.max(1, +el.a.min || 1) - 1; n < Math.min(+el.a.max || 1, 101); n++) { if (+el.a.outlineLevel) { levels.cols[n] = +el.a.outlineLevel; anyGroup = true; } if (truthy(el.a.collapsed)) shutAt.cols[n] = 1; if (truthy(el.a.hidden)) goneAt.cols[n] = 1; }
+      });
+      if (anyGroup) [["rows", 4999, function (n) { return n + 1; }], ["cols", 99, colName]].forEach(function (side) {
+        var list = groupsOf(levels[side[0]], shutAt[side[0]], goneAt[side[0]]).filter(function (g) { return g.a <= side[1]; });
+        list.forEach(function (g) { for (var n = g.a; g.closed && n <= g.b; n++) shut[side[0]][n] = 1; });
+        if (list.length) (look.groups = look.groups || {})[side[0]] = list.map(function (g) { var at = side[2](g.a) + ":" + side[2](Math.min(g.b, side[1])); return g.closed ? {at: at, closed: true} : {at: at}; });
+      });
       for (var ri = 0; ri < rows.length; ri++) {
         var row = rows[ri], r = row.a.r ? +row.a.r - 1 : rc + 1, cc = -1;
         rc = r;
+        if (r < 5000 && truthy(row.a.customHeight) && +row.a.ht > 0) heights[r + 1] = Math.round(row.a.ht / 0.75);
+        if (r < 5000 && truthy(row.a.hidden) && !shut.rows[r]) hide(hidden.rows, r, r + 1);
         var cs = kids(row, "c");
         for (var ci = 0; ci < cs.length; ci++) {
           var c = cs[ci], p = c.a.r ? parseCell(c.a.r) : {r: r, c: cc + 1};
@@ -901,7 +1103,7 @@
             } else if (t === "d" && typeof v === "string") {
               var dm = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(v);
               if (dm) v = dm[1] + (dm[2] && dm[2] !== "00:00" ? "T" + dm[2] : "");
-            }
+            } else if (isFormula(v)) v = "'" + v;
             cells[key] = v;
           }
           if (sx.fmt) {
@@ -915,10 +1117,14 @@
       var cl = kids(kid(ws, "cols"), "col");
       for (var i = 0; i < cl.length; i++) {
         var a = cl[i].a, w = parseFloat(a.width);
-        if (!(w > 0) || truthy(a.hidden)) continue;
+        if (truthy(a.hidden)) for (var nh = Math.max(1, +a.min || 1); nh <= Math.min(+a.max || +a.min || 1, 100); nh++) if (!shut.cols[nh - 1]) hide(hidden.cols, nh, colName(nh - 1));
+        if (!(w > 0)) continue;
         for (var n = Math.max(1, +a.min || 1); n <= Math.min(+a.max || +a.min || 1, 100); n++) cols[colName(n - 1)] = Math.round(w * 7 + 5);
       }
       var views = kids(kid(ws, "sheetViews"), "sheetView");
+      if (views[0] && views[0].a.showGridLines !== undefined && !truthy(views[0].a.showGridLines)) look.gridlines = false;
+      if (Object.keys(heights).length) look.heights = heights;
+      if (hidden.rows.length || hidden.cols.length) { look.hidden = {}; if (hidden.rows.length) look.hidden.rows = hidden.rows; if (hidden.cols.length) look.hidden.cols = hidden.cols; }
       for (i = 0; i < views.length; i++) {
         var pn = kid(views[i], "pane");
         if (pn && (pn.a.state === "frozen" || pn.a.state === "frozenSplit")) {
@@ -927,24 +1133,28 @@
         }
       }
       // dropdowns: list validations with their items inline, over at most 200 rows past the data
-      var dv = kids(kid(ws, "dataValidations"), "dataValidation");
+      var dv = kids(kid(ws, "dataValidations"), "dataValidation"), listRanges = 0, listCells = 0;
       for (i = 0; i < dv.length; i++) {
         var src = txt(kid(dv[i], "formula1")).trim(), refs = String(dv[i].a.sqref || "").split(/\s+/);
-        if (dv[i].a.type !== "list" || src.length < 3 || src.charAt(0) !== '"' || src.charAt(src.length - 1) !== '"') continue;
+        if (dv[i].a.type !== "list" || src.length < 3 || src.charAt(0) !== '"' || src.charAt(src.length - 1) !== '"') { lost.lists++; continue; }
         var opts = [], parts = src.slice(1, -1).replace(/""/g, '"').split(",");
-        for (var oi = 0; oi < parts.length && opts.length < 50; oi++) {
-          var o = xstr(parts[oi]).trim().slice(0, 60);
+        for (var oi = 0; oi < parts.length; oi++) {
+          var o = xstr(parts[oi]).trim();
           if (o && opts.indexOf(o) < 0) opts.push(o);
         }
-        for (var qi = 0; qi < refs.length && opts.length; qi++) {
+        if (opts.length > 50 || opts.some(function (one) { return one.length > 60; })) { lost.lists++; continue; }  // left out and named, never cut
+        for (var qi = 0; qi < refs.length && opts.length && listRanges < MAX_LIST_RANGES && listCells < MAX_LIST_CELLS; qi++) {
+          listRanges++;
           var ends = refs[qi].split(":"), p1 = parseCell(ends[0].replace(/\$/g, "")), p2 = parseCell((ends[1] || ends[0]).replace(/\$/g, ""));
           if (!p1 || !p2) continue;
           for (var rr = p1.r; rr <= Math.min(p2.r, Math.max(rc, p1.r) + 200, 4999); rr++)
             for (var c2 = p1.c; c2 <= Math.min(p2.c, 99); c2++) {
               var dk = colName(c2) + (rr + 1);
               (fmt[dk] = fmt[dk] || {}).options = opts;
+              listCells++;
             }
         }
+        if (oi < parts.length || opts.length && qi < refs.length) lost.lists++;
       }
       // merged cells; conditional formats: expression rules with a look we model, 2- and 3-colour scales
       var merges = [], mc = kids(kid(ws, "mergeCells"), "mergeCell");
@@ -952,6 +1162,7 @@
         var mb = clip(parseBox(mc[i].a.ref));
         if (mb && (mb.r1 !== mb.r2 || mb.c1 !== mb.c2)) merges.push(boxName(mb));
       }
+      lost.merges = mc.length - i;
       var found = [], cfs = kids(ws, "conditionalFormatting");
       for (i = 0; i < cfs.length; i++) {
         var boxes = [], sq = String(cfs[i].a.sqref || "").split(/\s+/), crs = kids(cfs[i], "cfRule");
@@ -965,7 +1176,15 @@
             var cc2 = kids(kid(cr, "colorScale"), "color"), scale = [];
             for (var si2 = 0; si2 < cc2.length; si2++) scale.push(rgb(cc2[si2]));
             if ((scale.length === 2 || scale.length === 3) && scale.indexOf(null) < 0) one = {scale: scale};
+          } else if (cr.a.type === "dataBar") {
+            var barInk = rgb(kid(kid(cr, "dataBar"), "color")), ends01 = kids(kid(cr, "dataBar"), "cfvo");
+            if (ends01.length === 2 && ends01[0].a.type === "num" && +ends01[0].a.val === 0 && ends01[1].a.type === "num" && +ends01[1].a.val === 1) {
+              for (bi = 0; bi < boxes.length; bi++) for (var pr = boxes[bi].r1; pr <= Math.min(boxes[bi].r2, rc); pr++) for (var pc = boxes[bi].c1; pc <= boxes[bi].c2; pc++) { var pk = colName(pc) + (pr + 1); (fmt[pk] = fmt[pk] || {}).progress = true; }
+              continue;
+            }
+            if (barInk) one = {bar: barInk};
           }
+          if (!one) lost.rules++;
           for (bi = 0; one && bi < boxes.length; bi++) {
             var rule = {range: boxName(boxes[bi])}, rk;
             for (rk in one) rule[rk] = one[rk];
@@ -980,8 +1199,24 @@
       }
       found.sort(function (a, b) { return b.p - a.p || a.i - b.i; });
       var rules = [];
+      lost.rules += Math.max(0, found.length - 50);
       for (i = Math.max(0, found.length - 50); i < found.length; i++) rules.push(found[i].r);
-      return {name: name, cells: cells, fmt: fmt, vals: vals, cols: cols, freeze: freeze, merges: merges, rules: rules};
+      kids(kid(ws, "hyperlinks"), "hyperlink").forEach(function (el) {
+        var to = el.a["r:id"] && sheetRels[el.a["r:id"]], place = el.a.location, box = clip(parseBox(el.a.ref)), link = to && to.address ? to.address + (place ? "#" + place : "") : place ? "#" + place : null;
+        if (!box || !link || !/^(https?:\/\/[^\s/]|mailto:[^\s@]+@|#.)/i.test(link) || link.length > 2000) return;
+        var at = colName(box.c1) + (box.r1 + 1), f = fmt[at] = fmt[at] || {};
+        f.link = link;
+        if (f.fg === LINK_INK) { delete f.fg; delete f.underline; }  // how a workbook shows a link; the page has its own way
+      });
+      var guard = kid(ws, "sheetProtection");
+      if (guard && truthy(guard.a.sheet)) { if (unlocked) lost.protect = 1; else look.protect = true; }
+      var found2 = [];
+      for (var rid in sheetRels) if (sheetRels[rid].type === "table") {
+        var tx = part(sheetRels[rid].target), te = tx && kid(tx, "table"), tb = te && parseBox(te.a.ref);
+        if (te && te.a.headerRowCount !== "0" && tb) found2.push({name: te.a.displayName || te.a.name || "", box: tb.r2 < 5000 && tb.c2 < 100 ? tb : null, total: +te.a.totalsRowCount > 0,
+          heads: kids(kid(te, "tableColumns"), "tableColumn").map(function (el) { return xstr(el.a.name || "").toLowerCase(); })});
+      }
+      return {name: name, found: found2, cells: cells, fmt: fmt, vals: vals, cols: cols, freeze: freeze, merges: merges, rules: rules, look: look, lost: lost};
     }
     // A box cut to what a sheet holds (null: outside it).
     function clip(b) {
@@ -996,8 +1231,13 @@
     if (v === null || v === undefined) s = "";
     else if (typeof v === "number") { s = isFinite(v) ? String(v) : "#NUM!"; if (sep === ";") s = s.replace(".", ","); }
     else if (typeof v === "boolean") s = v ? "TRUE" : "FALSE";
-    else if (typeof v === "object") s = v.error ? String(v.error) : "";
-    else s = String(v);
+    else if (typeof v === "object") s = v.formula || (v.error ? String(v.error) : "");
+    else {
+      s = String(v);
+      if (textMark(s)) s = s.slice(1);
+      // Text a spreadsheet would run as a formula: a ' before it keeps it text. Not before a number with its sign.
+      if (/^[=+\-@\t\r]/.test(s) && !/^[-+]?[\d\s.,]+%?$/.test(s)) s = "'" + s;
+    }
     return s.indexOf(sep) >= 0 || /["\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   function toCsv(sheet, vals, sep) {
@@ -1009,8 +1249,13 @@
       if (!own(cells, k) || !(p = parseCell(k))) continue;
       var v = cells[k];
       if (v === null || v === undefined || v === "") continue;
-      if (isFormula(v) && own(vals, k)) v = vals[k]; // without a computed value the formula text goes out
+      if (isFormula(v)) v = own(vals, k) ? vals[k] : {formula: v}; // without a computed value the formula goes out
       (grid[p.r] = grid[p.r] || {})[p.c] = v;
+      if (p.r > maxR) maxR = p.r; if (p.c > maxC) maxC = p.c;
+    }
+    for (k in vals) {  // what a pivot table spills
+      if (own(cells, k) || !own(vals, k) || vals[k] === null || !(p = parseCell(k))) continue;
+      (grid[p.r] = grid[p.r] || {})[p.c] = vals[k];
       if (p.r > maxR) maxR = p.r; if (p.c > maxC) maxC = p.c;
     }
     var out = "";
@@ -1069,11 +1314,12 @@
   function csvValue(f, sep) {
     var t = f.replace(/^\s+|\s+$/g, "");
     if (!t) return f;
+    if (/^'[+\-@]/.test(f)) return f.slice(1);  // as csvField wrote it
     if (ISO.test(t)) return t;
     var re = sep === "," ? /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/
       : sep === ";" ? /^[-+]?(\d+,?\d*|,\d+)([eE][-+]?\d+)?$/
       : /^[-+]?(\d+[.,]?\d*|[.,]\d+)([eE][-+]?\d+)?$/;
-    if (re.test(t) && !/^[-+]?0\d/.test(t)) {
+    if (re.test(t) && !/^[-+]?0\d|^\+\d{8}/.test(t)) {
       var n = parseFloat(t.replace(",", "."));
       if (isFinite(n)) return n;
     }
@@ -1094,7 +1340,7 @@
 
   var api = {write: write, read: read, toCsv: toCsv, fromCsv: fromCsv,
     // small helpers, exposed for tests and the page
-    shiftFormula: shiftFormula, isoToSerial: isoToSerial, serialToIso: serialToIso, parseXml: parseXml, listRuns: listRuns};
+    shiftFormula: shiftFormula, plainNames: plainNames, structured: structured, listRuns: listRuns};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.sheetXlsx = api;
 })();

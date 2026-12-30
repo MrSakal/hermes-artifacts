@@ -10,11 +10,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import threading
 import time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse, parse_qsl
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugin"))
@@ -45,24 +46,37 @@ AVAILABLE = bool(CHROME and NODE)
 
 HOST = """<!doctype html><html><head><meta charset="utf-8"><title>host</title>
 <style>html,body{margin:0;height:100%;background:#202020}iframe{border:0;width:100%;height:100%;display:block}</style></head>
-<body><iframe id="f" src="/frame/AID?QS"></iframe><script>
-window.__ops = []; window.__events = []; var port = null, THEME = THEMEJSON;
+<body><iframe id="f"></iframe><script>
+// As plugin.js (holdUnsent, saveUnsent): what the page says waits to be saved is kept, and sent by the next opening before its
+// page loads. A request under way ends with this window; Hermes' own (its main process makes them) outlives a reload.
+var UNSENT = "unsent.AID", HELD = JSON.parse(localStorage.getItem(UNSENT) || "[]"), SAVES = ["save", "doc.edit", "sheet.edit", "board.edit"];
+HELD.filter(function (call) { return SAVES.indexOf(call.op) >= 0; }).reduce(function (before, call) {
+  return before.then(function () { return send(call.op, call.op === "save" ? Object.assign({ late: true }, call.args) : call.args); });
+}, Promise.resolve()).then(function () { localStorage.removeItem(UNSENT); }, function () {}).then(function () { document.getElementById("f").src = "/frame/AID?QS"; });
+function send(op, args) {
+  return fetch("/op/AID", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: op, args: args || {} }) }).then(function (r) { return r.json(); });
+}
+window.__ops = []; window.__events = []; var port = null, THEME = THEMEJSON, HOT = new URLSearchParams(location.search).get("hot"); // hot: the snapshot of the version before
 window.addEventListener("message", function (e) {
   var d = e.data;
   if (!d || d.__hermes_bridge !== 1 || d.kind !== "hello") return;
   var ch = new MessageChannel(); port = ch.port1;
   port.onmessage = function (ev) {
     var m = ev.data || {};
+    if (m.event === "unsent") {
+      if (!m.detail) localStorage.removeItem(UNSENT); else if (navigator.userActivation.hasBeenActive) localStorage.setItem(UNSENT, m.detail);
+      return;
+    }
     if (m.event) { window.__events.push({ event: m.event, detail: m.detail }); return; }
     window.__ops.push({ op: m.op, args: m.args });
     if (m.op === "chrome" || m.op === "view" || m.op === "download" || m.op === "present") return port.postMessage({ id: m.id, ok: true, value: { ok: true } });
     if (m.op === "notify") return port.postMessage({ id: m.id, ok: true, value: { ok: true } });
-    fetch("/op/AID", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: m.op, args: m.args || {} }) })
-      .then(function (r) { return r.json(); })
+    send(m.op, m.args)
       .then(function (j) { port.postMessage(j.ok === false && j.__error ? { id: m.id, ok: false, error: j.__error } : { id: m.id, ok: true, value: j }); })
       .catch(function (err) { port.postMessage({ id: m.id, ok: false, error: String(err) }); });
   };
-  document.getElementById("f").contentWindow.postMessage({ __hermes_bridge: 1, kind: "port", v: 3 }, "*", [ch.port2]);
+  document.getElementById("f").contentWindow.postMessage({ __hermes_bridge: 1, kind: "port", v: 3, hot: HOT !== null }, "*", [ch.port2]);
+  if (HOT !== null) port.postMessage({ event: "hot", detail: { json: HOT } });
   if (THEME) port.postMessage({ event: "theme", detail: THEME });
 });
 window.__post = function (event, detail) { port && port.postMessage({ event: event, detail: detail }); };
@@ -103,7 +117,7 @@ class Host:
                 parts = u.path.strip("/").split("/")
                 if parts[0] == "host":
                     theme = q.pop("theme", "")
-                    qs = "&".join(f"{k}={v}" for k, v in q.items())
+                    qs = urlencode(q)  # it stands in a script string: nothing of a page's state may end that
                     page = HOST.replace("AID", parts[1]).replace("QS", qs).replace("THEMEJSON", theme or "null")
                     return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
                 if parts[0] == "frame":
@@ -237,6 +251,8 @@ async function main() {
     top: e => ev(e),
     frame: async e => ev(e, await frameCtx()),
     go: async (url, ms) => { await send('Page.navigate', { url }); await sleep(ms || 1500) },
+    /** The window closed as a person closes it: its beforeunload runs. */
+    close: () => { send('Page.close').catch(() => {}); return sleep(1500) },
     size: (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }),
     /** The system's colour scheme the pages see ('light' or 'dark'). */
     scheme: s => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: s }] }),
@@ -256,7 +272,7 @@ async function main() {
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button: 'left', buttons: 0, clickCount: 1 })
     },
     /** One mouse event at x, y of the window ('mouseMoved', 'mousePressed' or 'mouseReleased'), the left button held or not: a drag held still. */
-    pointer: (type, x, y, held) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: held ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 }),
+    pointer: (type, x, y, held) => send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !held ? 'none' : 'left', buttons: held ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 }),
     /** A wheel turned at x, y of the window (as a mouse's: no move before it); ctrl held: a zoom. */
     wheel: (x, y, dx, dy, ctrl) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy, modifiers: ctrl ? 2 : 0 }),
     /** A real click (mouse press and release) on the frame's element that sel finds (a JS expression). */
@@ -270,10 +286,18 @@ async function main() {
       await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     },
+    /** Content dragged in from outside and let go at x, y of the window: items {mime type: data}, as another program drags it. */
+    dropIn: async (x, y, items) => {
+      const data = { items: Object.entries(items).map(([mimeType, data]) => ({ mimeType, data })), dragOperationsMask: 1 }
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await send('Input.dispatchDragEvent', { type, x, y, data })
+    },
     type: async text => { await send('Input.insertText', { text }) },
     /** A key pressed as a keyboard does it, its character too (Enter's "\r"): what activates a focused button. */
     press: async (key, code, vk, text) => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: code || key, windowsVirtualKeyCode: vk || 0, text }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: code || key, windowsVirtualKeyCode: vk || 0 }) },
-    key: async (key, code, vk) => { await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: code || key, windowsVirtualKeyCode: vk || 0 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: code || key, windowsVirtualKeyCode: vk || 0 }) },
+    // modifiers: 1 Alt, 2 Ctrl, 8 Shift, added up
+    key: async (key, code, vk, modifiers) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: code || key, windowsVirtualKeyCode: vk || 0, modifiers: modifiers || 0 }) },
+    /** The page printed: how many sheets. */
+    print: async () => (Buffer.from((await send('Page.printToPDF')).data, 'base64').toString('latin1').match(/\/Type *\/Page\b/g) || []).length,
     shot: async file => { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(file, Buffer.from(r.data, 'base64')) }
   }
   let out, err = null

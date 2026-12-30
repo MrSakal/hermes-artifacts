@@ -5,9 +5,11 @@ v0.6.0-v0.8.0 shipped with an unclosed template literal: the desktop half never 
 """
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -60,6 +62,36 @@ class DesktopPluginTests(unittest.TestCase):
     def test_loads_and_exports_the_plugin(self):
         out = run_node(stub_module(), "console.log(JSON.stringify({id: m.default.id, register: typeof m.default.register}))")
         self.assertEqual(out, {"id": "hermes-artifacts", "register": "function"})
+
+
+@unittest.skipIf(NODE is None, "node not installed")
+class GallerySortTests(unittest.TestCase):
+    """Sort by: last opened, last edited, created (newest first) or name (A to Z, numbers in order)."""
+
+    def test_each_sort_orders_the_gallery(self):
+        arts = [
+            {"title": "beta 10", "opened": 5, "updated": 1, "created": 3},
+            {"title": "Alpha", "opened": 1, "updated": 9, "created": 1},
+            {"title": "beta 9", "opened": 9, "updated": 5, "created": 7},
+        ]
+        body = f"""
+        const arts = {json.dumps(arts)}
+        console.log(JSON.stringify(Object.fromEntries(m.SORTS.map(s => [s, m.sortArts(arts, s).map(a => a.title)]))))
+        """
+        out = run_node(stub_module("\nexport { SORTS, sortArts }\n"), body)
+        self.assertEqual(out, {
+            "opened": ["beta 9", "beta 10", "Alpha"],
+            "edited": ["Alpha", "beta 9", "beta 10"],
+            "created": ["beta 9", "beta 10", "Alpha"],
+            "name": ["Alpha", "beta 9", "beta 10"],
+        })
+
+    def test_new_strings_are_in_english_and_hungarian(self):
+        keys = ["sortCreated", "sortName", "viewSource", "sourceCopy", "sourceCopied", "sourceCopyFailed", "sourceSkipped", "sourceLoading"]
+        out = run_node(stub_module("\nexport { STRINGS }\n"), "console.log(JSON.stringify({ en: m.STRINGS.en, hu: m.STRINGS.hu }))")
+        for k in keys:
+            self.assertTrue(out["en"].get(k) and out["hu"].get(k), k)
+            self.assertNotEqual(out["en"][k], out["hu"][k], k)
 
 
 TRASH_KEYS = ["delConfirm", "delConfirmSub", "trashChip", "trashNote", "deletedAgo", "daysLeft", "restore", "restoreTip", "restored",
@@ -209,6 +241,11 @@ class AllowlistDialogTests(unittest.TestCase):
         self.assertEqual(out["good"], GOOD_CMD)
         self.assertEqual(out["bad"], [None] * len(bad))
 
+    def test_the_command_may_name_the_profile_and_nothing_else(self):
+        named = [GOOD_CMD.replace("hermes config", f"hermes {flag} config") for flag in ("-p work", "-p $(id)", "-p a b", "-p --x")]
+        out = run_node(stub_module(self.EXPORTS), f"console.log(JSON.stringify({json.dumps(named)}.map(m.allowCommand)))")
+        self.assertEqual(out, [named[0], None, None, None])
+
     def test_the_dialog_takes_the_command_from_the_server_not_the_page(self):
         body = f"""
         const urls = []
@@ -278,7 +315,7 @@ class DownloadTests(unittest.TestCase):
         """Every binary export (xlsx, docx, pdf, pptx, png, zip, mp4) hands the host a Blob. Up to 0.14 the
         host JSON-stringified anything that was not a string or a buffer, so those files were a 2 byte "{}"."""
         src = (PLUGIN / "desktop" / "plugin.js").read_text("utf-8")
-        branch = src[src.index("m.op === 'download'"):]
+        branch = src[src.index("if (m.op === 'download')"):]
         branch = branch[:branch.index("return reply")]
         self.assertIn("instanceof Blob", branch)
 
@@ -450,6 +487,33 @@ class OpResendTests(unittest.TestCase):
         out = self.run_op("doc.edit", args, ["socket hang up"])
         self.assertEqual((len(out["calls"]), out["value"]), (2, {"ok": True, "version": 3}))
 
+    def test_a_board_edit_under_its_client_id_goes_once_more_and_is_applied_once(self):
+        import _browser  # noqa: F401 - the plugin's package on the path, over a store of the tests' own
+        from hermes_artifacts import boards, store
+        ops = [{"op": "add", "items": [{"type": "note", "text": "Call"}], "cid": "p-1"}]
+        out = self.run_op("board.edit", {"ops": ops, "base_rev": 0}, [self.RESET])
+        self.assertEqual((len(out["calls"]), out["value"]), (2, {"ok": True, "version": 3}))
+        aid = store.publish(title="B", type="board", files={"board.json": {"items": []}})["id"]
+        first, again = (boards.apply(aid, call["opts"]["body"]["args"]["ops"], by="user") for call in out["calls"])
+        self.assertEqual((again["ok"], again["rev"]), (True, first["rev"]))
+        self.assertEqual(len(boards.read(aid)["items"]), 1)
+
+    def test_a_board_restore_sent_again_is_done_once(self):
+        from hermes_artifacts import api, boards, store
+        out = self.run_op("board.restore", {"rev": 1, "cid": "r-1"}, [self.RESET])
+        self.assertEqual((len(out["calls"]), out["error"]), (2, None))
+        aid = store.publish(title="B", type="board", files={"board.json": {"items": []}})["id"]
+        boards.apply(aid, [{"op": "add", "items": [{"type": "box", "text": "x"}]}], by="user")
+        first, again = (api.handle("POST", f"artifacts/{aid}/op", {}, {"op": "board.restore", "args": call["opts"]["body"]["args"]}) for call in out["calls"])
+        self.assertEqual((again["ok"], again["rev"]), (True, first["rev"]))
+
+    def test_every_op_that_restores_is_known_inside_an_edit_too(self):
+        cases = [["history.restore", {}], ["doc.restore", {}], ["sheet.restore", {}], ["board.restore", {}],
+                 ["board.edit", {"ops": [{"op": "restore"}]}], ["doc.edit", {"ops": [{"op": "restore"}]}], ["sheet.edit", {"ops": [{"op": "set"}, {"op": "restore"}]}],
+                 ["board.edit", {"ops": [{"op": "add"}]}], ["save", {"ops": [{"op": "restore"}]}], ["board.edit", {}]]
+        out = run_node(stub_module("\nexport { restores }\n"), f"console.log(JSON.stringify({json.dumps(cases)}.map(([op, a]) => m.restores(op, a))))")
+        self.assertEqual(out, [True] * 7 + [False] * 3)
+
     def test_it_is_resent_once_only(self):
         out = self.run_op("save", {"files": {"deck.json": "{}"}, "base_version": 2}, [self.RESET, self.RESET])
         self.assertEqual((len(out["calls"]), out["error"]), (2, self.RESET))
@@ -459,6 +523,8 @@ class OpResendTests(unittest.TestCase):
                                ("save", {"files": {"deck.json": "{}"}}, self.RESET),
                                ("sheet.edit", {"ops": [{"op": "set"}], "base_rev": 4}, self.RESET),
                                ("board.edit", {"ops": [{"op": "add"}], "base_rev": 4}, self.RESET),
+                               ("board.edit", {"ops": [{"op": "restore", "rev": 2, "cid": "p-1"}]}, self.RESET),
+                               ("board.restore", {"rev": 2}, self.RESET),
                                ("doc.edit", {"ops": [{"op": "replace", "block": "b", "md": "x"}]}, self.RESET)):
             out = self.run_op(op, args, [fail])
             self.assertEqual((len(out["calls"]), out["error"]), (1, fail), op)
@@ -466,4 +532,226 @@ class OpResendTests(unittest.TestCase):
     def test_the_bridge_sends_page_ops_through_it(self):
         src = (PLUGIN / "desktop" / "plugin.js").read_text("utf-8")
         bridge = src[src.index("function useBridge("):]
-        self.assertIn("const op = () => postOp(ctx, aid, m.op, m.args || {})", bridge)
+        self.assertIn("const op = () => postOp(ctx, aid, m.op, wish ? wish.args : m.args || {})", bridge)
+
+
+@unittest.skipIf(NODE is None, "node not installed")
+class LiveOverRpcTests(unittest.TestCase):
+    """A live query whose HTTP answer is no_ctx (the profile's API runs where Hermes never loaded the plugin) runs
+    over the plugin's RPC in the same agent; every other answer and op stays on HTTP."""
+
+    NO_CTX = {"status": "error", "message": "set plugins.isolation", "no_ctx": "tag1"}
+
+    def run_op(self, op="dataset.run", http=None, owner=None, replies=None):
+        body = f"""
+        const sdk = await import('./sdk.mjs'), rpc = [], replies = {json.dumps(replies or [])}
+        let owner = {json.dumps(owner)}
+        sdk.host.state.focusedSessionOwner = {{ get: () => owner }}
+        const answer = (route, method, params) => {{
+          rpc.push({{ route, method, params }})
+          const r = replies.shift()
+          if (r && r.throws) throw new Error(r.throws)
+          return r
+        }}
+        sdk.host.request = async (method, params) => answer(null, method, params)
+        sdk.host.requestProfile = async (route, method, params) => answer(route.connectionId + '/' + route.profile, method, params)
+        const ctx = {{ rest: async () => {{ owner = {{ connectionId: 'local', profile: 'moved' }}; return {json.dumps(http or self.NO_CTX)} }} }}
+        let value = null, error = null
+        try {{ value = await m.postOp(ctx, 'd-1', {json.dumps(op)}, {{ id: 'q' }}) }} catch (e) {{ error = String(e.message) }}
+        console.log(JSON.stringify({{ rpc, value, error }}))
+        """
+        return run_node(stub_module("\nexport { postOp }\n"), body)
+
+    def test_a_no_ctx_answer_runs_over_rpc_in_the_agent_the_page_used(self):
+        ok = {"status": "ok", "rows": []}
+        for op in ("dataset.run", "dataset.call", "dataset.test"):
+            out = self.run_op(op, owner={"connectionId": "local", "profile": "work"},
+                              replies=[{"job": "j1"}, {"pending": True}, {"value": ok}])
+            self.assertEqual(out["value"], ok, op)
+            self.assertEqual(out["rpc"], [
+                {"route": "local/work", "method": "plugin.hermes-artifacts.dataset.start",
+                 "params": {"artifact": "d-1", "op": op, "args": {"id": "q"}, "home": "tag1"}},
+                *[{"route": "local/work", "method": "plugin.hermes-artifacts.dataset.result", "params": {"job": "j1"}}] * 2])
+
+    def test_without_a_connection_the_profile_goes_in_the_call(self):
+        out = self.run_op(owner={"connectionId": "", "profile": "work"}, replies=[{"job": "j1"}, {"value": {"status": "ok"}}])
+        self.assertEqual([(c["route"], c["params"]["profile"]) for c in out["rpc"]], [(None, "work")] * 2)
+
+    def test_any_other_answer_or_op_stays_on_http(self):
+        for op, http in (("dataset.run", {"status": "ok"}), ("dataset.run", {"status": "approval"}),
+                         ("dataset.edit", self.NO_CTX), ("save", self.NO_CTX)):
+            out = self.run_op(op, http=http)
+            self.assertEqual((out["rpc"], out["value"]), ([], http), op)
+
+    def test_when_it_cannot_start_the_page_gets_the_http_answer(self):
+        out = self.run_op(replies=[{"throws": "unknown method"}])
+        self.assertEqual((out["value"], len(out["rpc"])), ({"status": "error", "message": "set plugins.isolation"}, 1))
+
+    def test_a_query_that_failed_there_is_an_error(self):
+        self.assertEqual(self.run_op(replies=[{"job": "j1"}, {"error": "gone"}])["error"], "gone")
+
+
+# The English strings as the plugin's t() gives them (a function key is called with its arguments).
+T_EN = "const t = (k, ...a) => typeof m.STRINGS.en[k] === 'function' ? m.STRINGS.en[k](...a) : m.STRINGS.en[k]\n"
+
+
+@unittest.skipIf(NODE is None, "node not installed")
+class ShellToolsTests(unittest.TestCase):
+    """The open artifact's shell: Versions, comment pins, keyboard shortcuts, Edit, Alt+click."""
+
+    def test_new_strings_are_in_english_and_hungarian(self):
+        keys = ["versionViewing", "versionBack", "versionRestore", "versionRestored", "versionRestoredFrom", "versionKept", "versionAgain", "versionNoChanges",
+                "fileAdded", "fileRemoved", "fileChanged", "moreFiles", "hidePins", "showPins", "commentTip", "shortcuts",
+                "shortcutsPage", "keyShortcuts", "keyEscape", "keySendComment", "keyAltClick", "editMenu", "undo", "redo", "find"]
+        out = run_node(stub_module("\nexport { STRINGS }\n"), "console.log(JSON.stringify({ en: Object.keys(m.STRINGS.en), hu: Object.keys(m.STRINGS.hu) }))")
+        for k in keys:
+            self.assertIn(k, out["en"], k)
+            self.assertIn(k, out["hu"], k)
+
+    def test_a_version_bar_names_each_files_change(self):
+        changes = [{"kind": "edited", "name": "index.html", "lines": ["-a", "+b"], "added": 1, "removed": 1},
+                   {"kind": "added", "name": "logo.png", "lines": None, "added": 0, "removed": 0},
+                   {"kind": "edited", "name": "big.json", "lines": None, "added": 0, "removed": 0},
+                   {"kind": "removed", "name": "old.css", "lines": ["-x"], "added": 0, "removed": 1}]
+        body = T_EN + f"console.log(JSON.stringify([m.versionChangeText(t, {json.dumps(changes)}), m.versionChangeText(t, [])]))"
+        out = run_node(stub_module("\nexport { STRINGS, versionChangeText }\n"), body)
+        self.assertEqual(out, ["index.html +1 −1, logo.png added, big.json changed, 1 more", "No changes"])
+
+    def test_a_version_row_says_what_that_version_changed(self):
+        rows = [{"what": "created"}, {"what": "restored", "restored": 2}, {"what": "kept"}, {"what": "again", "restored": 2},
+                {"what": "edited", "things": [{"t": "page"}, {"t": "source", "name": "sales", "kind": "added"}, {"t": "files", "n": 3, "name": None}]}]
+        body = T_EN + f"console.log(JSON.stringify({json.dumps(rows)}.map(s => m.versionSummaryText(t, s))))"
+        out = run_node(stub_module("\nexport { STRINGS, versionSummaryText }\n"), body)
+        self.assertEqual(out, ["Created", "Restored from v2", "Your edit, kept beside a newer version", "v2 again, after your kept edit", "Changed the page, sales, 3 files"])
+
+    def test_the_shell_lets_a_doc_read_a_past_revision(self):
+        src = (PLUGIN / "desktop" / "plugin.js").read_text("utf-8")
+        passing = src[src.index("const PASS_OPS"):src.index("])", src.index("const PASS_OPS"))]
+        self.assertIn("'doc.at'", passing)
+        bridge = (PLUGIN / "hermes_artifacts" / "assets" / "bridge.js").read_text("utf-8")
+        self.assertIn('call("doc.at", { tab: tab || null, rev: rev })', bridge)
+
+    def test_restore_posts_the_op_then_shows_the_newest(self):
+        body = """
+        const calls = []
+        const ctx = { storage: { get: () => null, set() {} }, rest: async (url, opts) => {
+          calls.push({ url, body: opts?.body || null })
+          if (url.endsWith('/op')) return { ok: true, version: 4, restored: 2 }
+          return { artifacts: [] }
+        } }
+        m.$shown.set(2)
+        await m.restoreVersion(ctx, 'a-1', 2)
+        console.log(JSON.stringify({ op: calls[0], shown: m.$shown.get(), listed: calls.some(c => c.url.startsWith('/artifacts?') || c.url === '/artifacts') }))
+        """
+        out = run_node(stub_module("\nexport { restoreVersion, $shown }\n"), body)
+        self.assertEqual(out["op"], {"url": "/artifacts/a-1/op", "body": {"op": "history.restore", "args": {"version": 2}}})
+        self.assertEqual((out["shown"], out["listed"]), (None, True))
+
+    def test_live_types_keep_versions_to_their_own_history(self):
+        src = (PLUGIN / "desktop" / "plugin.js").read_text("utf-8")
+        menu = src[src.index("function TitleMenu("):src.index("function TitleButton(")]
+        self.assertIn("...(LIVE_TYPES.has(art.type) || pageHistory ? [] : [{ icon: 'history', label: t('versions')", menu)
+        self.assertIn("const older = shown !== null && !LIVE_TYPES.has(art.type)", src)
+        self.assertIn("older ? jsx(VersionBar, ", src)
+        # a page's own "history" View command is a row of the title menu, not one of its View list
+        self.assertIn("const viewItems = pageView.filter(c => c !== pageHistory && ", menu)
+        self.assertIn("{ ...pageRow(pageHistory), icon: 'history', label: t('pageHistory') }", menu)
+
+    def test_comments_are_read_again_when_a_sheets_cells_moved_and_not_for_a_typed_cell(self):
+        import _browser  # noqa: F401 - the plugin's package on the path, over a store of the tests' own
+        from hermes_artifacts import sheets, store
+        aid = store.publish(title="S", type="sheet", files={"sheet.json": {"sheets": [{"name": "A", "rows": [["a", 1], ["b", 2]]}]}})["id"]
+        sid = sheets.load(aid)["sheets"][0]["id"]
+        answers = [sheets.apply(aid, [{"op": "batch", "entries": [{"cid": f"p-{i}", "sheet": sid, "base": i + 1, "ops": [op]}]}], by="user")
+                   for i, op in enumerate(({"op": "set", "at": "A1", "values": [["x"]]}, {"op": "insert_rows", "at": 1, "n": 1}))]
+        body = f"""
+        const calls = [], ctx = {{ rest: async url => (calls.push(url), {{ comments: [{{ id: 'c' }}] }}) }}
+        m.$list.set([{{ id: 'a-1', type: 'sheet', versions: [1] }}, {{ id: 'a-2', type: 'sheet', versions: [1] }}]); m.$selected.set('a-1')
+        const asked = async run => {{ calls.length = 0; run(); await new Promise(r => setTimeout(r, 5)); return calls.length }}
+        const none = await asked(() => m.reloadPins(ctx, 'a-1'))
+        m.$comments.set([{{ id: 'c' }}])
+        console.log(JSON.stringify({{ moved: {json.dumps(answers)}.map(m.cellsMoved), none, open: await asked(() => m.reloadPins(ctx, 'a-1')), other: await asked(() => m.reloadPins(ctx, 'a-2')) }}))
+        """
+        out = run_node(stub_module("\nexport { cellsMoved, reloadPins, $list, $selected, $comments }\n"), body)
+        self.assertEqual(out, {"moved": [False, True], "none": 0, "open": 1, "other": 0})
+
+    def test_the_header_knows_which_types_have_their_own_comment_control(self):
+        types = ROOT / "plugin" / "hermes_artifacts" / "types"
+        own = {p.parent.name for p in types.glob("*/*.js") if p.parent.name != "_kit" and "kit.commentControl()" in p.read_text(encoding="utf-8")}
+        line = next(x for x in (PLUGIN / "desktop" / "plugin.js").read_text("utf-8").splitlines() if x.startswith("const ownCommentTypes = "))
+        self.assertEqual(set(re.findall(r"'([a-z-]+)'", line)), own)
+
+    def test_a_page_with_its_own_comment_control_drops_the_headers(self):
+        body = """
+        const seen = []
+        m.showChrome({ comments: true }); seen.push(m.$pageComments.get())
+        m.showChrome({}); seen.push(m.$pageComments.get())
+        m.onPageEvent('pins-hide', { on: true }); seen.push(m.$pinsHidden.get())
+        m.onPageEvent('comments-list', {}); seen.push(m.$panel.get())
+        console.log(JSON.stringify(seen))
+        """
+        self.assertEqual(run_node(stub_module("\nexport { showChrome, onPageEvent, $pageComments, $pinsHidden, $panel }\n"), body), [True, False, True, True])
+        src = (PLUGIN / "desktop" / "plugin.js").read_text("utf-8")
+        self.assertIn("pageComments ? null : jsxs('div', {", src[src.index("$pageComments)"):])
+        self.assertIn("rec.comments = a.comments === true", src)
+
+    def test_hidden_pins_reach_the_page_with_its_threads(self):
+        body = """
+        const posted = [], portRef = { current: { postMessage: x => posted.push(x) } }
+        m.$pinsHidden.set(true); m.sendPins(portRef)
+        m.$pinsHidden.set(false); m.sendPins(portRef)
+        console.log(JSON.stringify(posted.filter(x => x.event === 'pins-hidden').map(x => x.detail.on)))
+        """
+        self.assertEqual(run_node(stub_module("\nexport { sendPins, $pinsHidden }\n"), body), [True, False])
+
+    def test_the_shortcut_list_takes_the_pages_own_after_the_shells(self):
+        page = [{"keys": "V", "label": "Select"}, {"keys": " ctrl+/ ", "label": "Mine"}, {"keys": "", "label": "No keys"},
+                {"keys": "H", "label": 5}, "junk", {"keys": "Shift+1", "label": "Fit"}]
+        body = T_EN + f"""
+        const lists = m.shortcutLists(t, m.pageShortcutList({json.dumps(page)}))
+        console.log(JSON.stringify({{ shell: lists.shell.map(s => s.keys), page: lists.page, none: m.pageShortcutList(null) }}))
+        """
+        out = run_node(stub_module("\nexport { STRINGS, shortcutLists, pageShortcutList }\n"), body)
+        self.assertEqual(out["shell"], ["Ctrl+/", "Esc", "Ctrl+Enter", "Alt+click"])
+        self.assertEqual(out["page"], [{"keys": "V", "label": "Select"}, {"keys": "Shift+1", "label": "Fit"}])
+        self.assertEqual(out["none"], [])
+
+    def test_a_pages_view_exports_and_shortcut_groups_are_taken_as_short_text(self):
+        body = """
+        const long = 'x'.repeat(200)
+        console.log(JSON.stringify({
+          view: m.pageViewList([{ id: 'grid', label: ' All slides ', on: true }, { id: 'zoom', label: 'Zoom', keys: 'Ctrl+=', disabled: true }, { label: 'no id' }, 'junk', { id: long, label: long }]),
+          exports: m.pageExportList([{ id: 'pdf', label: 'PDF' }, { id: 'pptx', label: 'Native', group: 'PowerPoint' }, { label: 'no id' }, null]),
+          keys: m.pageShortcutList([{ keys: 'R', label: 'Rectangle', group: ' Insert ' }, { keys: 'T', label: 'Text', group: 5 }]),
+          none: [m.pageViewList(null), m.pageExportList({})]
+        }))
+        """
+        out = run_node(stub_module("\nexport { pageViewList, pageExportList, pageShortcutList }\n"), body)
+        self.assertEqual(out["view"][:2], [{"id": "grid", "label": "All slides", "keys": "", "on": True, "disabled": False},
+                                           {"id": "zoom", "label": "Zoom", "keys": "Ctrl+=", "on": False, "disabled": True}])
+        self.assertEqual([len(out["view"]), len(out["view"][2]["id"]), len(out["view"][2]["label"])], [3, 40, 60])
+        self.assertEqual(out["exports"], [{"id": "pdf", "label": "PDF"}, {"id": "pptx", "label": "Native", "group": "PowerPoint"}])
+        self.assertEqual(out["keys"], [{"keys": "R", "label": "Rectangle", "group": "Insert"}, {"keys": "T", "label": "Text"}])
+        self.assertEqual(out["none"], [[], []])
+
+    def test_edit_shows_only_what_the_page_handles(self):
+        body = """
+        console.log(JSON.stringify({
+          none: m.editMenuCommands(m.pageEditList(undefined)).map(c => c.command),
+          some: m.editMenuCommands(m.pageEditList(['find', 'undo', 'bogus', '__proto__'])).map(c => [c.command, c.keys])
+        }))
+        """
+        out = run_node(stub_module("\nexport { editMenuCommands, pageEditList }\n"), body)
+        self.assertEqual(out, {"none": [], "some": [["undo", "Ctrl+Z"], ["find", "Ctrl+F"]]})
+
+    def test_an_alt_click_pick_starts_a_comment_without_comment_mode(self):
+        body = """
+        const rect = { left: 10, top: 20, width: 100, height: 30 }
+        m.$picking.set(false)
+        m.onPageEvent('picked', { selector: '#a', text: 'Hi', label: 'Hi', rect, k: 1 })
+        const plain = m.$draft.get()
+        m.onPageEvent('picked', { selector: '#a', text: 'Hi', label: 'Hi', rect, k: 2, alt: true })
+        console.log(JSON.stringify({ plain, alt: m.$draft.get()?.anchor?.selector ?? null, k: m.$draft.get()?.k ?? null }))
+        """
+        out = run_node(stub_module("\nexport { onPageEvent, $picking, $draft }\n"), body)
+        self.assertEqual(out, {"plain": None, "alt": "#a", "k": 2})

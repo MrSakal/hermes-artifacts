@@ -6,12 +6,17 @@ import io
 import json
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "plugin"))
+from hermes_artifacts import xlsx_in  # noqa: E402
+
 XLSX_JS = ROOT / "plugin" / "hermes_artifacts" / "types" / "sheet" / "xlsx.js"
 FFLATE = ROOT / "plugin" / "hermes_artifacts" / "types" / "vendor" / "fflate.umd.js"
 NODE = shutil.which("node")
@@ -24,6 +29,8 @@ const inp = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const b64 = (u) => Buffer.from(u).toString('base64');
 let out;
 if (inp.mode === 'write') {
+  const places = inp.arg.places;
+  if (places) inp.arg.place = (word) => places[word.toLowerCase()] || null;
   const bytes = X.write(inp.arg);
   const z = F.unzipSync(bytes), xml = {};
   for (const k of Object.keys(z)) xml[k] = F.strFromU8(z[k]);
@@ -39,6 +46,9 @@ if (inp.mode === 'write') {
          parsed: inp.arg.texts.map((t) => X.fromCsv(t).cells)};
 } else if (inp.mode === 'shift') {
   out = inp.arg.map((a) => X.shiftFormula(a[0], a[1], a[2]));
+} else if (inp.mode === 'structured') {
+  const costs = {name: 'Costs', sheet: 'S', r1: 0, c1: 0, r2: 3, c2: 2, heads: ['item', 'qty', 'unit price']};
+  out = inp.arg.map((a) => X.structured(a[0], {costs}, a[1]));
 } else if (inp.mode === 'bad') {
   out = inp.arg.map((s) => { try { X.read(new Uint8Array(Buffer.from(s, 'base64'))); return null; } catch (e) { return e.message; } });
 }
@@ -71,7 +81,7 @@ SHEET1 = {
         "B8": 1234567, "C8": "ünïcödé ✓ 😀",
     },
     "fmt": {
-        "A1": {"bold": True}, "B1": {"italic": True, "underline": True},
+        "A1": {"bold": True}, "B1": {"italic": True, "underline": True}, "C1": {"strike": True},
         "D1": {"align": "center", "bg": "#ffeeaa", "fg": "#aa0000"},
         "B2": {"num": "#,##0.00"}, "A5": {"wrap": True}, "B5": {"num": "0%"}, "A7": {"num": "dd/mm/yyyy"},
         "B7": {"num": "@", "align": "right"}, "B8": {"num": '#,##0 "Ft"'}, "E1": {"bold": True},
@@ -182,8 +192,52 @@ class XlsxTests(unittest.TestCase):
         self.assertIn("<c:v>Series 1</c:v>", bare)
         self.assertIn("<c:v>2026-01-05</c:v>", bare)
         page = (ROOT / "plugin" / "hermes_artifacts" / "types" / "sheet" / "sheet.js").read_text("utf-8")
-        self.assertIn("X.write({ series: T.series, sheets:", page)
-        self.assertIn("label: function (k, v) { return display(s, k, v); }", page)
+        self.assertIn("out.series = T.series;", page)
+        out = (ROOT / "plugin" / "hermes_artifacts" / "types" / "sheet" / "fileout.js").read_text("utf-8")
+        self.assertIn("label: function (k, v) { return app.display(s, k, v); }", out)
+
+    def test_tables_names_groups_links_and_protection_go_both_ways(self):
+        look = {"tables": {"Tételek": {"range": "A1:C5", "total": True}}, "names": {"Qty": "B2:B4"}, "protect": True,
+                "groups": {"rows": [{"at": "2:4"}, {"at": "3:4", "closed": True}], "cols": [{"at": "B:C", "closed": True}]}}
+        cells = {"A1": "Item", "B1": "Qty", "C1": "Unit price", "A2": "a", "B2": 1, "C2": 5, "A3": "b", "B3": 2, "C3": 6, "A4": "c", "B4": 3, "C4": 0.5,
+                 "A5": "Total", "B5": "=SUM(Tételek.Qty)", "E1": "=SUM(Qty)", "E2": "=SPARKLINE(B2:B4)", "E3": '=PIVOT(Tételek,"rows","Item")'}
+        places = {"tételek.qty": {"sheet": "One", "r1": 1, "c1": 1, "r2": 3, "c2": 1}}
+        book = {"places": places, "sheets": [
+            {"name": "Gone", "cells": {"A1": "x"}, "look": {"hidden_sheet": True}},
+            {"name": "One", "cells": cells, "vals": {"B5": 6, "E1": 6, "E2": "▁▅█", "E3": "Item", "E4": "a", "E5": "2026-01-02"}, "look": look,
+             "fmt": {"A2": {"link": "https://example.com/?a=1&b=2"}, "A3": {"link": "#Gone!A1"}, "C4": {"progress": True}},
+             "charts": [{"type": "hbar", "range": "A1:B4", "at": "G2"}, {"type": "board", "range": "A1:B4", "at": "G20"}]}]}
+        out = node("write", book)
+        gone, one = out["back"]["sheets"]
+        self.assertEqual(gone["look"], {"hidden_sheet": True})
+        self.assertEqual(one["look"], {**look, "tables": {"Tételek": {"range": "A1:C4"}}})  # the totals row goes as cells under the table
+        self.assertEqual({k: one["cells"].get(k) for k in ("B5", "E1", "E2", "E3", "E4", "E5")},
+                         {"B5": "=SUM('One'!$B$2:$B$4)", "E1": "=SUM(Qty)", "E2": "▁▅█", "E3": "Item", "E4": "a", "E5": "2026-01-02"})
+        self.assertEqual([one["fmt"]["A2"], one["fmt"]["A3"], one["fmt"]["C4"]],
+                         [{"link": "https://example.com/?a=1&b=2"}, {"link": "#Gone!A1"}, {"num": "0%", "progress": True}])
+        self.assertIn('barDir val="bar"', out["xml"]["xl/charts/chart1.xml"])
+        self.assertNotIn("xl/charts/chart2.xml", out["xml"])
+        for name, xml in out["xml"].items():
+            ET.fromstring(xml.encode("utf-8"))
+        self.assertIn('activeTab="1"', out["xml"]["xl/workbook.xml"])
+
+        # the other reader (ha_publish of a file) gives the same
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "both.xlsx"
+            p.write_bytes(base64.b64decode(out["b64"]))
+            hidden, py = xlsx_in.to_sheet_json(p)["sheets"]
+        self.assertEqual(hidden["look"], gone["look"])
+        self.assertEqual(py["look"], one["look"])
+        self.assertEqual(py["rows"][4][1], one["cells"]["B5"])
+        self.assertEqual({k: py["formats"].get(k) for k in ("A2", "A3")}, {k: one["fmt"][k] for k in ("A2", "A3")})
+        self.assertTrue(py["formats"]["C4"]["progress"])
+
+    def test_a_workbooks_structured_references_are_read(self):
+        out = node("structured", [["SUM(Costs[Unit price])+Costs[[#This Row],[Qty]]", 3], ["ROWS(Costs)&\"Costs[Qty]\"&Other[Qty]", 0], ["SUM(Costs[#All])", 0]])
+        self.assertEqual(out, ["SUM(Costs.unit_price)+B4", 'ROWS(Costs)&"Costs[Qty]"&Other[Qty]', "SUM('S'!$A$1:$C$4)"])
+        tables = {"costs": {"name": "Costs", "sheet": "S", "box": (0, 0, 3, 2), "total": False, "heads": ["item", "qty", "unit price"]}}
+        self.assertEqual([xlsx_in.structured(f, tables, row) for f, row in (("SUM(Costs[Unit price])+Costs[[#This Row],[Qty]]", 3), ("SUM(Costs[#All])", 0))],
+                         [out[0], out[2]])
 
     def test_charts_go_into_the_file(self):
         """A sheet's charts are DrawingML charts on the same ranges (the export used to drop them)."""
@@ -299,7 +353,8 @@ class XlsxTests(unittest.TestCase):
         self.assertEqual(s["vals"], {"C2": 5, "C3": 11, "C4": 0, "C6": "xy", "E6": 1, "G6": {"error": "#DIV/0!"}})
         self.assertEqual(s["fmt"], {"G1": {"bold": True, "bg": "#ff0000"}, "B5": {"num": "dd/mm/yyyy"},
                                     "D5": {"num": "#,##0", "fg": "#00aa00", "align": "right", "wrap": True}})
-        self.assertEqual(s["cols"], {"A": 145, "B": 145})
+        self.assertEqual(s["cols"], {"A": 145, "B": 145, "C": 68})
+        self.assertEqual(s["look"], {"hidden": {"cols": ["C:C"]}})
         self.assertEqual(s["freeze"], {"rows": 2, "cols": 0})
         self.assertEqual(book["sheets"][1]["cells"], {"A1": 42})
 
@@ -308,6 +363,28 @@ class XlsxTests(unittest.TestCase):
                              ["SUM(A:A)+SUM(1:1)+LOG10(A1)", 1, 1], ["A1", -1, 0], ["Sheet1!B2+TRUE", 0, -1]])
         self.assertEqual(got, ["B3+$B$2*C$3+$C6", "SUM(A2:B3)+'My sheet'!A2&\"A1\"", "SUM(B:B)+SUM(2:2)+LOG10(B2)",
                                None, "Sheet1!A2+TRUE"])
+
+    def test_a_small_file_that_unpacks_to_a_huge_one_is_not_unpacked_or_is_refused(self):
+        huge = b" " * (201 * 1024 * 1024)
+        checks = "".join(f'<dataValidation type="list" sqref="{refs}"><formula1>"a,b"</formula1></dataValidation>'
+                         for refs in ("A1:A3", " ".join(["B2"] * 30000), "C1:CV4999", "C1:CV4999", "D9"))
+        checks = f'<dataValidation type="list" sqref="A9"><formula1>"a,{"b" * 61}"</formula1></dataValidation>' + checks
+        sheet = f'<worksheet><sheetData/><dataValidations>{checks}</dataValidations></worksheet>'
+
+        def workbook(sheet_xml, **others):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("xl/workbook.xml", '<workbook><sheets><sheet name="S" sheetId="1" id="rId1"/></sheets></workbook>')
+                z.writestr("xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+                z.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+                for name, data in others.items():
+                    z.writestr(f"xl/{name}.xml", data)
+            return base64.b64encode(buf.getvalue()).decode()
+        got = node("read", workbook(sheet, unused=huge))["sheets"][0]
+        self.assertEqual(got["fmt"]["A3"], {"options": ["a", "b"]})
+        self.assertNotIn("A9", got["fmt"])  # an option too long for a dropdown: left out and counted, never cut
+        self.assertEqual(got["lost"]["lists"], 5)  # past the first 20,000 ranges nothing more is read
+        self.assertEqual(node("bad", [workbook(huge), workbook(sheet, styles=huge)]), ["Not opened: unpacked, this workbook is over 200 MB"] * 2)
 
     def test_not_an_xlsx_throws_one_clear_error(self):
         empty_zip = io.BytesIO()
@@ -332,6 +409,29 @@ class XlsxTests(unittest.TestCase):
         self.assertEqual(comma, {"A1": "a", "B1": "b", "C1": "c", "A2": 1.25, "B2": "x,y", "B3": 'q "z"', "C3": 1000})
         self.assertEqual(tab, {"A1": "a", "B1": "b", "A2": 1.5, "B2": 2.5})
         self.assertEqual(solo, {"A1": "solo", "A2": 12})
+
+    def test_text_that_looks_like_a_formula_stays_text(self):
+        cells = {"A1": "=1+1", "B1": "'=1+1", "C1": "-5", "A2": "+cmd|' /C calc'!A0", "B2": "@SUM(A1)", "C2": -5, "A3": "+36 30 123 4567", "B3": "-12,5 %"}
+        got = node("csv", {"sheet": {"cells": cells, "vals": {"A1": 2}}, "texts": ["a,'+x\n+36301234567,007\n"]})
+        self.assertEqual(got["comma"], "2,'=1+1,-5\r\n'+cmd|' /C calc'!A0,'@SUM(A1),-5\r\n+36 30 123 4567,\"-12,5 %\",\r\n")
+        self.assertEqual(got["parsed"][0], {"A1": "a", "B1": "+x", "A2": "+36301234567", "B2": "007"})
+        w = node("write", {"sheets": [{"name": "S", "cells": cells, "vals": {"A1": 2}}]})
+        self.assertEqual(w["back"]["sheets"][0]["cells"], cells)
+        self.assertEqual(w["xml"]["xl/worksheets/sheet1.xml"].count("<f>"), 1)
+
+    def test_what_is_not_read_is_counted(self):
+        w = node("write", {"sheets": [{"name": "S", "cells": {"A1": 1}}]})
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(w["b64"]))) as old, zipfile.ZipFile(out, "w") as new:
+            for n in old.namelist():
+                part = old.read(n)
+                if n == "xl/worksheets/sheet1.xml":
+                    part = part.replace(b"</sheetData>", b'</sheetData><conditionalFormatting sqref="A1"><cfRule type="dataBar" priority="1"/>'
+                                        b'</conditionalFormatting><dataValidations><dataValidation type="whole" sqref="A1"><formula1>1</formula1>'
+                                        b'</dataValidation></dataValidations><drawing/>')
+                new.writestr(n, part)
+        lost = node("read", base64.b64encode(out.getvalue()).decode())["sheets"][0]["lost"]
+        self.assertEqual(lost, {"drawings": True, "rules": 1, "lists": 1, "merges": 0, "tables": 0, "protect": 0})
 
 
 if __name__ == "__main__":

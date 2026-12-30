@@ -5,21 +5,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Slides</title>
 <link rel="stylesheet" href="../_kit/kit.css">
+<link rel="stylesheet" href="../_kit/card.css">
 <link rel="stylesheet" href="slides.css">
 </head>
 <body>
-<div id="sl-bar" data-comment-off hidden></div>
 <div id="sl-app">
-  <main id="sl-main">
-    <div id="sl-stage-wrap" data-comment-off><div id="sl-stage"></div></div>
-    <div id="sl-notes" data-comment-off hidden></div>
-    <div id="sl-strip" data-comment-keep><div id="sl-striphead"></div><nav id="sl-rail" aria-label="Slides"></nav></div>
-  </main>
-  <aside id="sl-props" data-comment-off aria-label="Properties" hidden></aside>
+  <div id="sl-top" role="toolbar" data-comment-keep></div>
+  <div id="sl-body">
+    <div id="sl-strip" data-comment-keep><nav id="sl-rail" aria-label="Slides"></nav><nav id="sl-dots" aria-label="Slides"></nav></div>
+    <main id="sl-main">
+      <div id="sl-view"><div id="sl-stage-wrap" data-comment-off><div id="sl-stage"><div id="sl-notes" data-comment-off hidden></div></div></div></div>
+    </main>
+    <aside id="sl-props" class="dc-card kit-surface" tabindex="-1" data-comment-off aria-label="Properties" hidden></aside>
+  </div>
 </div>
 <script src="../_kit/kit.js"></script>
 <script src="../_kit/ds.js"></script>
+<script src="../_kit/color.js"></script>
+<script src="../_kit/card.js"></script>
+<script src="../_kit/saves.js"></script>
 <script src="layouts.js"></script>
+<script src="../design/design-logic.js"></script>
+<script src="../_kit/find.js"></script>
+<script src="../_kit/layout-check.js"></script>
+<script src="slides-logic.js"></script>
 <script src="slides.js"></script>
 </body>
 </html>

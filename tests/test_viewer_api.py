@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -60,6 +61,31 @@ class ViewerApiTests(unittest.TestCase):
 
     def test_rename(self):
         self.assertEqual(api.handle("POST", f"artifacts/{self.aid}/meta", {}, {"title": "Orders ✓"})["title"], "Orders ✓")
+
+    def test_source_view_gets_text_files_and_names_binaries_without_text(self):
+        folder = Path(tempfile.mkdtemp(prefix="ha-source-"))
+        (folder / "index.html").write_text("<h1>Hé</h1>", "utf-8")
+        (folder / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0")
+        aid = store.publish(path=str(folder), title="Source")["id"]
+        files = api.handle("GET", f"artifacts/{aid}/files", {"text": "1"}, None)["files"]
+        self.assertEqual(files, [{"name": "index.html", "text": "<h1>Hé</h1>"}, {"name": "logo.png", "text": None}])
+        self.assertEqual(api.handle("GET", f"artifacts/{aid}/files", {}, None)["files"], ["index.html", "logo.png"])
+
+    def test_versions_panel_lists_diffs_and_restores_as_a_new_version(self):
+        """The title menu's Versions for a file-based type: dated rows, a per-file diff, Restore keeps every version."""
+        op = lambda aid, name, **args: api.handle("POST", f"artifacts/{aid}/op", {}, {"op": name, "args": args})
+        aid = store.publish(files={"index.html": "<h1>One</h1>\n<p>a</p>", "app.js": "let n = 1"}, title="Versions", type="page")["id"]
+        store.publish(aid=aid, files={"index.html": "<h1>Two</h1>\n<p>a</p>", "logo.png": {"base64": "iVBORw0KGgo="}})
+        rows = op(aid, "history.list")["versions"]
+        self.assertEqual([(r["n"], r["current"]) for r in rows], [(2, True), (1, False)])
+        self.assertTrue(all(isinstance(r["at"], (int, float)) for r in rows))
+        changes = {c["name"]: (c["kind"], c["added"], c["removed"]) for c in op(aid, "history.diff", version=2)["changes"]}
+        self.assertEqual(changes, {"index.html": ("edited", 1, 1), "app.js": ("removed", 0, 1), "logo.png": ("added", 0, 0)})
+        r = op(aid, "history.restore", version=1)
+        self.assertEqual((r["ok"], r["version"]), (True, 3))
+        self.assertEqual([v["n"] for v in store.get_meta(aid)["versions"]], [1, 2, 3])
+        self.assertEqual(store.list_files(aid, 3), ["app.js", "index.html"])
+        self.assertEqual(op(aid, "history.list")["versions"][0]["summary"], {"what": "restored", "restored": 1})
 
 
 class ChatTests(unittest.TestCase):

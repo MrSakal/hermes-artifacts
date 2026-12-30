@@ -1,8 +1,8 @@
 # hermes-artifacts
 
 Artifacts for [Hermes Agent](https://github.com/NousResearch/hermes-agent). The agent
-publishes something you look at or use (a page, dashboard, deck, doc, sheet, whiteboard, design canvas, film or
-design system), and it opens on the **Artifacts** page of Hermes Desktop. The plugin replaces the
+publishes something you look at or use (a page, dashboard, deck, doc, sheet, whiteboard, design canvas, 3D model,
+film or design system), and it opens on the **Artifacts** page of Hermes Desktop. The plugin replaces the
 built-in page with a gallery (live previews, search, sort, pins, "make something new" tiles) and a
 sandboxed viewer. Every artifact is versioned: publishing again with the same id adds a version, and the
 open view reloads. It also works when Hermes Desktop is connected to a remote Hermes server.
@@ -25,29 +25,51 @@ The same 40 seconds as a video, in full quality and with sound: **[demo.mp4](scr
 
 | Type | What it is | Export |
 |---|---|---|
-| **Page** (`page`) | Any web page: a report, a tool, a prototype. Multi-file, with links between its pages. | HTML (the page alone, its files inlined) |
-| **Dashboard** (`dashboard`) | Numbers, charts and tables drawn from datasets: live MCP queries (loaders with `read.bigquery` / `governed` / `snowflake` / `databricks`), CSV/TSV/JSON files or inline rows. Sources shows where each figure comes from; History, looks (Mist, Ocean, Meadow, a design system), Edit the page, other formats (Scrollyteller, Visual analysis, Visual short), full screen. Hermes checks it with `ha_check`. | CSV per source, HTML snapshot, JSON |
-| **Slides** (`slides`) | A 16:9 deck edited like a slide app: select, drag with snapping guides, resize, edit text in place, insert text, images and shapes, add and reorder slides, undo, speaker notes; every change saves as a version. Present full screen or in presenter view (timer, clock, next slide, notes), with transitions, builds and magic move. | PDF (searchable text), PowerPoint (editable text and tables), PNG, HTML |
-| **Doc** (`doc`) | A live document that you and Hermes write together, in tabs of blocks with stable ids. Outline first, with pending sections Hermes fills in; blocks edited in place as rich text, tables, charts, formulas, dates, mentions and dropdown chips; suggestions you accept or reject, margin comments, history. Hermes edits it with `ha_live_edit`, never by republishing. | Word (.docx), PDF, Markdown, HTML |
-| **Sheet** (`sheet`) | A live spreadsheet that you and Hermes edit together: formulas, several sheets, charts, history. A new chart never covers another: it goes to the next free spot. Import from .xlsx or .csv. | Excel (.xlsx), CSV |
-| **Board** (`board`) | A live whiteboard that you and Hermes draw on together: blocks in twelve shapes, sticky notes, text, sections, arrows that follow what they join, pen lines, tables, images, SVG drawings and small working embeds. Hermes leaves the coordinates out and the server sizes and lays the items out (a layered flow from the arrows, sections around their members), and nothing it places overlaps, also when Hermes later writes longer text into an item (what it would cover moves out of its way); history with restore. | PNG, SVG |
-| **Design** (`design`) | A pan/zoom canvas of live artboards (sites, app screens, mockups, posters, social posts) as `.dc.html` files: select and edit text and styles in place, Tweaks, Play for interactive prototypes with links between screens, pages and notes. An artboard mounts the components of a design system. | PNG, PDF (searchable), HTML |
-| **Model** (`model`) | A 3D model in millimetres, described as parts in `model.json`: boxes, cylinders, extrusions of outlines with holes, lathes, sweeps, lofts, hulls, groups and repeats, with parameters the user drags as sliders. Meshes come in from .glb, .gltf, .stl, .obj, .ply or .3mf files. Orbit, section, measure, move and edit parts, quantity takeoff; the gallery card shows a picture the page drew. | GLB, STL, OBJ, PLY, PNG, CSV takeoff |
-| **Motion** (`motion`) | Animations and short films written as code, every frame a function of time: scrub, play, comment on a moment or a range, retype words, recolor, recut scenes, a synthesized score. | MP4 (H.264 + AAC), GIF, PNG |
+| **Page** (`page`) | Any web page: a report, a tool, a prototype. Multi-file, with links between its pages. Comment on a word, an element or a dragged area; *Ask Hermes* over the page, about all of it or a part you point at. | HTML (the page alone, its files inlined), Markdown, PDF on A4 (searchable) |
+| **Dashboard** (`dashboard`) | Numbers, charts and tables drawn from datasets: live MCP queries (loaders with `read.bigquery` / `governed` / `snowflake` / `databricks`), CSV/TSV/JSON files or inline rows. Sources shows where each figure comes from; History, looks (Mist, Ocean, Meadow, a design system), editing in the page (words, tiles, Properties; by mouse or keyboard), find, filters (also a date range, or a press on a bar or slice), other formats (Scrollyteller, Visual analysis, Visual short), full screen. Hermes checks it with `ha_check`. | PDF, PNG, HTML snapshot, CSV per source and calculation (or all in one ZIP), JSON |
+| **Slides** (`slides`) | A deck edited like a slide app, in nine sizes (16:9, 4:3, portrait, A4…): select, drag with snapping guides, resize, edit text in place, insert text, images, tables, shapes and connectors, group, lock and align them, a Properties and Animate card (layers, guides, type, size, effects), table rows and columns by their grips, add, copy and reorder slides, undo, find and replace, speaker notes; one editing session saves as one version, and an edit made while Hermes publishes goes on top of the new version, or is kept as a version of its own when both changed the same slide. Present full screen, in this window or in presenter view (timer, clock, next slide, notes), with transitions, timed builds (played in the editor too) and magic move. | PDF (searchable text), PowerPoint (editable, basic or pictures), PNG, HTML |
+| **Doc** (`doc`) | A live document that you and Hermes write together, in tabs of blocks with stable ids. Outline first, with pending sections Hermes fills in; blocks edited in place as rich text, tables, charts, formulas, callouts, toggles, pictures, dates, mentions and dropdown chips; find and replace, suggestions you accept or reject, margin comments, history. Hermes edits it with `ha_live_edit`, never by republishing. | Word (.docx), PDF (pages as pictures, their text can't be selected), Markdown, HTML, plain text |
+| **Sheet** (`sheet`) | A live spreadsheet that you and Hermes edit together: formulas, up to 20 sheets, tables and named ranges, pivot tables, charts, sparklines, groups, protection, filter and sort views, history of the whole workbook. A new chart never covers another: it goes to the next free spot. Import from .xlsx or .csv. | Excel (.xlsx), CSV |
+| **Board** (`board`) | A live whiteboard that you and Hermes draw on together: blocks in twelve shapes, sticky notes, text, sections, arrows that follow what they join, pen lines, tables, images, SVG drawings, stickers and small working embeds, on up to 50 pages. Hermes leaves the coordinates out and the server sizes and lays the items out (a layered flow from the arrows, sections around their members), and nothing it places overlaps, also when Hermes later writes longer text into an item (what it would cover moves out of its way); history with restore. | PNG, SVG (this page or all) |
+| **Design** (`design`) | A pan/zoom canvas of live artboards (sites, app screens, mockups, posters, social posts) as `.dc.html` files: select and edit text and styles in place, Tweaks, Play for interactive prototypes with links between screens, pages and notes. An artboard mounts the components of a design system. | PNG, PDF (searchable), HTML, ZIP |
+| **Model** (`model`) | A 3D model in millimetres, described as parts in `model.json`: boxes, cylinders, extrusions of outlines with holes, lathes, sweeps, lofts, hulls, groups and repeats, with parameters the user drags as sliders. Files come in too, see [3D files](#3d-files). Orbit, up to six sections and a section box, saved views, measure and keep dimensions, the element tree with its properties, move and edit parts, quantity takeoff. Works without a graphics card, only slower. | GLB, STL, OBJ, PLY, PNG, CSV takeoff |
+| **Motion** (`motion`) | Animations and short films written as code, every frame a function of time: scrub, play, comment on a moment or a range, retype words, recolor, reorder, trim and split scenes, add text, shapes, pictures and clips, a storyboard, a synthesized score. | MP4 (H.264 + AAC), GIF, PNG, text |
 | **Design system** (`design-system`) | A brand's browsable reference: tokens across themes, type, spacing, components with live previews, assets, the brand book. Mark one as default: it is copied into the decks, canvases and films that wear it, and a dashboard takes its look from it. | tokens.css, tokens.json, ZIP |
 
+#### 3D files
+
+| Format | Notes |
+|---|---|
+| .glb, .gltf, .fbx, .dae, .obj, .stl, .ply, .3mf | Up to 12 MB. A .gltf must be one file with its data inside; Draco-compressed glTF is refused. |
+| .ifc (IFC2x3, IFC4) | Up to 100 MB dropped on the open page, 12 MB when Hermes publishes it. It is turned once into a mesh of at most 12 MB and 20,000 elements that keeps the building's tree and each element's properties; the .ifc itself is not kept. |
+
+Revit, SketchUp, AutoCAD and STEP files can't be read: export .ifc or .glb from there.
+
 Around every artifact you can leave **comments** pinned to a part of the page and send them to Hermes,
-which changes the page and replies. A page can talk to Hermes through a small bridge:
+which changes the page and replies. A comment stays with its element over new versions; when that is gone, the
+comment says so. What you ask of Hermes from an artifact shows over it while Hermes works: its reply as it comes,
+*Stop*, and *Undo*, which takes back what that request changed there (not once you have changed it yourself since).
+A page can talk to Hermes through a small bridge:
 
 ```js
 await hermes.storage.set('count', 3)              // per-artifact, persistent
-await hermes.send('Step 2 is done', { row: 7 })   // into the artifact's chat message box (+ the artifact inbox)
+await hermes.send('Step 2 is done', { row: 7 })   // into the artifact's chat message box, data included: you send it
 const { text } = await hermes.ask('Which region?') // waits for Hermes' answer (ha_reply)
+const answer = await hermes.sample('Name this list: …') // one question to your model, outside the chat
 ```
 
-Messages into the chat (`send`, `ask`, comments) are submitted only when they come from a user gesture,
-such as a click in the page or a press on Save; otherwise they only fill the composer draft, so a page
-cannot talk in your name. The chat shows such a message as its sentence alone; the ids it is about
+**The send dialog.** A page cannot talk in your name. A plain `send` only fills the chat's message box, with its
+data written out under the text. What would go at once (`send` with `deliver: "send"`, `ask`, and the requests
+made inside a doc, sheet or board, such as the *@Hermes* line) first opens Hermes Desktop's own dialog, *Send this
+to Hermes?*, outside the page's frame. It shows everything that would go, invisible characters written out, and
+nothing is stored or sent before your yes. Comments and *Ask Hermes* are written in Hermes Desktop itself, so they
+go without a second question. A request goes to one chat, once: when Hermes Desktop can't tell whether it arrived,
+your words wait in that chat's message box instead of being sent again.
+
+The first `sample` of an artifact asks too, since it runs on your provider at its cost; that yes holds for the
+artifact until you take it back in its title menu (at most 10 questions a minute).
+
+The chat shows a message from an artifact as its sentence alone; the ids it is about
 (artifact, block, comment, request) reach Hermes with that turn only. A page's own edits (slides,
 designs) are saved as a new version, and only on a click or key press. A typed artifact's short notes
 (saved, copied, an error) show as Hermes' own toast, prefixed with the artifact's title, at most five a minute and one a second, the same note not twice in a
@@ -59,11 +81,11 @@ Toolset `artifacts`, 14 tools:
 
 | Tool | What it does |
 |---|---|
-| `ha_publish` | Publish `files` (`{path: text}`, or `{"base64": ...}` for images), a `path` or `html`, with a `type`. The same `id` adds a version. `base=true` changes only the files you pass. Refuses to republish a live doc, sheet or board. Refuses a publish that would replace a file someone else (the user, another chat) changed since this chat last saw it, handing back that file's text to merge onto; what it hands back counts as seen, so the next publish goes through. Files a `base=true` publish leaves alone are never its concern, and files this chat wrote itself count as seen even after a restart. Refuses a new artifact of a type whose `ha_guide` the chat has not read, handing back that guide (a new page gets its short guide with the result instead); an update is never refused for it, but a format error in one brings the guide. |
+| `ha_publish` | Publish `files` (`{path: text}`, or `{"base64": ...}` for images), a `path` or `html`, with a `type`. The same `id` adds a version. `base=true` changes only the files you pass; `edits` (`{path, old, new}`) changes only that text in them. Refuses to republish a live doc, sheet or board. Refuses a publish that would replace a file someone else (the user, another chat) changed since this chat last saw it, handing back that file's text to merge onto; what it hands back counts as seen, so the next publish goes through. Files a `base=true` publish leaves alone are never its concern, and files this chat wrote itself count as seen even after a restart. Refuses a new artifact of a type whose `ha_guide` the chat has not read, handing back that guide (a new page gets its short guide with the result instead); an update is never refused for it, but a format error in one brings the guide. |
 | `ha_guide` | The file format, API and design rules of a type. Read it before the first artifact of that type. |
 | `ha_check` | What an artifact's open page went through, any type: its errors (uncaught errors, console errors, failed loads) and whether the version showed. A dashboard also reports its own check (NaN, empty charts, cut labels, numbers that differ from their data) and how each source ran. |
 | `ha_live_read` / `ha_live_edit` | Read and edit a live doc, sheet or board in place with ops, as the user sees it now; a doc edit can be a suggestion. An edit over blocks, cells or items the user changed after `base_rev` is refused with them as they are now; one over a part the user is typing in right now (words not saved yet) is refused with nothing changed. |
-| `ha_list` / `ha_read` | List artifacts, or read one's file list and any file (any version), plus its stored data. |
+| `ha_list` / `ha_read` | List artifacts, or read one's file list and any file (any version). A long file comes in parts: `lines` (`40-90`) reads one, `search` finds a text in every file, `storage` adds what the page stored. |
 | `ha_open` | Show it in Hermes Desktop, or in a browser on the Hermes machine. |
 | `ha_comments` | The user's comments: list, reply, resolve, and add a thread of Hermes' own. |
 | `ha_reply` | Answer a page's `hermes.ask()`. |
@@ -84,7 +106,8 @@ design, motion, dashboard); in a codebase it lives as files in the project (`ha_
 - Pinning an artifact in the gallery also pins its chat in Hermes' sidebar, since Hermes' *Pinned* section
   holds chats. Unpinning removes only the pins the plugin made: a chat you pinned yourself stays pinned.
 - *Duplicate* names the copy "X (copy)", then "X (copy 2)", "X (copy 3)"; a copy of a copy counts on from
-  the original.
+  the original. It takes what is there now, with uploaded files and stored values, but not the history,
+  comments or permissions.
 - Gallery cards load three at a time, only those in or near the window. A card is a picture: a page's
   timers stop 3 s after it loads, and its calls to the bridge (no host behind a card) stay out of the log.
 - Folders: *New › Folder* or *Move to*; a folder's chip renames it (what is in it moves along) or deletes it
@@ -101,9 +124,11 @@ design, motion, dashboard); in a codebase it lives as files in the project (`ha_
   opens it over the chat), and from the gallery always as the full page, with no chat over it (*Pop out chat*
   opens one for that artifact). The popup chat over the expanded artifact stays open or closed as it was last
   left there, also after a restart.
-- The comments list docks beside the artifact where the stage has room (700 px); narrower it opens only when
-  asked (the Comment button, *All comments*, a thread's mark) and then fills the whole stage, with a back arrow
-  to the artifact and Comment to pick an element.
+- The comments list docks beside the artifact where the stage has room (900 px). Narrower it opens only when
+  asked (the Comment button, *All comments*, a thread's mark): over the right side of the artifact or, under
+  700 px, over the whole stage, with a back arrow to the artifact and Comment to pick an element.
+  The header's comment button shows how many are open and opens the list; with no comments yet it picks an
+  element, as *Comment* in its menu and the `C` key always do.
 - The UI follows the app's language (English or Hungarian); what Hermes reads stays English, and what an
   artifact says is in the language the user works in.
 
@@ -123,7 +148,9 @@ hermes artifacts restore <id>          # bring one back from the trash
 - Hermes 0.22.5 or newer (`requires_hermes: ">=0.22.5"`).
 - Hermes Desktop for the gallery and viewer. Without it the agent tools, the CLI and the browser viewer
   still work.
-- No Python dependencies.
+- No Python dependencies. The install takes about 15 MB; 6 MB of it is the script of the IFC reader, loaded only
+  for an .ifc file. Its other half is downloaded once, if you agree (see Network under
+  [Surfaces, data and disclosures](#surfaces-data-and-disclosures)).
 - A remote Hermes server is supported: the desktop fetches each artifact through the plugin's own API,
   with its files inlined, and renders it as a `data:` URL in a sandboxed frame, so no extra port has to be
   reachable.
@@ -171,7 +198,7 @@ this command.
 The page API is served by the Hermes **web server** (`hermes dashboard`), a separate process from the
 gateway. Restart it once after the first install of 0.2.1 or later, so it mounts the plugin's router:
 `systemctl --user restart hermes-dashboard`, or stop and rerun `hermes dashboard`. Later updates reload
-the API code by themselves.
+the API code by themselves; [Update](#update) says when a restart is needed.
 
 ### Update
 
@@ -188,7 +215,11 @@ hermes plugins install MrSakal/hermes-artifacts/plugin --enable
 hermes gateway restart
 ```
 
-**After updating:** update from Hermes Desktop (**Capabilities → Plugins**, **Update**) when you can: it
+**Coming from 0.20.1 or older, restart every Hermes process once after the update:** the gateway, `hermes
+dashboard` or `hermes serve`, Hermes Desktop, and any `hermes` command left running. The processes now take turns
+when they write the same artifact; one still on the old code does not, and edits can be lost.
+
+**Later updates:** update from Hermes Desktop (**Capabilities → Plugins**, **Update**) when you can: it
 also loads the new code into the running backend and gateway, no restart needed. After the CLI
 `hermes plugins update`, a running process keeps the old code until you run
 `hermes plugins disable hermes-artifacts` and then `hermes plugins enable hermes-artifacts` on the server.
@@ -196,6 +227,9 @@ Restart only for a `dashboard.turn_isolation` compute host (it loads plugins onl
 the gallery's version line stays: it names the process still behind and what to do. A gateway a newer
 one replaced, and a `hermes` command unused for two hours, do not count toward that line. Chats already open
 keep the old tool descriptions; new chats get the new ones.
+
+**Don't go back to 0.20.1 or older with the same data:** it shows sheets and boards without their latest edits, and
+editing them there can lose those for good. Copy the data folder before the update if you may want to go back.
 
 ### Uninstall
 
@@ -218,7 +252,6 @@ Set under `plugins.entries.hermes-artifacts.settings` in Hermes' `config.yaml`. 
 | `require_approval` | bool | `false` | Off: a live dashboard query runs without asking when Hermes ran exactly that call in the chat before publishing it; any other query (one it did not run, one you edit or test in Sources) asks first, in Hermes Desktop's own dialog. On: every new or changed query asks. |
 | `page_diagnostics` | bool | `true` | On: an artifact open in Hermes Desktop or the browser viewer records its page's errors (uncaught errors, console errors, failed loads) and whether it showed, on the Hermes host, for `ha_check`. Off: nothing is recorded, and `ha_check` says so. |
 | `max_versions` | int | `30` | The newest this many versions of each artifact are kept (the latest, and any an open comment was made on, always); older ones go at the next publish, their numbers never reused. `0` keeps all. |
-| `bridge_tools` | str | `""` | Comma-separated tool names an artifact may call through `window.hermes.callTool` in the browser viewer. Empty means none. |
 | `frame_ancestors` | str | `'self'` | Space-separated CSP sources that may show the browser viewer in a frame (its `frame-ancestors`). The default lets no other site frame it. Artifact content always lets the viewer frame it, plus these sources. |
 
 Environment variable: `HERMES_ARTIFACTS_DIR` moves the data folder (see below).
@@ -245,6 +278,15 @@ plugins:
       mcp_allowlist: [bigquery, my-postgres]
 ```
 
+The list is per Hermes profile, like the rest of its `config.yaml`: for another profile, `hermes -p <profile>
+config set …`.
+
+**Other profiles.** Hermes serves the artifacts of every profile except the one it was started with from a
+separate process that has not loaded the plugin, so Hermes Desktop runs their live queries over the plugin's
+RPC methods instead, under that profile's own allowlist and approvals. A client that calls the plugin's HTTP API
+itself gets an error there. `plugins.isolation: host` in that profile's `config.yaml` (then restart Hermes) makes
+the HTTP API run them too; the cost is that every third-party plugin of the profile moves into that process.
+
 The grant is per server, not per tool: the plugin can then call any tool of that server, through the same
 trust gates as the agent. What a dashboard may run within it is narrowed by the approvals below.
 
@@ -258,7 +300,7 @@ trust gates as the agent. What a dashboard may run within it is narrowed by the 
 | Live docs | `plugin/hermes_artifacts/docs.py` | Blocks, tabs, revisions, suggestions and history of a doc; the ops behind `ha_live_edit` |
 | Live sheets | `plugin/hermes_artifacts/sheets.py`, `xlsx_in.py` | Cells, formats, charts and history of a sheet; `.xlsx` and `.csv` import |
 | Live boards | `plugin/hermes_artifacts/boards.py` | Items, placement without coordinates, ops, conflicts and history of a whiteboard |
-| Live dashboard queries | `plugin/hermes_artifacts/live.py` | Runs a dashboard's stored MCP calls through `ctx.call_mcp`, with approvals (from the calls the agent ran, or the host's dialog), argument rules and a SELECT-only SQL check |
+| Live dashboard queries | `plugin/hermes_artifacts/live.py` | Runs a dashboard's stored MCP calls through `ctx.call_mcp`, with approvals (from the calls the agent ran, or the host's dialog), argument rules and a SELECT-only SQL check; `live_rpc.py` runs them for a profile whose HTTP API can't |
 | 3D models | `plugin/hermes_artifacts/models.py` | Checks `model.json` on every publish and save (shape, ids, kinds, profiles, the syntax and names of expressions, limits) and turns a mesh file into a model; the geometry is built in the page (`types/model/`, on three.js) |
 | Design systems | `plugin/hermes_artifacts/dsbuild.py` | Compiles a design system's generated files (`tokens.css`, `manifest.json`, `api/` cards) on every publish and save |
 | Type runtimes | `plugin/hermes_artifacts/types/<type>/` | Page, dashboard, slides, doc, sheet, board, design, model, motion and design-system viewers (shared `_kit/`), each with its `GUIDE.md` for the agent. The sheet's grid, formula engine and xlsx/CSV writer and reader are in `types/sheet/` |
@@ -277,7 +319,9 @@ which decides what is allowed.
 **Hermes surfaces used:** `ctx.register_tool` (14 tools, toolset `artifacts`), `ctx.register_hook`
 (`pre_llm_call`, `on_session_end`, `post_compaction`, `post_tool_call`), `ctx.register_system_prompt_section`
 (one section, `artifacts`), `ctx.call_mcp` (live dashboards,
-behind `mcp_allowlist`), `ctx.register_cli_command` (`hermes artifacts`), a web-dashboard router
+behind `mcp_allowlist`), `ctx.register_rpc` (`dataset.start`, `dataset.result`, `page.sample`), `ctx.llm` with
+`ctx.register_auxiliary_task` and `ctx.emit_to_session` (`hermes.sample`), `ctx.on_unload`,
+`ctx.register_cli_command` (`hermes artifacts`), a web-dashboard router
 (`plugin/dashboard/`), and the Desktop plugin SDK (`plugin/desktop/plugin.js`). No core code is patched.
 
 - **Where data is stored:** `<HERMES_HOME>/plugin-data/hermes-artifacts/` (Hermes' own, profile-aware
@@ -340,8 +384,18 @@ behind `mcp_allowlist`), `ctx.register_cli_command` (`hermes artifacts`), a web-
   chat's working directory (`dir`). It refuses a non-empty folder unless `overwrite=true`, never writes
   outside that folder or through a symlink out of it, so `overwrite` replaces files there and nowhere else.
   `overwrite=true` can replace any non-hidden file inside that folder of your project.
-- **Network:** the plugin makes no third-party calls itself. Artifact pages may load scripts from CDNs
-  inside their sandbox, and a slide deck may name Google Fonts.
+- **Network:** the plugin makes one third-party call itself, and only after you click **Download** in the page: the
+  first .ifc file brought into a 3D model needs the WebAssembly half of web-ifc 0.0.81, which is not shipped. The
+  machine the Hermes backend runs on then downloads `https://registry.npmjs.org/web-ifc/-/web-ifc-0.0.81.tgz` (3.7 MB;
+  the package's official source), follows no redirect and sends nothing about you. The package must have the SHA-256
+  `c16e089790de608d34bbe07c4a85ce115ee8877612e4ebb34632777e289a7c96` and the one file taken from it, `web-ifc.wasm`,
+  `401f95450d584a8ccacfa7f59572c520e92c87cac3c5842479a7af2a9ecb7569`; anything else is thrown away. It is kept as
+  `.tools/web-ifc-0.0.81.wasm` in the data folder (1.7 MB), checked again at every use, and runs only in the sandboxed page.
+  Later imports ask nothing and need no network. To remove it, delete the `.tools` folder: the next .ifc file asks again.
+  An .ifc file Hermes publishes asks the same way when you open the model; Hermes never downloads it by itself.
+  Artifact pages may load scripts from CDNs inside their sandbox, and a slide deck or a film may name Google Fonts.
+- **Model calls:** `hermes.sample` sends a page's own question to the model Hermes is set up with, after your
+  yes, with secrets redacted first; it gets no tools, web or chat history. The browser viewer has no `sample`.
 - **Live dashboards:** a dashboard dataset of kind `call` stores an MCP tool call, and the dashboard
   re-runs it with `ctx.call_mcp` on open, refresh and filter change. What limits the calls the agent
   (which may have read injected text) and the page's own script (which the agent wrote) can make it run:
@@ -423,9 +477,9 @@ behind `mcp_allowlist`), `ctx.register_cli_command` (`hermes artifacts`), a web-
   system-prompt sections, the first turn of any other chat, not a delegated child, gets the routing line
   below instead.)
 - **System-prompt section:** the plugin registers one section, framed by Hermes as
-  `## Plugin Context: artifacts`: one sentence of 174 characters (about 45 tokens) saying that a doc, sheet,
-  deck, board, dashboard or page the user asks for is an artifact (`ha_guide`, then `ha_publish`), not a
-  file, unless they name a file format. Hermes renders it once per new session and keeps it frozen
+  `## Plugin Context: artifacts`: one sentence of 203 characters (about 52 tokens) saying that a doc, sheet,
+  deck, board, dashboard, design, 3D model, animation or page the user asks for is an artifact (`ha_guide`,
+  then `ha_publish`), not a file, unless they name a file format. Hermes renders it once per new session and keeps it frozen
   through compression and resume; sessions of a delegated sub-agent, a cron job or a messaging platform
   (Telegram, Discord, Slack, …: Hermes' own gateway platform list) get none, and neither does a platform
   whose saved `platform_toolsets` list leaves the `artifacts` toolset off (the plugin itself disabled: gone).
@@ -445,9 +499,6 @@ behind `mcp_allowlist`), `ctx.register_cli_command` (`hermes artifacts`), a web-
   `hermes artifacts serve`, and runs until that Hermes process exits. Its pages send
   `frame-ancestors 'self'`, so no other site can frame it (the `frame_ancestors` setting widens that); the
   artifact content on `:8798` allows only the viewer on `:8797` (and those sources) to frame it.
-- **Bridge tools:** `window.hermes.callTool` is off by default. In the browser viewer it is limited to the
-  `bridge_tools` allowlist; in the desktop it is not available. Artifact HTML is untrusted content: only
-  allowlist tools that are safe whatever the page asks for.
 - **Sheet calculation:** when Hermes reads a sheet whose formulas have not been computed since its last
   edit (no page open), the plugin starts a short-lived `node` process, if `node` is on the `PATH`, to
   compute them with the bundled `formula.js`: no shell, no network, no file access, data over
@@ -460,6 +511,8 @@ behind `mcp_allowlist`), `ctx.register_cli_command` (`hermes artifacts`), a web-
   licence files sit next to them under `plugin/hermes_artifacts/types/vendor/` (d3 under
   `types/dashboard/vendor/`). `three.bundle.js` is one esbuild bundle of unchanged npm `three` files
   (core plus addons); [`tools/three-bundle/`](tools/three-bundle) rebuilds it byte for byte.
+  `web-ifc-api-iife.js` is the unchanged file of the npm package ([`tools/ifc-bundle/`](tools/ifc-bundle) copies and checks
+  it); its WebAssembly is not bundled but downloaded when you agree (see Network above).
 
   | Library | Version | Licence | Used for |
   |---|---|---|---|
@@ -469,6 +522,7 @@ behind `mcp_allowlist`), `ctx.register_cli_command` (`hermes artifacts`), a web-
   | fflate | 0.8.3 | MIT | .docx and .xlsx export, .xlsx import |
   | KaTeX | 0.16.11 | MIT | Formulas in docs |
   | three.js | 0.187.0 | MIT | 3D models: viewing, mesh import and export |
+  | web-ifc | 0.0.81 | MPL-2.0 | 3D models: reading .ifc files |
 
 ## Development
 
@@ -478,8 +532,8 @@ hermes plugins validate plugin              # the catalog admission checks
 ```
 
 CI runs both on every pull request, `hermes plugins validate plugin --install-deps` against a pinned Hermes
-release. The JS tests need Node on the `PATH`; without it they skip. [`examples/`](examples) holds one artifact of
-each type (`counter` is a page that uses the bridge).
+release. The JS tests need Node on the `PATH`; without it they skip. [`examples/`](examples) holds sample artifacts
+of most types (`counter` is a page that uses the bridge).
 
 ## Licence
 

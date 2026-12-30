@@ -196,16 +196,19 @@
     // ---------------------------------------------------------------- type
     function words(node) {
       if (node.__moWords) return node.__moWords;
-      var text = node.textContent;
-      node.setAttribute("data-mo-text", text);
-      node.textContent = "";
-      var list = [];
-      text.split(/(\s+)/).forEach(function (w) {
-        if (!w) return;
-        if (/^\s+$/.test(w)) { node.appendChild(document.createTextNode(" ")); return; }
-        var s = document.createElement("span");
-        s.className = "mo-word"; s.style.display = "inline-block"; s.textContent = w;
-        node.appendChild(s); list.push(s);
+      env.retype(node);
+      var parts = window.motionLines.texts(node), list = [];
+      node.setAttribute("data-mo-text", parts.map(function (part) { return part.nodeType === 3 ? part.data : " "; }).join(""));
+      parts.forEach(function (part) { // in its place, so a tag round some of the words stays
+        if (part.nodeType !== 3) return;
+        if (part.parentElement.classList.contains("mo-word")) { list.push(part.parentElement); return; }
+        part.replaceWith.apply(part, part.data.split(/(\s+)/).filter(Boolean).map(function (w) {
+          if (/^\s+$/.test(w)) return document.createTextNode(" ");
+          var s = document.createElement("span");
+          s.className = "mo-word"; s.style.display = "inline-block"; s.textContent = w;
+          list.push(s);
+          return s;
+        }));
       });
       node.__moWords = list;
       return list;
@@ -486,5 +489,12 @@
     return base;
   }
 
-  window.FilmKit = { make: make, rng: rng, hash: hash, seg: seg, eo: eo, ei: ei, eio: eio, clamp01: clamp01 };
+  /** The stage's shape as the usual ratio name (16:9, 1:1, 4:5, 9:16), else its size in pixels. */
+  function ratioName(w, h) {
+    var known = [[16, 9], [1, 1], [4, 5], [9, 16]];
+    for (var i = 0; i < known.length; i++) if (Math.abs(w / h - known[i][0] / known[i][1]) < 0.01) return known[i][0] + ":" + known[i][1];
+    return w + "×" + h;
+  }
+
+  window.FilmKit = { make: make, rng: rng, hash: hash, seg: seg, eo: eo, ei: ei, eio: eio, clamp01: clamp01, ratioName: ratioName };
 })();

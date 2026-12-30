@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import time
 import unittest
 from pathlib import Path
 
@@ -16,10 +17,10 @@ require(process.argv[1]);
 const calls = [];
 const replies = JSON.parse(process.argv[2]);
 const call = async (tool, args) => { calls.push({ tool, args }); return replies[tool]; };
-const read = window.dashReads({ call, args: { projectId: 'p1' }, poll: process.argv[4] ? JSON.parse(process.argv[4]) : null });
+const read = window.dashReads({ call, args: { projectId: 'p1' }, poll: process.argv[3] ? JSON.parse(process.argv[3]) : null });
 (async () => {
   const out = {};
-  for (const [name, answer] of Object.entries(JSON.parse(process.argv[3]))) {
+  for (const [name, answer] of Object.entries(JSON.parse(require('fs').readFileSync(0, 'utf8')))) {
     try { out[name] = await read[name.split(':')[0]](answer); } catch (e) { out[name] = { error: e.message, meta: e.meta }; }
   }
   console.log(JSON.stringify({ out, calls }));
@@ -31,7 +32,7 @@ const read = window.dashReads({ call, args: { projectId: 'p1' }, poll: process.a
 class ReadsTests(unittest.TestCase):
     def run_reads(self, answers, replies=None, poll=None):
         r = subprocess.run([NODE, "-e", HARNESS, str(PLUGIN / "hermes_artifacts" / "types" / "dashboard" / "reads.js"),
-                            json.dumps(replies or {}), json.dumps(answers)] + ([json.dumps(poll)] if poll else []),
+                            json.dumps(replies or {})] + ([json.dumps(poll)] if poll else []), input=json.dumps(answers),
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
@@ -87,6 +88,17 @@ class ReadsTests(unittest.TestCase):
         self.assertEqual(g["data"], [{"k": "a & b", "v": 3}])
         self.assertEqual(g["meta"][0], {"label": "SQL", "value": "SELECT 1", "type": "code", "lang": "sql"})
         self.assertEqual(r["out"]["governed:err"]["error"], "Bad SQL")
+
+    def test_a_governed_answer_cut_off_is_read_at_once(self):
+        head = '<query_result><results total_rows="1"><column name="k" type="STRING"/>'
+        whole = '<row><field name="k">a</field><field name="e"/></row>'
+        many = 100_000  # read again from each of them, one of these takes minutes
+        broken = {f"governed:{i}": head + whole + part * many + "</results></query_result>"
+                  for i, part in enumerate(("<row>", "<row", "<column ", '<row><field name="k">', "<error>", "<results>"))}
+        started = time.time()
+        out = self.run_reads(broken)["out"]
+        self.assertLess(time.time() - started, 10)
+        self.assertEqual(out["governed:0"]["data"], [{"k": "a"}])
 
 
 if __name__ == "__main__":

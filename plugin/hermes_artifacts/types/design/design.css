@@ -1,11 +1,11 @@
 body { overflow: hidden; }
 
-#dc-app { position: relative; display: flex; height: 100vh; }
-#dc-view { position: relative; flex: 1; min-width: 0; overflow: hidden; background-color: var(--dc-canvas);
-  background-image: radial-gradient(circle, var(--dc-dots) 1px, transparent 1.2px); touch-action: none; user-select: none; cursor: default; }
+#dc-app { position: relative; display: flex; height: calc(100vh - 46px); }
+#dc-app.is-bare { height: 100vh; }
+#dc-view { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--dc-canvas); touch-action: none; user-select: none; cursor: default; }
 #dc-view.is-space { cursor: grab; }
 #dc-view.is-panning, #dc-view.is-panning * { cursor: grabbing !important; }
-#dc-view.is-space .dc-iframe, #dc-view.is-panning .dc-iframe { pointer-events: none; }
+#dc-view.is-space .dc-iframe, #dc-view.is-panning .dc-iframe, #dc-view.is-resizing .dc-iframe { pointer-events: none; }
 #dc-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; --z: 1; --inv: 1; }
 
 /* Artboards */
@@ -13,12 +13,16 @@ body { overflow: hidden; }
 .dc-board[hidden] { display: none; }
 .dc-frame { position: absolute; inset: 0; overflow: hidden; background: #fff; box-shadow: 0 0 0 calc(1px * var(--inv)) rgba(0,0,0,.08), 0 2px 12px rgba(0,0,0,.10); }
 .dc-board.is-frameless .dc-frame { background: transparent; box-shadow: none; }
+/* an artboard's frame still booting: "Loading…" on its paper until it has drawn (design.js Frame) */
+.dc-frame[data-loading]::before { content: attr(data-loading); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font: calc(13px * var(--inv)) / 1.4 system-ui, sans-serif; color: rgba(0, 0, 0, .45); pointer-events: none; }
+.dc-frame[data-loading] .dc-iframe { pointer-events: none; }
 .dc-iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: light; }
 .dc-strip { position: absolute; left: 0; bottom: 100%; width: calc(var(--bw) * var(--z)); height: 28px; display: flex; align-items: center; gap: 2px;
   transform: scale(var(--inv)); transform-origin: 0 100%; font-size: 12px; color: var(--color-fg-muted); white-space: nowrap; cursor: grab;
   overflow: hidden; container-type: inline-size; box-sizing: border-box; }
 .dc-strip:active { cursor: grabbing; }
-.dc-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-right: 4px; }
+.dc-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-right: 4px; margin-right: auto; }
 /* an interactive frame (it plays): a small play mark before its name, in the play colour; a triangle, never a
    round dot a comment's pin could be taken for */
 .dc-dot { display: none; width: 6px; height: 8px; background: var(--dc-play); clip-path: polygon(0 0, 100% 50%, 0 100%); margin-right: 5px; flex-shrink: 0; }
@@ -40,13 +44,15 @@ body { overflow: hidden; }
 .dc-sbtn svg { width: 14px; height: 14px; }
 .dc-sbtn[hidden] { display: none; }
 .dc-board.is-interactive .dc-strip .dc-sbtn:nth-of-type(2) { color: var(--dc-play); }
+.dc-board.is-selected .dc-name { color: var(--dc-sel); }
 .dc-board.is-playing .dc-frame { box-shadow: 0 0 0 calc(2px * var(--inv)) var(--dc-play), 0 2px 12px rgba(0,0,0,.10); }
 .dc-board.has-error .dc-frame { box-shadow: 0 0 0 calc(2px * var(--inv)) var(--color-bad), 0 2px 12px rgba(0,0,0,.10); }
 .dc-err { position: absolute; left: 0; top: 0; width: max-content; max-width: max(260px, calc(var(--bw) * var(--z))); transform: scale(var(--inv)); transform-origin: 0 0; margin: 8px;
-  padding: 6px 10px; border-radius: var(--kit-r-lg); background: var(--color-bad); color: #fff; font-size: 12px; line-height: 1.4; pointer-events: none;
+  padding: 6px 10px; border-radius: var(--kit-r-lg); background: var(--color-bad); color: var(--color-bad-fg, var(--color-bg)); font-size: 12px; line-height: 1.4; pointer-events: none;
   white-space: pre-wrap; word-break: break-word; }
 .dc-board.is-missing .dc-frame { background: repeating-linear-gradient(45deg, transparent 0 10px, rgba(0,0,0,.04) 10px 20px); }
 .dc-guides { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.dc-noguides .dc-guides { display: none; }
 .dc-guide { position: absolute; }
 .dc-guide-grid { position: absolute; inset: 0; }
 .dc-resize { position: absolute; right: calc(-6px * var(--inv)); bottom: calc(-6px * var(--inv)); width: calc(12px * var(--inv)); height: calc(12px * var(--inv));
@@ -59,9 +65,12 @@ body { overflow: hidden; }
 .dc-selbox { outline: calc(1.5px * var(--inv)) solid var(--dc-sel); }
 .dc-selbox.is-board { outline-width: calc(2px * var(--inv)); }
 .dc-selbox.is-editing { outline-style: dashed; }
+.dc-selbox.is-group { outline-width: calc(2px * var(--inv)); outline-offset: calc(4px * var(--inv)); } /* round several selected */
+.dc-handle { position: absolute; width: calc(8px * var(--inv)); height: calc(8px * var(--inv)); margin: calc(-4px * var(--inv)) 0 0 calc(-4px * var(--inv));
+  box-sizing: border-box; background: var(--color-bg); border: calc(1.5px * var(--inv)) solid var(--dc-sel); pointer-events: auto; touch-action: none; }
 .dc-hover { outline: calc(1px * var(--inv)) solid color-mix(in srgb, var(--dc-sel) 70%, transparent); }
 .dc-hover[hidden] { display: none; }
-.dc-crumbs { position: absolute; left: 12px; z-index: 5; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 200px);
+.dc-crumbs { position: absolute; left: 12px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: calc(100% - 200px);
   overflow: hidden; padding: 3px; border-radius: var(--kit-r-lg); background: var(--color-panel); box-shadow: var(--shadow-popover); font-size: 12px; }
 .dc-crumbs[hidden] { display: none; }
 .dc-crumbs button, .dc-sheet-crumbs button { border: 0; background: none; padding: 3px 6px; border-radius: var(--kit-r-btn); color: var(--color-fg-secondary); font: inherit; cursor: pointer; white-space: nowrap; }
@@ -70,63 +79,80 @@ body { overflow: hidden; }
 /* the breadcrumb in the Properties sheet (the canvas's is under it): wraps, never cut */
 .dc-sheet-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 6px; font-size: 12px; }
 .dc-crumb-sep { color: var(--color-fg-muted); }
-.dc-emptymsg { position: absolute; inset: 0; min-height: 0; }
+/* An empty page: the first artboard's sizes (the card takes clicks, the canvas around it still pans and draws) */
+.dc-first { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.dc-first[hidden] { display: none; }
+.dc-firstbox { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px; max-width: calc(100% - 32px);
+  border-radius: var(--kit-r-xl); background: var(--color-panel); box-shadow: var(--shadow-popover); font-size: 14px; }
+.dc-firstbox > span { color: var(--color-fg-muted); font-size: 12px; }
+.dc-firstgrid { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+.dc-firstitem { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; width: 96px; height: 112px; padding: 8px;
+  border: 1px solid var(--color-border-line); border-radius: var(--kit-r-lg); background: none; color: var(--color-fg); font: inherit; font-size: 12px; cursor: pointer; }
+.dc-firstitem:hover { background: var(--color-action-hover); }
+.dc-firstitem small { color: var(--color-fg-muted); font-size: 11px; }
+.dc-firstshape { height: 48px; margin-bottom: auto; border: 1px solid var(--color-border-line); border-radius: var(--kit-r-sm); background: var(--color-bg); }
 
 /* Notes */
 .dc-notes { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .dc-note { position: absolute; cursor: grab; user-select: none; }
 .dc-note[contenteditable="true"], .dc-note[contenteditable="plaintext-only"] { cursor: text; user-select: text; outline: calc(1.5px * var(--inv)) solid var(--dc-sel); }
+:is(.dc-title1, .dc-sticky):not([contenteditable]) span { pointer-events: none; } /* a long text's pieces (noteWords): a press or a comment is on the note */
 .dc-title1 { font: 700 72px/1.15 var(--font-display); white-space: nowrap; letter-spacing: -0.01em; }
 .dc-sticky { box-sizing: border-box; padding: 16px; border-radius: 4px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; overflow: auto;
   box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 4px 14px rgba(0,0,0,.06); font-family: var(--font-sans); }
 .dc-shape { box-sizing: border-box; border: 2px solid; }
 
+/* A comment's numbered mark (bridge.js) lies on the artboards, under every floating part: the breadcrumb is the lowest (5) */
+[data-hermes-pin] { z-index: 3 !important; }
+
 /* Element toolbar */
 .dc-tools { position: fixed; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--kit-r-lg);
   border: 1px solid var(--color-border-line); background: var(--color-panel); box-shadow: var(--shadow-popover); }
 .dc-tools[hidden] { display: none; }
-.dc-askin { width: 300px; height: 28px; padding: 0 8px; border: 0; outline: none; background: transparent; color: var(--color-fg); font: inherit; font-size: 13px; }
+.dc-pressed .dc-tools, .dc-pressed .dc-handle { pointer-events: none; } /* a drag in an artboard passes under them */
 
-/* Properties panel */
-#dc-panel { width: 288px; flex-shrink: 0; overflow-y: auto; border-left: 1px solid var(--color-border-line); background: var(--color-panel); padding: 10px 12px 24px; font-size: 12px; }
-#dc-panel[hidden] { display: none; }
+/* The Properties card's own rules are in _kit/card.css; the row above the canvas is no part of what it floats over. */
+#dc-panel { top: 8px; }
+#dc-view .dc-find { top: 12px; }
+/* While it is open the bottom tools centre in the canvas it leaves. */
+#dc-app.is-panel:not(.is-sheet) .dc-pill-b { left: calc((100% - 342px) / 2); }
+.dc-tree { position: relative; flex: 0 1 auto; max-height: 30%; min-height: 0; overflow-y: auto; padding: 0 8px 6px; border-bottom: 1px solid var(--color-border-line); }
 .dc-ptitle { margin: 4px 0 6px; font-weight: 600; font-size: 13px; color: var(--color-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dc-sec { padding: 8px 0; border-top: 1px solid var(--color-border-line); }
-.dc-sec h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--color-fg-muted); }
-.dc-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 30px; color: var(--color-fg-secondary); }
-.dc-row > span:first-child { overflow-wrap: break-word; min-width: 0; }
-.dc-row.dc-tick { grid-template-columns: auto minmax(0, 1fr); }
-.dc-row.dc-tick > span { overflow-wrap: break-word; min-width: 0; }
-.dc-row input[type=text], .dc-row input[type=number], .dc-row select, .dc-row textarea { width: 100%; min-width: 0; height: 26px; padding: 0 6px;
-  border: 1px solid var(--color-border-line); border-radius: var(--kit-r-btn); background-color: var(--color-bg); color: var(--color-fg); font: inherit; font-size: 12px; }
-.dc-row textarea { height: auto; padding: 4px 6px; resize: vertical; }
-.dc-row input:disabled, .dc-row select:disabled { opacity: .55; }
-.dc-row input[type=checkbox] { justify-self: start; }
+.dc-shot { display: flex; align-items: center; justify-content: center; min-height: 96px; margin: 4px 0 8px; border-radius: var(--kit-r-md); color: var(--color-fg-muted);
+  background: repeating-conic-gradient(var(--color-hover) 0 25%, transparent 0 50%) 0 0 / 12px 12px; }
+.dc-shot img { max-width: 100%; max-height: 160px; }
+.dc-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+.dc-empty .dc-pnote { display: flex; flex-direction: column; gap: 4px; }
+.dc-empty .dc-pnote b { color: var(--color-fg-secondary); font-weight: 600; }
+.dc-dsbadge { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 10px; border: 1px solid var(--color-border-line);
+  border-radius: var(--kit-r-lg); background: var(--color-bg); color: var(--color-fg-secondary); font: inherit; cursor: pointer; }
+.dc-dsbadge span:last-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-dsbadge svg { flex: none; width: 14px; height: 14px; }
+/* popovers: the colour's (Colors | Custom), the toolbar's (border, radius, spacing) */
+.dc-pop:has(.dc-handoff) { width: 360px; }
+.dc-handoff .dc-hint { margin: 0; }
+.dc-handoff .dc-code { margin: 0; max-height: 160px; }
+.dc-handoff textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--color-border-line); border-radius: var(--kit-r-sm);
+  background: var(--color-bg); color: var(--color-fg); font: inherit; }
+.dc-tsw .dc-sw { width: 16px; height: 16px; }
 .dc-color { display: flex; gap: 4px; align-items: center; min-width: 0; }
-.dc-color input[type=color] { width: 26px; height: 26px; padding: 0; border: 1px solid var(--color-border-line); border-radius: 5px; background: none; flex-shrink: 0; }
+.dc-color input[type=color] { width: 26px; height: 26px; padding: 0; border: 1px solid var(--color-border-line); border-radius: var(--kit-r-btn); background: none; flex-shrink: 0; }
 .dc-colorbox { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .dc-swatches { display: flex; flex-wrap: wrap; gap: 3px; }
-.dc-swatches button { width: 16px; height: 16px; padding: 0; border: 1px solid var(--color-border-strong); border-radius: 4px; cursor: pointer; }
+.dc-swatches button { width: 16px; height: 16px; padding: 0; border: 1px solid var(--color-border-strong); border-radius: var(--kit-r-sm); cursor: pointer; }
 .dc-range { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .dc-range input { flex: 1; min-width: 0; }
 .dc-rangeval { font-variant-numeric: tabular-nums; color: var(--color-fg-muted); min-width: 32px; text-align: right; }
-.dc-reset { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--kit-r-icon); background: none; color: var(--color-fg-muted); cursor: pointer; }
-.dc-reset svg { width: 13px; height: 13px; }
-.dc-reset:hover { background: var(--color-action-hover); color: var(--color-fg); }
-.dc-wide { width: 100%; justify-content: center; border: 1px solid var(--color-border-line) !important; }
 .dc-hint { color: var(--color-fg-muted); margin: 8px 0; }
-.dc-row .kit-seg .kit-btn { height: 24px; padding: 0 6px; }
 
 /* Toolbar */
 .dc-status { font-size: 12px; color: var(--color-fg-muted); }
 .dc-save { background: var(--color-accent) !important; }
 
 /* The full-window view */
-#dc-focus { position: absolute; inset: 0; z-index: 25; display: flex; flex-direction: column; background: var(--dc-canvas); }
+#dc-focus { position: absolute; inset: -46px 0 0; z-index: 45; display: flex; flex-direction: column; background: var(--dc-canvas); }
 #dc-focus[hidden] { display: none; }
-.dc-fhead { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--color-border-line); background: var(--color-bg); }
-.dc-ftitle { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; }
-.dc-fcount { font-size: 12px; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+.dc-fhead { display: flex; align-items: center; gap: 2px; height: 46px; box-sizing: border-box; flex: none; padding: 0 8px; border-bottom: 1px solid var(--color-border-line); background: var(--color-bg); }
 .dc-fstage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .dc-fbox { position: absolute; transform-origin: 0 0; background: #fff; box-shadow: 0 2px 16px rgba(0,0,0,.14); }
 .dc-fstage.is-fill .dc-fbox { position: absolute; inset: 0; box-shadow: none; }
@@ -144,7 +170,7 @@ html[data-thumb] #dc-app { height: 100vh; display: block; }
 
 .dc-err .dc-fix { display: block; white-space: nowrap; margin-top: 6px; padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--kit-r-btn);
   background: transparent; color: inherit; font: inherit; cursor: pointer; pointer-events: auto; }
-.dc-err .dc-fix:hover { background: rgba(255,255,255,.12); }
+.dc-err .dc-fix:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 
 .dc-link { box-sizing: border-box; padding: 12px 14px; border-radius: 8px;
   background: var(--color-elevated, var(--color-panel)); color: var(--color-fg); border: 1px solid var(--color-border-line); font-size: 15px; line-height: 1.35; }
@@ -152,81 +178,85 @@ html[data-thumb] #dc-app { height: 100vh; display: block; }
 .dc-link-t:hover { text-decoration: underline; }
 .dc-link-u { display: block; margin-top: 4px; font-size: 12px; color: var(--color-fg-muted); overflow-wrap: anywhere; }
 
-/* The canvas's chrome, in Hermes' theme: no bar; pills float over the canvas (pages, the view's tools, the drawing tools),
-   the panel has four tabs. Its colours, radii and shadows are the app's and follow it; the artboards keep their own look. */
-#dc-bar { display: none; }
-:root, :root[data-theme="dark"], :root[data-theme="light"] { --dc-canvas: color-mix(in srgb, var(--color-bg) 92%, var(--color-fg)); --dc-dots: color-mix(in srgb, var(--color-fg) 12%, transparent);
+/* The canvas's chrome, in Hermes' theme: a flat row over the canvas (the page, Play, Properties, Comment), the drawing tools
+   floating at its foot. Its colours, radii and shadows are the app's and follow it; the artboards keep their own look. */
+#dc-bar { display: flex; align-items: center; gap: 2px; height: 46px; padding: 0 8px; box-sizing: border-box; border-bottom: 1px solid var(--color-border-line); background: var(--color-bg); }
+#dc-bar[hidden], #dc-bar:empty, html[data-thumb] #dc-bar { display: none; }
+:is(#dc-bar, .dc-fhead) .kit-btn { flex: none; min-width: 28px; height: 28px; padding: 0 6px; justify-content: center; white-space: nowrap; font-size: 12.5px; }
+:is(#dc-bar, .dc-fhead) .kit-btn.is-on { background: var(--color-hover); color: var(--color-accent); }
+#dc-bar .dc-page { flex: 0 1 auto; min-width: 0; color: var(--color-fg); }
+#dc-bar .dc-page span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#dc-bar .dc-gap { flex: 1; min-width: 0; }
+#dc-bar .dc-status { margin: 0 6px; }
+.dc-rowend { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+@media (max-width: 479px) { .dc-ask-btn span { display: none; } } /* the row whole on a phone: its name in the tooltip */
+.dc-rowsep { width: 1px; height: 18px; margin: 0 3px; background: var(--color-border-line); }
+:root, :root[data-theme="dark"], :root[data-theme="light"] { --dc-canvas: color-mix(in srgb, var(--color-bg) 92%, var(--color-fg));
   --dc-sel: var(--color-accent); --dc-play: var(--color-accent); --dc-note-fg: var(--color-fg); }
-.dc-pill { position: absolute; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--kit-r-lg);
-  background: linear-gradient(var(--color-elevated, var(--color-panel)), var(--color-elevated, var(--color-panel))), var(--color-bg);
-  border: 1px solid var(--color-border-line); box-shadow: var(--shadow-popover); }
-.dc-pill[hidden] { display: none; }
-.dc-pill-l { left: 12px; top: 10px; }
-.dc-pill-r { right: 12px; top: 10px; }
 .dc-pill-b { left: 50%; bottom: 14px; transform: translateX(-50%); }
-.dc-pill .kit-btn { min-width: 30px; height: 30px; padding: 0 6px; justify-content: center; gap: 4px; font-size: 12.5px; }
-.dc-pill .kit-btn.is-on { background: var(--color-hover); color: var(--color-accent); }
-.dc-pill .kit-btn svg + svg, .dc-pill .dc-zoomval svg, .dc-pill .dc-caretonly svg { width: 12px; height: 12px; opacity: .6; }
-.dc-pill .dc-caretonly { min-width: 16px; padding: 0 2px; }
-.dc-pill .dc-zoomval { min-width: 0; padding: 0 8px; font-variant-numeric: tabular-nums; }
-.dc-pill .dc-status { margin: 0 4px 0 8px; }
+.dc-pill-pen { left: 50%; bottom: 62px; transform: translateX(-50%); }
+.dc-pill-pen[hidden] { display: none; }
+.dc-pill-pen .kit-btn[aria-pressed=true] { background: var(--color-action-hover); }
+.dc-penswatch { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--color-border-line); }
+.dc-penwidth { width: 16px; background: currentColor; border-radius: 4px; }
+:is(.dc-page, .dc-caretonly) svg { width: 12px; height: 12px; opacity: .6; }
+:is(#dc-bar, .dc-pill) .dc-caretonly { min-width: 18px; padding: 0 2px; }
+.dc-pill .dc-ask-btn { margin-left: 4px; padding: 0 10px; background: var(--color-hover); white-space: nowrap; }
 #dc-view.is-hand { cursor: grab; }
 #dc-view.is-draw, #dc-view.is-draw * { cursor: crosshair !important; }
 #dc-view.is-hand iframe, #dc-view.is-draw iframe { pointer-events: none; }
 #dc-view.is-draw .dc-pill, #dc-view.is-draw .dc-pill * { cursor: default !important; }
 .dc-ghost { position: absolute; box-sizing: border-box; border: calc(1.5px * var(--inv, 1)) dashed var(--color-accent); pointer-events: none; }
+.dc-marquee { position: absolute; box-sizing: border-box; border: calc(1px * var(--inv, 1)) solid var(--dc-sel); background: color-mix(in srgb, var(--dc-sel) 10%, transparent); pointer-events: none; }
 .dc-note.is-sel { outline: calc(2px * var(--inv, 1)) solid var(--color-accent); outline-offset: calc(3px * var(--inv, 1)); }
 .dc-draw { line-height: 0; }
 .dc-draw svg { display: block; overflow: visible; }
-.dc-tabs { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; }
-.dc-tabs .kit-btn { height: 28px; font-size: 12.5px; justify-content: center; }
-.dc-tabs .kit-btn[aria-pressed="true"] { background: var(--color-hover); color: var(--color-fg); }
-.dc-tabs .dc-gap { flex: 1; }
 .dc-pnote { color: var(--color-fg-muted); line-height: 1.5; padding: 8px 2px; }
-.dc-outline { display: flex; flex-direction: column; gap: 1px; }
-.dc-orow { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 6px; border: 0; border-radius: var(--kit-r-md); background: none;
-  color: var(--color-fg-secondary); font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; flex: none; }
-.dc-orow:hover { background: var(--color-active); }
-.dc-orow.is-on { background: var(--color-hover); color: var(--color-accent); }
-.dc-orow b { font-weight: 500; flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
-.dc-orow > span:last-child { color: var(--color-fg-muted); overflow: hidden; text-overflow: ellipsis; }
-.dc-ocaret, .dc-oicon { flex: none; width: 14px; height: 14px; display: inline-flex; }
-.dc-ocaret svg, .dc-oicon svg { width: 14px; height: 14px; }
-.dc-oicon { color: var(--color-fg-muted); }
 .dc-code { margin: 0 0 8px; padding: 8px; max-height: 60vh; overflow: auto; border-radius: var(--kit-r-sm); border: 1px solid var(--color-border-line);
-  background: var(--color-bg); color: var(--color-fg-secondary); font: 11.5px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  background: var(--color-bg); color: var(--color-fg-secondary); font: 11.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dc-save { color: var(--color-accent-fg, var(--color-bg)) !important; }
 html[data-thumb] .dc-pill { display: none; }
-.dc-pill .dc-status:empty { display: none; }
-/* the panel starts at the top of the stage, beside the view (its pills are the view's); its tabs fit its width */
-#dc-panel { overflow-x: hidden; }
-/* tabs keep their whole words (Hungarian's are long): a row too narrow for them all takes a second one */
-.dc-tabs { flex-wrap: wrap; row-gap: 2px; }
-.dc-tabs .kit-btn { flex: none; padding: 0 6px; white-space: nowrap; }
-.dc-tabs .kit-btn:last-child { margin-left: auto; } /* Close stays at the right, on whichever row it lands */
+.dc-status:empty { display: none; }
 
 /* The element toolbar's words never wrap; when it would be wider than the canvas they go and the icons stay. */
 .dc-tools .kit-btn { flex: none; white-space: nowrap; }
-.dc-tools.is-compact .kit-btn span { display: none; }
-/* The breadcrumb is placed by the page (design.js placeCrumbs): by the pills, never under them, off the selection. */
+.dc-tools.is-compact .kit-btn > span:not(.dc-sw, .dc-tlabel) { display: none; }
+.dc-tools .kit-btn > svg + svg, .dc-ttype > svg { width: 12px; height: 12px; margin-left: -3px; opacity: .6; } /* the caret of a button with a menu */
+.dc-ttype > svg { margin-left: 0; }
+.dc-tools.is-min .dc-textra, .dc-tools:not(.is-min) .dc-tmore { display: none; } /* too narrow: the kind's items go to More */
+/* The breadcrumb is placed by the page (design.js placeCrumbs): by the tools' row, never under it, off the selection. */
 #dc-view:has(.dc-pill-b) .dc-crumbs { max-width: calc(100% - 24px); }
-/* The full-window view is above the canvas's pills; its own head row has Back, the title, Previous / Next.
-   The canvas-only chrome (pills, the element toolbar, the breadcrumb) hides while it is open. */
-#dc-focus { z-index: 45; }
-#dc-app.is-focus .dc-pill, #dc-app.is-focus .dc-crumbs, #dc-app.is-focus ~ .dc-tools { display: none; }
-.dc-fhead .kit-btn { flex: none; white-space: nowrap; }
-.dc-fhead .kit-btn:disabled { opacity: .35; }
-/* Under 760 px the panel is a sheet over the canvas (opened by Properties, closed by its Close); while it is open the
-   canvas's tools step aside, the top pills too (Export, Play, Properties and Zoom were drawn over the sheet's tabs at
-   400 px): the sheet is above all canvas chrome and starts at the top. At 760 px and up the panel is beside the
-   canvas, as the page lays it out (design.js narrow()), its pills in the view (at 760 px the panel lay over the
+/* The full-window view lies over the canvas and its row; its own row has Back, the artboard's menu, Full screen, Fit and
+   Fill, then the canvas row's end. The tools' row stays; the element toolbar and the breadcrumb hide while it is open. */
+#dc-app.is-bare #dc-focus { top: 0; }
+#dc-app.is-focus #dc-view { z-index: auto; }
+#dc-app.is-focus .dc-pill-b, #dc-app.is-focus #dc-panel { z-index: 46; }
+#dc-app.is-focus .dc-crumbs, #dc-app.is-focus ~ .dc-tools, #dc-app.is-full .dc-pill { display: none; }
+.dc-fhead .dc-ftitle { flex: 0 1 auto; min-width: 0; max-width: 40%; padding: 0 8px; font-weight: 600; overflow: hidden; white-space: nowrap; }
+.dc-fhead .dc-ftitle span { overflow: hidden; text-overflow: ellipsis; }
+.dc-fhead .dc-gap { flex: 1; min-width: 0; }
+.dc-fhead .kit-seg { flex: none; margin: 0 4px; }
+.dc-fhead .kit-seg .kit-btn[aria-pressed=true] { background: var(--color-hover); color: var(--color-fg); }
+/* Under 760 px the panel is a sheet over the canvas (opened by Properties, closed by its Close or Properties again),
+   between the page's row and the tools' row, which stay in view (D-6: a full-height sheet hid them); the selection's
+   toolbar and breadcrumb step aside (the sheet has them under its tabs). At 760 px and up the panel is beside the
+   canvas, as the page lays it out (design.js narrow()), the tools' row in what it leaves (at 760 px the panel lay over the
    view, its tabs under Save, Play, Properties and Zoom). */
 @media (max-width: 759.98px) {
-  #dc-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 20; box-shadow: var(--shadow-popover); width: min(320px, 100%); }
-  #dc-app.is-sheet .dc-pill-b, #dc-app.is-sheet .dc-crumbs, #dc-app.is-sheet ~ .dc-tools,
-  #dc-app.is-sheet .dc-pill-l, #dc-app.is-sheet .dc-pill-r { display: none; }
-  #dc-app.is-sheet #dc-panel { z-index: 40; padding-top: 10px; }
+  #dc-panel { right: 0; bottom: 64px; z-index: 20; width: min(334px, 100%); max-width: 100%; }
+  #dc-app.is-sheet .dc-crumbs, #dc-app.is-sheet ~ .dc-tools { display: none; }
+  #dc-app.is-sheet #dc-panel { z-index: 40; }
 }
+/* Z held: a click zooms (the artboards let it through); Ctrl+\ hides the canvas's chrome until pressed again */
+#dc-view.is-zoomtool, #dc-view.is-zoomtool * { cursor: zoom-in !important; }
+#dc-view.is-zoomtool #dc-world, #dc-view.is-zoomtool #dc-world * { pointer-events: none !important; }
+#dc-app.is-bare .dc-pill, #dc-app.is-bare #dc-panel, #dc-app.is-bare .dc-crumbs, #dc-app.is-bare ~ .dc-tools { display: none !important; }
+/* Find and replace (_kit/find.js): left of the Properties card while it is open; its matches outlined on the artboards */
+#dc-app.is-panel:not(.is-sheet) .dc-find { right: 350px; }
+.dc-found { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(1px * var(--inv)) dashed var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
+.dc-found.is-cur { outline: calc(2px * var(--inv)) solid var(--color-accent); background: color-mix(in srgb, var(--color-accent) 28%, transparent); }
+.dc-found.is-locked { outline-color: var(--color-fg-muted); background: none; } /* found, never replaced */
 /* the selection's actions in the sheet (its toolbar steps aside while the sheet is open) */
 .dc-sheet-acts { display: flex; flex-wrap: wrap; gap: 2px; margin: 6px 0 4px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border-line); }
 .dc-sheet-acts .kit-btn { flex: none; }

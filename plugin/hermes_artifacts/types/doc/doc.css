@@ -1,14 +1,53 @@
-#doc-app { display: flex; min-height: calc(100vh - 44px); }
-#doc-toc { width: 220px; flex-shrink: 0; position: sticky; top: 44px; align-self: flex-start; max-height: calc(100vh - 44px);
-  overflow: auto; padding: 28px 12px 24px 20px; font-size: 13px; }
-#doc-toc a { display: block; padding: 3px 6px; border-radius: var(--kit-r-md); color: var(--color-fg-muted); text-decoration: none;
+#doc-app { display: flex; min-height: calc(100vh - 40px); }
+/* The left rail: the tabs, the one shown with its headings. Over the page (is-over) where it has no place of its own. */
+#doc-toc { width: 188px; flex-shrink: 0; box-sizing: border-box; position: sticky; top: 40px; align-self: flex-start; height: calc(100vh - 40px);
+  overflow: auto; padding: 16px 8px 24px 12px; font-size: 13px; }
+#doc-toc.is-over { position: fixed; top: 52px; left: 8px; z-index: 46; width: 260px; height: auto; max-height: calc(100vh - 124px); padding: 8px; border: 1px solid var(--color-border-line);
+  border-radius: var(--kit-r-lg); box-shadow: var(--shadow-popover); background: linear-gradient(var(--color-elevated, var(--color-panel)), var(--color-elevated, var(--color-panel))), var(--color-bg); }
+.doc-railtab { display: flex; align-items: center; border-radius: var(--kit-r-md); }
+.doc-railtab.is-on { background: var(--color-active); }
+.doc-railname { flex: 1; min-width: 0; padding: 5px 8px; border: 0; border-radius: var(--kit-r-md); background: none; color: var(--color-fg-secondary); font: inherit; text-align: left;
+  cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-railname:hover, .is-on > .doc-railname { color: var(--color-fg); }
+.doc-railtab .kit-btn { width: 24px; height: 24px; padding: 0; justify-content: center; }
+.doc-railcount { flex: none; padding: 0 6px; font-size: 11px; color: var(--color-fg-muted); }
+#doc-toc > .kit-btn { margin-top: 6px; font-size: 12.5px; padding: 0 8px; }
+#doc-toc a { display: block; padding: 3px 8px 3px 24px; border-radius: var(--kit-r-md); color: var(--color-fg-muted); text-decoration: none;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #doc-toc a:hover { background: var(--color-active); color: var(--color-fg); }
-#doc-toc a.l3 { padding-left: 18px; }
-@media (max-width: 1000px) { #doc-toc { display: none; } }
-#doc-view { flex: 1; min-width: 0; padding: 40px 24px 96px; }
+#doc-toc a.l2 { padding-left: 36px; }
+#doc-toc a.l3 { padding-left: 48px; }
+/* The headings as dashes at the left edge of a narrow page */
+#doc-dashes { position: fixed; left: 0; top: 50%; z-index: 44; transform: translateY(-50%); display: flex; flex-direction: column; gap: 7px; max-height: 60vh; overflow: hidden;
+  padding: 10px 4px; border: 0; border-radius: var(--kit-r-md); background: none; cursor: pointer; }
+#doc-dashes[hidden] { display: none; }
+#doc-dashes i { width: 12px; height: 2px; border-radius: 1px; background: var(--color-border-strong); }
+#doc-dashes i.l2 { width: 9px; }
+#doc-dashes i.l3 { width: 6px; }
+#doc-dashes:is(:hover, :focus-visible) i { background: var(--color-fg-muted); }
+/* The right panel: the versions or the comments; the page's column makes room for it */
+#doc-panel { width: 318px; flex-shrink: 0; box-sizing: border-box; position: sticky; top: 40px; align-self: flex-start; height: calc(100vh - 40px); display: flex; flex-direction: column;
+  border-left: 1px solid var(--color-border-line); background: linear-gradient(var(--color-panel), var(--color-panel)), var(--color-bg); font: 13px/1.4 var(--font-sans); }
+#doc-panel[hidden] { display: none; }
+.doc-panelhead { display: flex; align-items: center; flex: none; height: 44px; padding: 0 8px 0 16px; }
+.doc-panelhead b { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-panelrows { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 16px; }
+.doc-panelrow { display: block; width: 100%; padding: 8px; border: 0; border-radius: var(--kit-r-md); background: none; color: var(--color-fg); font: inherit; text-align: left; cursor: pointer; }
+.doc-panelrow:hover { background: var(--color-hover); }
+.doc-panelrow[aria-current] { background: var(--color-active); }
+.doc-panelrow > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.doc-panelrow > small { font-size: 12px; color: var(--color-fg-muted); }
+/* narrow, it floats over the page, which keeps its width; the host's comments list does so at the same widths (panelMode) */
+@media (max-width: 899.98px) { #doc-panel { position: fixed; inset: 48px 8px 8px auto; align-self: stretch; height: auto; z-index: 49; border: 1px solid var(--color-border-line); border-radius: var(--kit-r-lg); box-shadow: var(--shadow-popover); overflow: hidden; } }
+@media (max-width: 699.98px) { #doc-panel { position: fixed; inset: 40px 0 0; width: auto; border: 0; border-radius: 0; box-shadow: none; } }
+.doc-blk > :is(h1, h2, h3) { scroll-margin-top: 56px; } /* a heading jumped to stops under the top row */
+#doc-view { flex: 1; min-width: 0; padding: 52px 24px 112px; } /* above: room for the bar over words picked in the first line */
+@media (min-width: 1400px) {
+  #doc-toc { width: 300px; }
+  html:not(.doc-wide) body.doc-rail-open:not(.doc-panel-open) #doc-view { padding-right: 332px; } /* the column in the window's middle, whatever stands beside it */
+}
 
-.doc-prose { max-width: 720px; margin: 0 auto; font-size: 16px; line-height: 1.7; color: var(--color-fg); }
+.doc-prose { max-width: 672px; margin: 0 auto; font-size: 16px; line-height: 1.7; color: var(--color-fg); }
 .doc-prose h1 { font: 400 38px/1.2 var(--font-serif); margin: 0 0 24px; }
 .doc-prose h2 { font: 500 26px/1.3 var(--font-serif); margin: 40px 0 12px; }
 .doc-prose h3 { font-size: 18px; font-weight: 650; margin: 28px 0 8px; }
@@ -20,12 +59,22 @@
 .doc-prose li.task { list-style: none; margin-left: -1.3em; }
 .doc-prose li.task input { margin-right: 8px; }
 .doc-prose blockquote { margin: 0 0 14px; padding: 2px 0 2px 16px; border-left: 3px solid var(--color-border-strong); color: var(--color-fg-secondary); }
+/* Callouts ("> [!NOTE]"): the theme's accent, good, warning and bad colours */
+/* The kind's colour made opaque first: a theme may give one (Hermes' dark "ok" green) an alpha of its own, which
+   left that callout fainter than the others. */
+.doc-prose blockquote.callout { --callout: var(--color-accent); --callout-solid: rgb(from var(--callout) r g b / 1); padding: 8px 12px 8px 14px;
+  border-left-color: var(--callout-solid); border-radius: var(--kit-r-sm);
+  background: color-mix(in srgb, var(--callout-solid) 10%, transparent); color: var(--color-fg); }
+.doc-prose blockquote.callout > :last-child { margin-bottom: 0; }
+.doc-prose blockquote[data-callout="tip"] { --callout: var(--color-ok); }
+.doc-prose blockquote[data-callout="warning"] { --callout: var(--color-warn); }
+.doc-prose blockquote[data-callout="caution"] { --callout: var(--color-bad); }
 .doc-prose code { font: 0.88em var(--font-mono); padding: 1px 5px; border-radius: 4px; background: var(--color-hover); }
 .doc-prose pre { margin: 0 0 16px; padding: 14px 16px; border-radius: var(--kit-r-lg); background: var(--color-hover); overflow: auto; }
 .doc-prose pre code { padding: 0; background: none; font-size: 13px; line-height: 1.55; }
 .doc-prose hr { border: 0; border-top: 1px solid var(--color-border-line); margin: 28px 0; }
 .doc-prose a { color: var(--color-accent); }
-.doc-prose img { max-width: 100%; border-radius: var(--kit-r-sm); }
+.doc-prose :is(img, video) { max-width: 100%; border-radius: var(--kit-r-sm); }
 .doc-prose table { border-collapse: collapse; width: 100%; margin: 0 0 16px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .doc-prose th, .doc-prose td { padding: 7px 10px; border-bottom: 1px solid var(--color-border-line); text-align: left; vertical-align: top; }
 .doc-prose th { font-weight: 600; border-bottom-color: var(--color-border-strong); }
@@ -41,7 +90,6 @@ html[data-thumb] #doc-view { padding-top: 32px; }
 .doc-blk > :last-child { margin-bottom: 14px; }
 .doc-blk > :is(h1, h2, h3, h4, h5, h6):empty { min-height: 1lh; } /* an empty heading stored still takes its line (V6k: 0 px high) */
 .doc-blk.by-hermes { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
-.doc-blk.is-pending { opacity: .6; }
 .doc-src { display: block; width: 100%; box-sizing: border-box; padding: 6px 0 10px; margin: 0 0 4px; border: 0; resize: none; outline: none;
   overflow: hidden; background: transparent; color: var(--color-fg); font: 14px/1.65 var(--font-mono); tab-size: 2; }
 /* a section Hermes is still to write: its intent in place, Hermes' cursor at the first one while it works */
@@ -53,7 +101,7 @@ html[data-thumb] #doc-view { padding-top: 32px; }
 .doc-pend.is-here { border-left: 2px solid var(--color-accent); margin-left: -12px; padding-left: 10px; }
 .doc-pend.is-here > span:not(.doc-who) { font: 500 22px/1.35 var(--font-serif); color: var(--color-fg-secondary); }
 .doc-pend.is-here > span:not(.doc-who)::before, .doc-pend.is-here > span:not(.doc-who)::after { content: none; }
-.doc-who { position: absolute; left: -2px; top: -18px; font-size: 11px; line-height: 16px; font-weight: 600; padding: 0 5px; border-radius: 4px;
+.doc-who { position: absolute; left: -2px; top: -18px; font-size: 11px; line-height: 16px; font-weight: 600; padding: 0 5px; border-radius: var(--kit-r-md);
   color: var(--color-accent-fg, var(--color-bg)); background: var(--color-accent); animation: doc-blink 1.2s ease-in-out infinite; }
 @keyframes doc-blink { 50% { opacity: .55; } }
 .doc-pend-x { position: absolute; right: -4px; top: 0; border: 0; background: none; color: var(--color-fg-muted); font-size: 16px; line-height: 1;
@@ -67,9 +115,7 @@ html[data-thumb] #doc-view { padding-top: 32px; }
 .doc-ask.is-pending .doc-ask-st::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%;
   background: var(--color-accent); animation: doc-pulse 1s ease-in-out infinite; }
 @keyframes doc-pulse { 50% { opacity: .2; } }
-.doc-status { font-size: 12px; color: var(--color-fg-muted); margin-left: 12px; white-space: nowrap; }
-.doc-selbar { position: fixed; z-index: 150; display: flex; gap: 4px; padding: 4px; border-radius: var(--kit-r-lg); background: var(--color-bg-elevated, var(--color-bg));
+.doc-status { font-size: 12px; color: var(--color-fg-muted); margin: 0 6px; white-space: nowrap; }
+.doc-selbar { flex-wrap: wrap; max-width: calc(100vw - 24px); box-sizing: border-box; position: fixed; z-index: 150; display: flex; gap: 4px; padding: 4px; border-radius: var(--kit-r-lg); background: var(--color-bg-elevated, var(--color-bg));
   border: 1px solid var(--color-border-line); box-shadow: var(--shadow-popover); }
 .doc-selbar[hidden] { display: none; }
-.doc-askin { width: 260px; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: var(--kit-r-btn); border: 1px solid var(--color-border-line);
-  background: transparent; color: var(--color-fg); outline: none; }

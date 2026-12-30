@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -31,12 +32,73 @@ TOKENS = {"name": "T", "color": {"themes": [{"id": "light", "name": "Light"}, {"
           "shadow": {"tokens": [{"name": "s1", "value": {"light": "0 1px 2px #0003", "dark": "0 1px 2px #000"}}]},
           "zIndex": {"tokens": [{"name": "z-top", "value": "100"}]}}
 
+# The page's compiler as the page runs it (no browser globals stubbed): each token set's CSS and problems, and markers.
 PARITY = r"""
-global.window = {}; global.CSS = { escape: (s) => s.replace(/\./g, '\\.').replace(/^(\d)/, '\\3$1 ') };
+global.window = {};
 eval(require('fs').readFileSync(process.argv[1], 'utf8'));
-const r = window.dsKit.compile(JSON.parse(process.argv[2]));
-console.log(JSON.stringify({ css: r.css, problems: r.problems.length }));
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+console.log(JSON.stringify({
+  compiled: input.tokens.map((t) => { const r = window.dsKit.compile(t); return { css: r.css, problems: r.problems, titles: r.model.families.map((f) => f.title) }; }),
+  markers: input.markers.map((s) => window.dsKit.marker(s)) }));
 """
+# Where the two compilers parted before: numbers JavaScript writes without ".0", per-theme values in the themes'
+# order (a null, a key in capitals, a list), an optical size that is no number, a type with no groups, the fonts cap.
+EDGES = [{"color": {"themes": [{"id": "light"}, {"id": "dark"}, {"id": "hc"}],
+                    "tokens": [{"name": "late", "value": {"hc": "#000", "dark": "#111"}}, {"name": "nul", "value": {"light": "#fff", "dark": None}},
+                               {"name": "caps", "value": {"Dark": "#222", "light": "#333"}}, {"name": "listed", "value": ["#fff"]}]},
+          "type": {"families": {"sans": "system-ui"},
+                   "groups": [{"name": "T", "styles": [{"name": "a", "fontSize": 15.0, "lineHeight": 1.0, "opticalSize": "14"},
+                                                       {"name": "b", "fontSize": 15.5, "opticalSize": True},
+                                                       {"name": "9up", "fontSize": "1rem", "letterSpacing": 0.0}]}]},
+          "shadow": {"tokens": [{"name": "s", "value": {"light": "0 1px 2px #000", "dark": None, "HC": "0 0 0 #fff"}}]}},
+         # further families keyed like the page's sections: titled apart from them
+         {"type": {"sizes": {"body": "15px"}}, "typography": {"tokens": [{"name": "lead", "value": "1.5"}]},
+          "Colors": {"tokens": [{"name": "c1", "value": "1"}]}},
+         {"type": {"fonts": [{"family": f"F{i}", "file": f"f{i}.woff2"} for i in range(4097)]}}]
+MARKERS = ["<!-- @dsCard group='Actions' height=88 floor -->", '<!-- @dsCard\n group="Two words" page subtitle="a b" -->', "<p>none</p>"]
+
+
+SCOPED = r"""
+global.window = {};
+eval(require('fs').readFileSync(process.argv[1], 'utf8'));
+const { dsKit } = window, { tokens, css } = JSON.parse(require('fs').readFileSync(0, 'utf8')), ds = { tokens, css };
+console.log(JSON.stringify([dsKit.scoped(ds, 'film', 'light'), dsKit.scoped(ds, 'film', 'dark'), dsKit.worn(ds, null), dsKit.worn(ds, { theme: 'dark' }), dsKit.worn(ds, { theme: 'none' })]));
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class ScopedTests(unittest.TestCase):
+    """A system's CSS on a page that is not the system's own: its content alone wears it."""
+
+    def scoped(self, css):
+        done = subprocess.run([NODE, "-e", SCOPED, str(PLUGIN / "hermes_artifacts/types/_kit/ds.js")], input=json.dumps({"tokens": TOKENS, "css": css}),
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_every_selector_stays_in_the_content(self):
+        within, at = ":where(.film, .film *)", ":where(.film) "
+        for selector, expected in ((".btn, a:is(.x, .y)", f"{at}.btn, {at}a:is(.x, .y)"), ("html, body", ":where(.film), :where(.film)"), ("html.wide > body .x", ":where(.film).wide .x"),
+                                   (':root[data-theme="dark"] .x', f'.film[data-theme="dark"]{within} .x'), ("[data-theme=dark] .x", f"[data-theme=dark]{within} .x"),
+                                   (".body-text .html", f"{at}.body-text .html"), (".a\\,b", f"{at}.a\\,b"), ('[title="a,b{"]', f'{at}[title="a,b{{"]')):
+            with self.subTest(selector=selector):
+                self.assertEqual(self.scoped(selector + " { color: red }")[0].split("}\n")[-1].strip(), expected + " { color: red }")
+
+    def test_what_is_no_rule_is_left_alone(self):
+        css = """/* a { } */ @layer base; @font-face { font-family: X; src: url(data:font/woff2;base64,AA) }
+@keyframes in { from { opacity: 0 } to { opacity: 1 } }
+.card { background: url("a;{}.png"); --x: 1px; & .t { color: red } [data-theme="dark"] & { color: blue } }"""
+        out = self.scoped(css)[0]
+        for kept in ("@font-face { font-family: X; src: url(data:font/woff2;base64,AA) }", "@keyframes in { from { opacity: 0 } to { opacity: 1 } }",
+                     ':where(.film) .card { background: url("a;{}.png"); --x: 1px;', "& .t { color: red }", '[data-theme="dark"]:where(.film, .film *) & { color: blue }'):
+            self.assertIn(kept, out)
+
+    def test_the_theme_is_the_contents_own(self):
+        light, dark, *worn = self.scoped("@media (prefers-color-scheme: dark) and (width > 9px) { b { color: red } }")
+        self.assertIn("@media (max-width: 0) and (width > 9px) {\n:where(.film) b", light)
+        self.assertIn("@media (min-width: 0) and (width > 9px) {", dark)
+        self.assertIn('.film, [data-theme="light"]:where(.film, .film *) {', light)
+        self.assertEqual(worn, ["light", "dark", "light"])
 
 
 class BuildTests(unittest.TestCase):
@@ -51,13 +113,41 @@ class BuildTests(unittest.TestCase):
         self.assertIn(".\\32 xl {", css)
         names = {(p["family"], p["name"]) for p in m["problems"]}
         self.assertTrue({("color", "bad"), ("color", "loop"), ("spacing", "space-x")} <= names)
-        if NODE:
-            r = subprocess.run([NODE, "-e", PARITY, str(PLUGIN / "hermes_artifacts" / "types" / "_kit" / "ds.js"), json.dumps(TOKENS)],
-                               capture_output=True, text=True, timeout=60)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            js = json.loads(r.stdout)
-            self.assertEqual(css.split("\n", 1)[1], js["css"])
-            self.assertEqual(len(m["problems"]), js["problems"])
+        _, fonts = dsbuild.compile_css(EDGES[2])
+        self.assertEqual(fonts["problems"][-1]["reason"], "at most 4096 fonts")
+        self.assertEqual(dsbuild.model(EDGES[1])["problems"][0]["name"], "")
+        self.assertEqual([f["title"] for f in dsbuild.model(EDGES[1])["families"]], ["Typography tokens", "Colors tokens"])
+        self.assertEqual([f["title"] for f in dsbuild.model(TOKENS)["families"]][-1], "Z index")
+        if not NODE:
+            self.skipTest("node is not installed")
+        sets = [TOKENS] + EDGES
+        r = subprocess.run([NODE, "-e", PARITY, str(PLUGIN / "hermes_artifacts" / "types" / "_kit" / "ds.js")],
+                           input=json.dumps({"tokens": sets, "markers": MARKERS}), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        js = json.loads(r.stdout)
+        for i, tokens in enumerate(sets):
+            css, m = dsbuild.compile_css(tokens, "T")
+            self.assertEqual(css.split("\n", 1)[1], js["compiled"][i]["css"], i)
+            self.assertEqual(m["problems"], js["compiled"][i]["problems"], i)
+            self.assertEqual([f["title"] for f in m["families"]], js["compiled"][i]["titles"], i)
+        self.assertEqual([dsbuild._marker(s) for s in MARKERS], js["markers"])
+
+    def test_the_catalogue_is_the_pages(self):
+        files = {"components/Button/README.md": "A button.", "components/lib/preview.html": "x", "components/src/README.md": "x",
+                 "components/Cover/preview.html": "<svg/>", "components/Tag/preview.html": "<!-- @dsCard group='Status' -->"}
+        self.assertEqual([c["name"] for c in dsbuild.components(files)], ["Button", "Tag"])
+        self.assertEqual(dsbuild.components(files)[1]["group"], "Status")
+        files["components/Cover/README.md"] = "A cover component."  # a Cover with guidelines is a component
+        self.assertIn("Cover", [c["name"] for c in dsbuild.components(files)])
+
+    def test_a_system_without_a_readme_gets_its_generated_part(self):
+        out = dsbuild.build({"design-system.json": "{}", "tokens.json": json.dumps(TOKENS)}, {"title": "N"})
+        self.assertTrue(out["_readme_generated"])
+        self.assertTrue(out["README.md"].startswith("\n---\n" + dsbuild.README_MARK))
+        again = dsbuild.build({"tokens.json": json.dumps(TOKENS), "README.md": out["README.md"]}, {"title": "N"})
+        self.assertEqual(again["README.md"], out["README.md"])
+        self.assertTrue(again["_readme_generated"])
+        self.assertIn("fonts/Acme.woff2 is not in the system: no @font-face", again["api/tokens.md"])
 
     def test_publish_writes_the_generated_files_once(self):
         m = store.publish(path=str(ROOT / "examples" / "design-system"), title="Kiln", type="design-system")
@@ -94,6 +184,9 @@ class BuildTests(unittest.TestCase):
         api.handle("POST", "folders", {}, {"name": "Empty one"})
         self.assertIn("Empty one", api.handle("GET", "artifacts", {}, None)["folders"])
         self.assertIsNone(api.handle("POST", f"artifacts/{a}/meta", {}, {"folder": ""})["folder"])
+        # Edit details (the title menu): the title and the description in one change
+        details = api.handle("POST", f"artifacts/{a}/meta", {}, {"title": "F2", "description": "For the launch"})
+        self.assertEqual((details["title"], details["description"]), ("F2", "For the launch"))
         api.handle("POST", "folders", {}, {"name": "Empty one", "delete": True})
         self.assertNotIn("Empty one", api.handle("GET", "artifacts", {}, None)["folders"])
         with self.assertRaises(api.ApiError):

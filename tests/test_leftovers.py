@@ -4,8 +4,11 @@ max_versions go with their files, and the live histories stay bounded."""
 
 import json
 import os
+import shutil
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -199,11 +202,11 @@ class TypingAndChatNoteTests(unittest.TestCase):
         store.typing_set(doc, ["b-1"])  # the user typed, then stopped: no more pings, nothing rewrites it
         self.assertFalse(store.typing_expire())  # still live
         self.assertTrue(self.typing.exists())
-        later = time.time() + store.TYPING_TTL_S + 1
         for poll in (lambda: api.handle("GET", "artifacts", {}, None),  # the gallery's poll
                      lambda: op(doc, "doc.read"),  # the doc page's poll
                      lambda: store.typing_hits(doc, ["b-1"])):  # Hermes' edit check
             store.typing_set(doc, ["b-1"])
+            later = time.time() + store.TYPING_TTL_S + 1  # from this mark on: the polls before it may have taken long
             with mock.patch.object(store.time, "time", return_value=later):
                 poll()
             self.assertFalse(self.typing.exists())
@@ -231,11 +234,11 @@ class TypingAndChatNoteTests(unittest.TestCase):
 
     def test_notes_are_bounded(self):
         for i in range(store.MAX_CHAT_NOTES + 20):
-            store.chat_note_add(f"m{i} " + "w" * 3000, "[" + "r" * 1000 + "]")
+            store.chat_note_add(f"m{i} " + "w" * 3000, "[" + "r" * 10_000 + "]")
         notes = json.loads(self.notes.read_text("utf-8"))
         self.assertEqual(len(notes), store.MAX_CHAT_NOTES)
-        self.assertTrue(all(len(n["text"]) <= 2000 and len(n["ref"]) <= 600 for n in notes))
-        self.assertLess(self.notes.stat().st_size, 140_000)  # 50 x (2000 + 600) characters at most, and the keys
+        self.assertTrue(all(len(n["text"]) <= 2000 and len(n["ref"]) <= store.CHAT_NOTE_REF_MAX for n in notes))
+        self.assertLess(self.notes.stat().st_size, 560_000)  # 50 x (2000 + 9000) characters at most, and the keys
         self.assertEqual(notes[0]["text"][:3], "m20")  # the oldest went first
 
     def test_a_taken_note_is_never_replayed(self):
@@ -281,6 +284,62 @@ class TypingAndChatNoteTests(unittest.TestCase):
     def tearDown(self):
         for p in (self.typing, self.notes):
             p.unlink(missing_ok=True)
+
+
+class RefusedPublishTests(unittest.TestCase):
+    BAD = {"page": {"a.txt": "x"}, "dashboard": {"dashboard.json": "{"}, "slides": {"deck.json": "{"}, "doc": {"x.txt": "x"},
+           "sheet": {"sheet.json": "{"}, "board": {"board.json": "{"}, "design": {"canvas.json": "{"},
+           "model": {"model.json": {"parts": [{"id": "a", "kind": "nope"}]}}, "motion": {"modules/scenes.json": "{"},
+           "design-system": {"x.txt": "x"}, "no-such-type": {"a.txt": "x"}}
+
+    def refused(self, **args):
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            store.publish(**args)
+
+    def test_a_refused_first_publish_leaves_nothing(self):
+        self.assertEqual(set(self.BAD) - {"no-such-type"}, set(store.TYPES))
+        store.publish(title="There is a lock file", html="<p>x</p>")
+        before = sorted(os.listdir(store.root()))
+        for kind, files in self.BAD.items():
+            with self.subTest(kind):
+                self.refused(type=kind, title="Bad", files=files)
+                self.refused(type=kind, aid="a-name-of-its-own", files=files)
+                self.assertEqual(sorted(os.listdir(store.root())), before)
+        self.refused(type="page", title="Bad", path=str(ROOT / "no-such-file"))
+        self.assertEqual(sorted(os.listdir(store.root())), before)
+
+    def test_a_folder_that_was_there_stays(self):
+        aid = store.publish(type="model", title="Good", files={"model.json": {"parts": []}})["id"]
+        self.refused(aid=aid, files=self.BAD["model"])
+        self.refused(aid=aid, type="doc", files={"doc.md": "x"})
+        self.assertEqual((store.get_meta(aid)["versions"][-1]["n"], store.list_files(aid)), (1, ["model.json"]))
+        for name, inside in (("empty-before", None), ("used-before", "notes.txt")):  # not made by this publish
+            folder = store.root() / name
+            folder.mkdir()
+            if inside:
+                (folder / inside).write_text("mine", "utf-8")
+            self.refused(aid=name, type="model", files=self.BAD["model"])
+            self.assertEqual([p.name for p in folder.iterdir()], [inside] if inside else [])
+            shutil.rmtree(folder)
+
+    def test_another_publish_at_the_same_time(self):
+        """Good and bad ones under one new id, all at once: a refused one never takes the folder of the one that lands."""
+        for turn in range(10):
+            aid, start, lost = f"same-id-{turn}", threading.Barrier(6), []
+
+            def run(good):
+                start.wait()
+                try:
+                    store.publish(aid=aid, type="model", files={"model.json": {"parts": []}} if good else self.BAD["model"])
+                except Exception as e:
+                    if good:
+                        lost.append(repr(e))
+            threads = [threading.Thread(target=run, args=(i % 2 == 0,)) for i in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual((lost, len(store.get_meta(aid)["versions"]), store.list_files(aid)), ([], 3, ["model.json"]))
 
 
 class SweepTests(unittest.TestCase):
@@ -413,7 +472,7 @@ class SweepTests(unittest.TestCase):
         self.sweep()
         self.assertEqual(store.kv_all(dash), {"notes": [1]})
         self.assertEqual(len(store.kv_all(page)), 3)  # only a dashboard's own keys
-        self.assertEqual(json.loads(load_plugin()._read({"id": dash}))["storage"], {"notes": [1]})
+        self.assertEqual(json.loads(load_plugin()._read({"id": dash, "storage": True}))["storage"], {"notes": [1]})
 
     def test_bounded_per_call_and_goes_on_next_time(self):
         for i in range(3):
@@ -496,6 +555,8 @@ class SweepKeepsWhatIsWantedTests(unittest.TestCase):
         a = store.publish(html="<p>a</p>", title="Lost meta")["id"]
         b = store.publish(html="<p>b</p>", title="Lost both")["id"]
         store.publish(html="<p>b2</p>", aid=b)
+        store.sample_grant(a, True)
+        store.upload_add(a, "notes.txt", "aGk=")
         da, db = store._dir(a), store._dir(b)
         (da / "meta.json").unlink()
         (db / "meta.json").unlink()

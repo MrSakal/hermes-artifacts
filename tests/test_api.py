@@ -1,8 +1,10 @@
 """The REST API through FastAPI (skipped where FastAPI isn't installed), including hot reload."""
 
+import ast
 import os
 import sys
 import tempfile
+import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import unittest
 from pathlib import Path
 
@@ -16,6 +18,21 @@ try:
     from fastapi.testclient import TestClient
 except Exception:  # pragma: no cover
     FastAPI = None
+
+
+class ReloadOrderTests(unittest.TestCase):
+    def test_every_module_is_reloaded_after_what_it_imports(self):
+        package = PLUGIN / "hermes_artifacts"
+        source = (PLUGIN / "dashboard" / "plugin_api.py").read_text("utf-8")
+        listed = next(n.value.args[0].generators[0].iter for n in ast.parse(source).body
+                      if isinstance(n, ast.Assign) and n.targets[0].id == "_MODULES")
+        order = list(ast.literal_eval(listed))
+        self.assertEqual(sorted(order), sorted(p.stem for p in package.glob("*.py") if p.stem != "__init__"))
+        for name in order:
+            for node in ast.parse((package / f"{name}.py").read_text("utf-8")).body:
+                if isinstance(node, ast.ImportFrom) and node.level:
+                    for needed in [node.module] if node.module else [alias.name for alias in node.names]:
+                        self.assertLess(order.index(needed), order.index(name), f"{name} imports {needed}")
 
 
 @unittest.skipIf(FastAPI is None, "fastapi not installed")
@@ -45,13 +62,16 @@ class ApiTests(unittest.TestCase):
         self.assertIn('"thumb": true', r["html"])
         self.assertIn("window.hermes", r["html"])
         self.assertEqual(self.get("/vendor/fflate.umd.js").status_code, 200)
+        frame = self.get("/document-frame").json()["html"]
+        self.assertEqual(frame.count("DOCUMENT_ID"), 1)  # plugin.js puts the document's id there
+        self.assertIn("event.source !== parent", frame)
         self.assertEqual(self.get("/vendor/..%2Fdashboard%2Fdashboard.js").status_code, 404)
         self.assertEqual(self.get("/artifacts/nope-123").status_code, 404)
         self.assertEqual(self.get("/artifacts/BAD").status_code, 400)
         c = self.post(f"/artifacts/{self.aid}/comments", {"text": "x", "anchor": {"selector": "#a"}}).json()
         self.assertEqual(self.post(f"/artifacts/{self.aid}/comments/{c['id']}/resolve", {"resolved": True}).json()["resolved"], True)
         self.assertTrue(self.post(f"/artifacts/{self.aid}/meta", {"pinned": True}).json()["pinned"])
-        self.assertEqual(self.post(f"/artifacts/{self.aid}/op", {"op": "callTool", "args": {}}).status_code, 400)
+        self.assertEqual(self.post(f"/artifacts/{self.aid}/op", {"op": "unknown.op", "args": {}}).status_code, 400)
         self.assertEqual(self.post(f"/artifacts/{self.aid}/op", {"op": "save", "args": {"files": {"x.py": "y"}}}).status_code, 400)
 
     def test_hot_reload_after_update(self):

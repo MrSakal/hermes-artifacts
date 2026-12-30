@@ -53,7 +53,8 @@ MAX_COUNT = 1_000_000
 LIMITS = {"m": 300, "at": 200, "stack": 500, "tag": 20, "url": 500}
 # What each kind is called in a sentence (the only entry field that ever is: the server's own words).
 KINDS = {"error": "script error", "resource": "failed load", "rejection": "unhandled rejection",
-         "console": "console error", "csp": "CSP violation", "other": "error"}
+         "console": "console error", "csp": "CSP violation", "layout": "layout fault", "other": "error"}
+LAYOUT_MARK = "Layout: "  # a type page logs what it measured of its layout so (types/_kit/layout-check.js)
 OUTCOMES = ("ready", "threw", "timeout", "stalled")
 VIEWERS = ("desktop", "browser")
 _LOADS = ("ready", "threw", "timeout")  # an outcome that ends a load (stalled comes later, for the same load)
@@ -145,6 +146,8 @@ def _entry(e) -> Optional[dict]:
         if isinstance(v, (str, int, float)) and not isinstance(v, bool) and str(v) != "":
             out[key] = _cut(v, n)
     out["n"] = max(1, _count(e.get("n"), 1))
+    if k == "console" and out.get("m", "").startswith(LAYOUT_MARK):  # where it was logged says nothing of the fault
+        out = {"k": "layout", "m": out["m"][len(LAYOUT_MARK):], "n": out["n"]}
     return out
 
 
@@ -389,8 +392,9 @@ def written_at(aid: str) -> float:
 # each trimmed, within SHOW_CHARS as JSON. Uncaught errors and rejections first, then the most frequent.
 SHOW_ERRORS = 5
 SHOW_CHARS = 2048
+SHOW_LAYOUT = 10  # layout faults, one short line each, beside the errors
 SHOW_LIMITS = {"m": 200, "at": 120, "stack": 160, "tag": 20, "url": 120}
-_RANK = {"error": 0, "rejection": 0, "other": 1, "resource": 2, "console": 2, "csp": 2}
+_RANK = {"error": 0, "rejection": 0, "other": 1, "layout": 1, "resource": 2, "console": 2, "csp": 2}
 
 
 def _shown_error(e: dict) -> dict:
@@ -411,8 +415,11 @@ def _shown_error(e: dict) -> dict:
 def page_view(rec: dict) -> dict:
     """ha_check's ``page``: {opened, shown, blank (with shown "threw"), errors, more, dropped}. ``errors``:
     at most SHOW_ERRORS of the kept entries, most useful first, trimmed, within SHOW_CHARS (the page's own
-    text: data); ``more``: kept entries not shown; ``dropped``: ones never kept."""
-    entries = [e for e in rec.get("entries") or [] if isinstance(e, dict)]
+    text: data); ``more``: kept entries not shown; ``dropped``: ones never kept; ``layout`` (when there are any):
+    what the page measured of its layout, at most SHOW_LAYOUT lines."""
+    kept = [e for e in rec.get("entries") or [] if isinstance(e, dict)]
+    layout = [str(e.get("m") or "")[:SHOW_LIMITS["m"]] for e in kept if e.get("k") == "layout"]
+    entries = [e for e in kept if e.get("k") != "layout"]
     order = sorted(range(len(entries)), key=lambda i: (_usefulness(entries[i]), i))
     errors = [_shown_error(entries[i]) for i in order[:SHOW_ERRORS]]
     while len(errors) > 1 and len(json.dumps(errors, ensure_ascii=False, separators=(",", ":"))) > SHOW_CHARS:
@@ -422,6 +429,8 @@ def page_view(rec: dict) -> dict:
     if state == "threw":
         out["blank"] = bool(rec.get("blank"))
     out.update(errors=errors, more=len(entries) - len(errors), dropped=_count(rec.get("dropped")))
+    if layout:
+        out["layout"] = layout[:SHOW_LAYOUT]
     return out
 
 

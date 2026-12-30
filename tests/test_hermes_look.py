@@ -73,7 +73,7 @@ class HermesIcons(unittest.TestCase):
         has = lambda n: n in names or re.sub(r"^[a-z]+-", "", n) in names  # a type's own name, else the kit's
         calls = re.compile(r'(?:(?:kit\.icon|\bico|\bmicon|\bicon|\bsbtn|\bbtn|\bcbtn)\(|kit\.button\([^,()]*,)\s*"([A-Za-z][\w-]*)"\s*[,)]|\bicon: "([A-Za-z][\w-]*)"')
         for p, s in pages():
-            prefix = {"board.js": "bd-", "model.js": "md-", "sheet.js": "sh-", "doc.js": "doc-", "ds-page.js": "ds-"}.get(p.name, "")
+            prefix = {"board.js": "bd-", "model.js": "md-", "sheet.js": "sh-", "doc.js": "doc-", "links.js": "doc-", "tables.js": "doc-", "blocks.js": "doc-", "ds-page.js": "ds-"}.get(p.name, "")
             for m in calls.finditer(s):
                 n = m.group(1) or m.group(2)
                 self.assertTrue(has(n) or has(prefix + n), f"{p.name}: {n}")
@@ -82,18 +82,23 @@ class HermesIcons(unittest.TestCase):
 # Each type's own chrome (its bars, palettes, groups, menus, buttons and fields): rules whose radius is Hermes', by
 # the kit's tokens (--kit-r-icon 4 px, --kit-r-btn 2.5 px, --kit-r-sm/md/lg/xl its scale), never a number of its own.
 CHROME = {
-    "board/board.css": [".bd-tools", ".bd-tb", ".bd-zoom", ".bd-top", ".bd-ask", ".bd-ctx", ".bd-pop", ".bd-kind", ".bd-linkin"],
-    "sheet/sheet.css": [".sh-ac", ".sh-chart", ".sh-pop", ".sh-b", ".sh-chip", ".sh-chip-t", ".sh-chip-x", ".sh-chip-add", ".sh-seg", ".sh-agg",
-                        ".sh-ddp", ".sh-rp-x", ".sh-rc", ".sh-rc-x", ".sh-fb", ".sh-flt-add", ".sh-flt-q"],
+    "board/board.css": [".bd-tools", ".bd-tb", ".bd-tray", ".bd-top", ".bd-comments", ".bd-mode", ".bd-ctx", ".bd-pop", ".bd-kind", ".bd-linkin"],
+    "sheet/sheet.css": [".sh-ac", ".sh-chart", ".sh-pop", ".sh-b", ".sh-chip", ".sh-chip-x", ".sh-seg", ".sh-agg",
+                        ".sh-ddp", ".sh-rc", ".sh-fb", ".sh-flt-add", ".sh-flt-q", ".sh-who", ".sh-sw button",
+                        ".sh-rc-sw", ".sh-card", ".sh-card select", ".sh-rp-look", ".sh-rp-grad", ".sh-cuts", ".sh-snap", ".sh-bdp button", ".sh-pen", ".sh-myview", ".sh-tabcaret"],
     "dashboard/dashboard.css": [".dash-err", ".src-ib", ".src-li", ".src-more", ".src-arg", ".src-modal-card", ".dash-ask", ".src-edit",
-                                ".src-hist-row", ".dash-notice", ".dash-ask-sel", ".dash-ask-sel-b", ".dash-edit-tools"],
-    "design/design.css": [".dc-sbtn", ".dc-err", ".dc-crumbs", ".dc-tools", ".dc-reset", ".dc-pill", ".dc-orow", ".dc-code"],
-    "slides/slides.css": [".sl-thumb", ".sl-tools", ".sl-askin", ".sl-pnext", ".sl-sec", ".sl-pill", ".sl-dialog"],
+                                ".src-hist-row", ".dash-notice", ".dash-pill", ".dash-tools"],
+    "design/design.css": [".dc-sbtn", ".dc-err", ".dc-crumbs", ".dc-tools", ".dc-code",
+                          ".dc-color input[type=color]", ".dc-swatches button", ".dc-dsbadge"],
+    "_kit/card.css": [".dc-card", ".dc-pill", ".dc-reset", ".dc-orow", ".dc-pop", ".dc-field", ".dc-dd", ".dc-colorbtn", ".dc-swi"],
+    "slides/slides.css": [".sl-thumb", ".sl-tools", ".sl-pnext", ".sl-sec", ".sl-pill", ".sl-grip"],
     "model/model.css": [".md-pill", ".md-orow", ".md-ocaret", ".md-oeye", ".md-prob", ".md-tip", ".md-meas"],
-    "motion/motion.css": [".mo-more", ".mo-choice", ".mo-line", ".mo-pal", ".mo-seg"],
-    "doc/doc.css": ["#doc-toc a", ".doc-selbar", ".doc-askin"],
-    "doc/editor.css": [".doc-gutter button", ".doc-sb", ".doc-rm-item", ".doc-card-ok", ".doc-dateinp", ".doc-src-done", ".doc-dlg-in", ".doc-data-in"],
-    "design-system/ds.css": [".ds-nav-i", ".ds-nav-search", ".ds-btn", ".ds-in", ".ds-ib", ".ds-cin", ".ds-pop", ".ds-fl-i", ".ds-editor", ".ds-banner"],
+    "motion/motion.css": [".mo-more", ".mo-choice", ".mo-pal", ".mo-seg", ".mo-pill", ".mo-tools"],
+    "doc/doc.css": ["#doc-toc a", ".doc-selbar", ".doc-who"],
+    "doc/editor.css": [".doc-gutter button", ".doc-sb", ".doc-rm-item", ".doc-card-ok", ".doc-src-done", ".doc-fold-more", ".doc-link-to", ".doc-cal td button", ".doc-dlg-in", ".doc-data-cell", ".doc-pill",
+                       ".w-src"],
+    "design-system/ds.css": [".ds-nav-i", ".ds-nav-search", ".ds-btn", ".ds-in", ".ds-ib", ".ds-cin", ".ds-pop", ".ds-fl-i", ".ds-editor", ".ds-banner",
+                             ".ds-tag", ".ds-badge", ".ds-chip-t", ".ds-sw"],
 }
 
 
@@ -103,6 +108,15 @@ def rules(css, selector):
     for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
         if any(re.fullmatch(re.escape(selector) + r"(\[[^\]]*\]|:[\w-]+(\([^)]*\))?)*", x.strip()) for x in m.group(1).split(",")):
             yield m.group(1).strip(), m.group(2)
+
+
+class MenuShortcuts(unittest.TestCase):
+    def test_no_menu_bakes_its_shortcut_into_its_label(self):
+        # R3-5: every type's menus show an item's keys one way, muted at its right (the kit's keys:), never "Copy  (Ctrl+C)"
+        baked = re.compile(r'label:[^,}]*\+ "\s+\(|label: "[^"]*\s\((Ctrl|Shift|Alt)\+[^"]*\)"|\( [\]\[] \)')
+        found = [f"{p.relative_to(TYPES)}:{i}" for p in TYPES.rglob("*.js") if "vendor" not in p.parts
+                 for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if baked.search(line)]
+        self.assertEqual(found, [])
 
 
 PLUGIN = (ROOT / "plugin" / "desktop" / "plugin.js").read_text(encoding="utf-8")
@@ -169,6 +183,51 @@ class HermesRadii(unittest.TestCase):
                 for name, body in found:
                     for r in re.findall(r"border-radius:\s*([^;]+)", body):
                         self.assertRegex(r.strip(), r"^((var\(--kit-r-(icon|btn|sm|md|lg|xl)\)|0)\s*)+$|^50%$", f"{f} {name}: {r}")
+
+
+class HermesInk(unittest.TestCase):
+    def test_ink_on_accent_and_danger_fills_follows_the_theme(self):
+        # a skin with a light accent made the hard-coded white text on it unreadable
+        for p in sorted(TYPES.rglob("*.css")):
+            if "vendor" in p.parts:
+                continue
+            css = re.sub(r"/\*.*?\*/", "", p.read_text(encoding="utf-8"), flags=re.S)
+            self.assertNotRegex(css, r"var\(--color-(accent|bad)-fg,\s*#", p.name)
+            for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
+                if re.search(r"background(-color)?:\s*var\(--color-(accent|bad)\)", m.group(2)):
+                    self.assertNotRegex(m.group(2), r"(?<![-\w])color:\s*(#|white\b|rgb)", f"{p.name} {m.group(1).strip()}")
+                    # a mark drawn into a data-URI image keeps its own colour whatever the theme's ink is
+                    self.assertNotRegex(m.group(2), r"url\([^)]*data:image/svg\+xml[^)]*(stroke|fill)=('|%27)(%23|#|white|rgb)",
+                                        f"{p.name} {m.group(1).strip()}")
+
+    def test_the_doc_task_check_is_painted_in_ink_on_accent(self):
+        # the ticked box's check was a white stroke in a data-URI: now a mask the theme's ink-on-accent fills
+        css = (TYPES / "doc" / "editor.css").read_text(encoding="utf-8")
+        found = list(rules(css, ".doc-prose li.task > input:checked::before"))
+        self.assertTrue(found)
+        for _, body in found:
+            self.assertRegex(body, r"background:\s*var\(--color-accent-fg\)")
+            self.assertRegex(body, r"(?<![-\w])mask:\s*url\(")
+
+
+class SheetReferenceColours(unittest.TestCase):
+    """A formula's range references (its text in the editor, its range's outline on the grid) were eight fixed hex
+    hues; they now come from the theme, and a reference's text and outline share one variable."""
+
+    def test_the_eight_colours_come_from_the_theme_and_pair_text_with_outline(self):
+        css = re.sub(r"/\*.*?\*/", "", (TYPES / "sheet" / "sheet.css").read_text(encoding="utf-8"), flags=re.S)
+        for n in range(8):
+            definition = re.search(rf"--sheet-ref-{n}:\s*([^;]+);", css)
+            self.assertTrue(definition, n)
+            self.assertNotRegex(definition.group(1), r"#|\brgba?\(", n)
+            self.assertIn("var(--color-accent)", definition.group(1))
+            for selector in (f".sh-mirror .r{n}", f".sh-ref.r{n}"):
+                bodies = [body for _, body in rules(css, selector)]
+                self.assertTrue(bodies, selector)
+                self.assertTrue(all(re.fullmatch(rf"\s*color:\s*var\(--sheet-ref-{n}\);\s*", b) for b in bodies), selector)
+        outline = "".join(body for _, body in rules(css, ".sh-ref"))
+        self.assertRegex(outline, r"border:[^;]*currentColor")
+        self.assertNotRegex(outline, r"#|\brgba?\(")
 
 
 if __name__ == "__main__":

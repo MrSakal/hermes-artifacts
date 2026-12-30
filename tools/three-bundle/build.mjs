@@ -9,7 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const vendor = join(here, '..', '..', 'plugin', 'hermes_artifacts', 'types', 'vendor');
 const out = join(vendor, 'three.bundle.js');
 
-const banner = '/*! three.js r187 (npm three@0.187.0) | @license MIT | Copyright 2010-2026 three.js authors | see three.LICENSE. Includes the meshoptimizer decoder (MIT, Copyright 2016-2026 Arseny Kapoulkine) and fflate (MIT, Copyright 2026 Arjun Barrett). One classic script: window.THREE = core namespace + addons (OrbitControls, TransformControls, GLTFLoader, GLTFExporter, MeshoptDecoder, OBJLoader, MTLLoader, OBJExporter, STLLoader, STLExporter, PLYLoader, PLYExporter, ThreeMFLoader, SVGLoader, BufferGeometryUtils, ConvexGeometry, RoundedBoxGeometry, LoftGeometry, Line2, LineSegments2, LineMaterial, LineGeometry, LineSegmentsGeometry, CSS2DRenderer, CSS2DObject). */';
+const banner = '/*! three.js r187 (npm three@0.187.0) | @license MIT | Copyright 2010-2026 three.js authors | see three.LICENSE. Includes the meshoptimizer decoder (MIT, Copyright 2016-2026 Arseny Kapoulkine) and fflate (MIT, Copyright 2026 Arjun Barrett). One classic script: window.THREE = core namespace + addons (OrbitControls, TransformControls, GLTFLoader, GLTFExporter, MeshoptDecoder, OBJLoader, MTLLoader, OBJExporter, STLLoader, STLExporter, PLYLoader, PLYExporter, ThreeMFLoader, FBXLoader, ColladaLoader, unzipSync, SVGLoader, BufferGeometryUtils, ConvexGeometry, RoundedBoxGeometry, LoftGeometry, Line2, LineSegments2, LineMaterial, LineGeometry, LineSegmentsGeometry, CSS2DRenderer, CSS2DObject). */';
 
 const result = await build({
   absWorkingDir: here,
