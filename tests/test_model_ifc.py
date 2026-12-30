@@ -3,22 +3,35 @@ its elements, units, openings, shared shapes, a site far from the origin, the li
 are written here; none comes from another program. The converter runs under node, the page's own part in headless Chrome."""
 
 import base64
+import hashlib
 import json
 import math
 import re
 import shutil
 import struct
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _browser as B
-from hermes_artifacts import api, model_reads, store
+from hermes_artifacts import api, ifc_reader, model_reads, store
+from test_ifc_reader import Npm, sends
 
 ROOT = Path(__file__).resolve().parent.parent
 TYPES = ROOT / "plugin" / "hermes_artifacts" / "types"
 NODE = shutil.which("node")
+LIBRARY = TYPES / "vendor" / "web-ifc-api-iife.js"
+PACKAGE = ROOT / "tools" / "ifc-bundle" / "web-ifc-0.0.81.tgz"  # not in git: tools/ifc-bundle/README.md says how to get it
+NO_PACKAGE = "the web-ifc package is not in tools/ifc-bundle (npm pack web-ifc@0.0.81 there)"
+
+
+def reader():
+    """The IFC reader's WebAssembly, from the package beside the tool."""
+    with tarfile.open(PACKAGE) as files:
+        return files.extractfile(ifc_reader.MEMBER).read()
 GUID = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
 
 
@@ -255,13 +268,13 @@ def round_shapes(unit="mm"):
 
 HARNESS = r"""
 console.log = console.warn = console.error // the answer alone goes to stdout
-const fs = require('fs'), [bundle, types, ...names] = process.argv.slice(2)
+const fs = require('fs'), vm = require('vm'), [library, wasm, types, ...names] = process.argv.slice(2)
 globalThis.WorkerGlobalScope = 1; new Response('') // node's own fetch loads before it is hidden that this is node
 Object.defineProperty(process, 'versions', { value: {} }) // web-ifc's browser build, as the page has it
-;(0, eval)(fs.readFileSync(bundle, 'utf8'))
+vm.runInThisContext(fs.readFileSync(library, 'utf8'))
 const ifc = require(types + '/ifc.js')
 ;(async () => {
-  globalThis.fetch = async () => new Response(Buffer.from(WebIFC.wasm, 'base64'), { headers: { 'Content-Type': 'application/wasm' } })
+  globalThis.fetch = async () => new Response(fs.readFileSync(wasm), { headers: { 'Content-Type': 'application/wasm' } })
   const out = {}, api = new WebIFC.IfcAPI(); await api.Init(() => 'web-ifc.wasm', true)
   for (const name of names) {
     const [file, limits] = name.split('|'), bytes = new Uint8Array(fs.readFileSync(file)), t = performance.now()
@@ -283,11 +296,13 @@ def convert(files, limits=None):
     with tempfile.TemporaryDirectory(prefix="ifc-") as folder:
         script, names = Path(folder) / "convert.js", {}
         script.write_text(HARNESS, "utf-8")
+        wasm = Path(folder) / "web-ifc.wasm"
+        wasm.write_bytes(reader())
         for i, (name, data) in enumerate(files.items()):
             path = Path(folder) / f"{i}.ifc"
             path.write_bytes(data)
             names[name] = f"{path}|{json.dumps(limits or {})}"
-        run = subprocess.run([NODE, "--max-old-space-size=4096", str(script), str(TYPES / "vendor" / "web-ifc.bundle.js"), (TYPES / "model").as_posix(), *names.values()],
+        run = subprocess.run([NODE, "--max-old-space-size=4096", str(script), str(LIBRARY), str(wasm), (TYPES / "model").as_posix(), *names.values()],
                              capture_output=True, encoding="utf-8", timeout=300)
         if run.returncode or not run.stdout:
             raise AssertionError(run.stderr[-2000:] or f"node ended with {run.returncode}")
@@ -303,16 +318,21 @@ def convert(files, limits=None):
 
 
 class LibraryTests(unittest.TestCase):
+    def test_the_script_is_upstreams_own(self):
+        """Byte for byte what npm's web-ifc 0.0.81 holds (tools/ifc-bundle/README.md)."""
+        self.assertEqual(hashlib.sha256(LIBRARY.read_bytes()).hexdigest(), "01d02b57c72c4c6559cfdf95f61b6e8d0a54b42fb8efae8e11b89b4f9c3ad3e4")
+
     def test_only_the_vendored_script_is_served(self):
-        served = api.handle("GET", "/vendor/web-ifc.bundle.js", {}, None)
-        self.assertEqual(served["text"], (TYPES / "vendor" / "web-ifc.bundle.js").read_text("utf-8"))
-        for name in ("web-ifc.LICENSE.md", "../model/ifc.js", "..\\model\\ifc.js", str(TYPES / "model" / "ifc.js"), "web-ifc.wasm", ""):
+        served = api.handle("GET", "/vendor/web-ifc-api-iife.js", {}, None)
+        self.assertEqual(served["text"], LIBRARY.read_text("utf-8"))
+        for name in ("web-ifc.LICENSE.md", "../model/ifc.js", "..\\model\\ifc.js", str(TYPES / "model" / "ifc.js"), "web-ifc.wasm", "../../../.tools/web-ifc-0.0.81.wasm", ""):
             with self.subTest(name=name), self.assertRaises(api.ApiError) as refused:
                 api.handle("GET", "/vendor/" + name, {}, None)
             self.assertEqual(refused.exception.status, 404)
 
 
 @unittest.skipUnless(NODE, "node is not on PATH")
+@unittest.skipUnless(PACKAGE.is_file(), NO_PACKAGE)
 class ConvertTests(unittest.TestCase):
     def sizes(self, row):
         return [round(v, 2) for v in row["size"]]
@@ -446,6 +466,10 @@ if (!await until('!!window.__model') || !await until('!!__model.built() || !!doc
 if (!await page('return M.state().glOK')) return null
 const drop = (name, data) => page(`const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('${data}'), c => c.charCodeAt(0))], '${name}')); q('#md-view').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d }))`)
 const asked = () => api.top("window.__ops.filter(o => o.op === 'vendor').map(o => o.args.name)")
+const fetches = () => api.top("window.__ops.filter(o => o.op === 'ifc.reader').map(o => o.args.fetch)")
+const cover = () => page('const b = q(".md-busy"); return b && [b.querySelector("[role=status]").textContent, ...[...b.querySelectorAll("button")].map(x => x.textContent)]')
+const press = label => page(`[...document.querySelectorAll('.md-busy button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`)
+const said = async (text, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(50)) { const c = await cover().catch(() => null); if (c && c[0].includes(text)) return c } return 'never said: ' + text + ' but ' + JSON.stringify(await cover()) }
 const saved = async () => { for (let i = 0; i < 200; i++) { if (await page('return !M.state().dirty')) return true; await wait(50) } return false }
 const out = {}
 """
@@ -453,8 +477,12 @@ BOX = {"model.json": {"parts": [{"id": "b", "kind": "box", "size": [1000, 1000, 
 
 
 @unittest.skipUnless(B.AVAILABLE, "Chrome or node is not installed")
+@unittest.skipUnless(PACKAGE.is_file(), NO_PACKAGE)
 class PageTests(unittest.TestCase):
     def setUp(self):
+        self.kept = ifc_reader._path()  # downloaded before, but in the tests of the question itself
+        self.kept.parent.mkdir(exist_ok=True)
+        self.kept.write_bytes(reader())
         self.host = B.Host()
         self.addCleanup(self.host.close)
 
@@ -477,7 +505,7 @@ await drop('h\u00e1z 1.ifc', HOUSE)
 out.cover = await page('const b = q(".md-busy"); return [!!b, b && b.querySelector("button").textContent]')
 out.done = await until('__model.model().parts.length === 2 && __model.built()._records.length > 1 && !document.querySelector(".md-busy")')
 await wait(800); out.saved = await saved()
-out.asked = await asked()
+out.asked = await asked(); out.fetches = await fetches()
 out.part = await page('return M.model().parts[1]')
 out.size = await page('const b = new THREE.Box3().setFromObject(M.objectsOf(M.model().parts[1].id)[0]), s = b.getSize(new THREE.Vector3()); return [Math.round(b.min.z), Math.round(s.z)]')
 out.wall = await page('const id = M.model().parts[1].id, wall = M.built()._records[1].elements.find(e => e.name === "Fal 1"); M.setSel([id + "/" + wall.key]); await new Promise(r => setTimeout(r, 300)); return { key: wall.key, fire: wall.props.Pset_WallCommon.FireRating, panel: q("#md-panel").innerText }')
@@ -488,7 +516,8 @@ return out
 """)
         self.assertEqual(out["before"], ["three.bundle.js"])
         self.assertEqual((out["cover"], out["done"], out["saved"]), ([True, "Cancel"], True, True))
-        self.assertEqual(out["asked"], ["three.bundle.js", "web-ifc.bundle.js"])
+        self.assertEqual(out["asked"], ["three.bundle.js", "web-ifc-api-iife.js"])
+        self.assertEqual(out["fetches"], [False])  # nothing was asked, nothing downloaded
         self.assertEqual((out["part"]["src"], "fit" in out["part"], out["part"]["name"]), ("meshes/h-z-1.glb", False, "h\u00e1z 1.ifc"))
         self.assertEqual(out["size"], [0, 6000])  # real size and height
         self.assertEqual(out["wall"]["fire"], "EI 60")
@@ -499,6 +528,73 @@ return out
         table = model_reads.table(aid, "elements.tsv", store.get_meta(aid)["versions"][-1]["n"])  # the page may save once more in the same session
         self.assertIn(f"{out['part']['id']}/{out['wall']['key']}\tFal 1\t", table)
         self.assertIn("Pset_WallCommon.FireRating=EI 60", table)
+
+    def test_the_reader_is_asked_for_first(self):
+        """Says what comes from where, fetches on Download only; a failure can be tried again without dropping the file again."""
+        self.kept.unlink()
+        npm = Npm(lambda handler: self.answer(handler))
+        self.addCleanup(npm.close)
+        self.answer = sends(b"no", status=503)
+        self.host.hooks["ok"] = lambda: setattr(self, "answer", sends(PACKAGE.read_bytes())) or {}
+        aid = store.publish(type="model", title="House", files=BOX)["id"]
+        with mock.patch.object(ifc_reader, "URL", npm.url):
+            out = self.run_page(aid, f"const HOUSE = '{base64.b64encode(house().bytes()).decode()}'\n" + r"""
+const brought = n => until('__model.model().parts.length === ' + n + ' && __model.built()._records.length === ' + n + ' && !document.querySelector(".md-busy")')
+await drop('house.ifc', HOUSE); out.ask = await said('npm')
+out.focus = await page('return document.activeElement.textContent')
+await press('Cancel'); await wait(300)
+out.cancelled = [await cover(), await page('return M.model().parts.length'), await api.top("window.__ops.filter(o => o.op === 'notify').pop().args")]
+await drop('house.ifc', HOUSE); await said('npm'); out.before = await fetches()
+await press('Download'); out.refused = await said('refused')
+await api.top("fetch('/hook/ok').then(r => r.json())")
+await press('Try again'); out.done = await brought(2)
+out.after = await fetches()
+await drop('house.ifc', HOUSE); out.again = await brought(3)
+out.last = await fetches(); out.saved = await saved()
+return out
+""")
+        ask, get, cancel = out["ask"]
+        self.assertIn("3.7 MB", ask)
+        self.assertIn("the machine Hermes runs on", ask)
+        self.assertEqual((get, cancel, out["focus"]), ("Download", "Cancel", "Cancel"))
+        self.assertEqual(out["cancelled"][:2], [None, 1])
+        self.assertIn("was not downloaded", out["cancelled"][2]["message"])
+        self.assertEqual(out["before"], [False, False])
+        self.assertEqual(out["refused"][1:], ["Try again", "Cancel"])
+        self.assertEqual((out["done"], out["after"]), (True, [False, False, True, True]))
+        self.assertEqual((out["again"], out["last"]), (True, out["after"]))  # this page has it: nothing is asked
+        self.assertTrue(out["saved"])
+        self.assertEqual((len(npm.asked), self.kept.is_file()), (2, True))
+
+    def test_published_files_ask_once_when_the_model_is_open(self):
+        self.kept.unlink()
+        npm = Npm(sends(PACKAGE.read_bytes()))
+        self.addCleanup(npm.close)
+        aid = store.publish(type="model", title="Two", files={"model.json": {"parts": [{"id": n, "kind": "file", "src": f"meshes/{n}.ifc"} for n in ("a", "b")]},
+                                                               "meshes/a.ifc": {"base64": base64.b64encode(house().bytes()).decode()}, "meshes/b.ifc": {"base64": base64.b64encode(house("IFC2X3", "m").bytes()).decode()}})["id"]
+        with mock.patch.object(ifc_reader, "URL", npm.url):
+            out = self.run_page(aid, r"""
+out.ask = await said('npm-r')
+const shown = () => page('const m = q(".md-msg"); return [M.state().probs.map(p => p.msg), m.hidden || !m.offsetParent]')
+out.waiting = await shown(); await press('Mégse')
+out.open = await until('!!__model.built() && !document.querySelector(".md-busy")'); await wait(500)
+out.cancelled = await shown(); out.cover = await cover(); out.notes = await api.top("window.__ops.filter(o => o.op === 'notify').map(o => o.args.message)"); out.fetches = await fetches()
+return out
+""", lang="hu")
+            self.assertEqual(out["ask"][1:], ["Let\u00f6lt\u00e9s", "M\u00e9gse"])
+            self.assertEqual((out["open"], out["cover"], out["fetches"], npm.asked), (True, None, [False], []))
+            self.assertEqual(out["waiting"], [[], True])  # nothing is wrong yet, and nothing is loading
+            self.assertEqual(out["cancelled"], [[out["notes"][0]] * 2, True])
+            for words in ("nem l\u00e1tszik", "Nyisd meg \u00fajra a modellt", "Let\u00f6lt\u00e9s"):
+                self.assertIn(words, out["notes"][0])
+            self.assertEqual(self.files_of(aid), ["meshes/a.ifc", "meshes/b.ifc", "model.json"])
+            out = self.run_page(aid, r"""
+await said('npm'); await press('Download')
+out.done = await until('!!__model.built() && __model.built()._records.length === 2 && !document.querySelector(".md-busy")'); await wait(1500); out.saved = await saved()
+return out
+""")
+        self.assertEqual((out["done"], out["saved"], len(npm.asked)), (True, True, 1))
+        self.assertEqual(self.files_of(aid), ["meshes/a.glb", "meshes/b.glb", "model.json"])
 
     def test_published_by_hermes(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -593,7 +689,7 @@ return out
             path.write_bytes(house().bytes())
             aid = store.publish(type="model", title="Stopped", path=str(path))["id"]
         probs = self.run_page(aid, r"""
-await until('!!document.querySelector(".md-busy button")'); await api.frame('document.querySelector(".md-busy button").click()')
+await until('(b => !!b && (b.click(), true))(document.querySelector(".md-busy button"))')
 await until('!document.querySelector(".md-busy")'); await wait(1500); return await page('return M.state().probs.map(p => p.msg)')""")
         self.assertEqual(probs, ["Import stopped"])
 
@@ -602,15 +698,16 @@ await until('!document.querySelector(".md-busy")'); await wait(1500); return awa
         aid = store.publish(type="model", title="x", files=BOX)["id"]
         html = self.host.api.handle("GET", f"/artifacts/{aid}/html", {}, None)["html"]
         probe = """<script>addEventListener('message', async e => { if (!e.data || !e.data.library) return; const say = v => parent.postMessage({ probe: v }, '*'), steps = []
-try { const made = await modelIfc.start(e.data.ifc.slice(), e.data.library, s => { if (steps[steps.length - 1] !== s) steps.push(s) }).done
-const work = modelIfc.start(e.data.ifc.slice(), e.data.library, () => work.stop()); const stopped = await work.done.catch(x => x.code)
+try { const made = await modelIfc.start(e.data.ifc.slice(), e.data.library, e.data.wasm, s => { if (steps[steps.length - 1] !== s) steps.push(s) }).done
+const work = modelIfc.start(e.data.ifc.slice(), e.data.library, e.data.wasm, () => work.stop()); const stopped = await work.done.catch(x => x.code)
 say({ origin: String(origin), elements: made.elements, steps, stopped }) } catch (x) { say({ error: x.code + ' ' + x.message }) } })</script>"""
         url = "data:text/html;charset=utf-8;base64," + base64.b64encode(html.replace("</body>", probe + "</body>").encode()).decode()
         self.host.files["top"] = f"""<!doctype html><iframe id=f sandbox="allow-scripts allow-forms allow-downloads" src="{url}"></iframe><script>
 addEventListener('message', e => {{ if (e.data && e.data.probe) window.__probe = e.data.probe }})
-window.go = async () => {{ const library = await (await fetch('/dom/library')).text(), ifc = Uint8Array.from(atob('{base64.b64encode(house().bytes()).decode()}'), c => c.charCodeAt(0))
-document.getElementById('f').contentWindow.postMessage({{ library, ifc }}, '*') }}</script>"""
-        self.host.files["library"] = (TYPES / "vendor" / "web-ifc.bundle.js").read_text("utf-8")
+window.go = async () => {{ const [library, wasm] = await Promise.all(['library', 'wasm'].map(async name => (await fetch('/dom/' + name)).text())), ifc = Uint8Array.from(atob('{base64.b64encode(house().bytes()).decode()}'), c => c.charCodeAt(0))
+document.getElementById('f').contentWindow.postMessage({{ library, wasm, ifc }}, '*') }}</script>"""
+        self.host.files["library"] = LIBRARY.read_text("utf-8")
+        self.host.files["wasm"] = base64.b64encode(reader()).decode()
         base = "/".join(self.host.url(aid).split("/")[:3])
         r = B.drive(f"await api.go('{base}/dom/top', 1500); await api.top('window.go()'); for (let i = 0; i < 100; i++) {{ const r = await api.top('window.__probe || null'); if (r) return r; await api.sleep(200) }} return 'no answer'")
         self.assertEqual(r["out"], {"origin": "null", "elements": 9, "steps": ["open", "shapes", "data", "write"], "stopped": "stopped"})

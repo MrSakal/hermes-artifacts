@@ -62,6 +62,9 @@ class ApiTests(unittest.TestCase):
         self.assertIn('"thumb": true', r["html"])
         self.assertIn("window.hermes", r["html"])
         self.assertEqual(self.get("/vendor/fflate.umd.js").status_code, 200)
+        frame = self.get("/document-frame").json()["html"]
+        self.assertEqual(frame.count("DOCUMENT_ID"), 1)  # plugin.js puts the document's id there
+        self.assertIn("event.source !== parent", frame)
         self.assertEqual(self.get("/vendor/..%2Fdashboard%2Fdashboard.js").status_code, 404)
         self.assertEqual(self.get("/artifacts/nope-123").status_code, 404)
         self.assertEqual(self.get("/artifacts/BAD").status_code, 400)

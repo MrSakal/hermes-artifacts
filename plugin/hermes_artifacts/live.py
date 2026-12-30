@@ -938,12 +938,9 @@ def _managed() -> bool:
 
 def _profile_flag() -> str:
     """``-p <name> `` for a named profile: without it the command would replace the default profile's list."""
-    try:
-        from hermes_cli.profiles import get_active_profile_name
-        name = get_active_profile_name()
-    except Exception:
-        return ""
-    return f"-p {name} " if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name) and name not in ("default", "custom") else ""
+    home = store.hermes_home().resolve()  # a named profile's is <root>/profiles/<name>
+    named = home.parent.name == "profiles" and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", home.name)
+    return f"-p {home.name} " if named else ""
 
 
 def allow_command(missing: Any) -> Optional[str]:

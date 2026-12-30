@@ -133,7 +133,7 @@ class SwapTests(unittest.TestCase):
         out = self.js("""
           const urls = []
           globalThis.document = { querySelectorAll: () => [{ getAttribute: () => urls[0] }] }
-          for (let i = 0; i < 50; i++) urls.push(m.documentUrl(i + ':' + 'x'.repeat(2e6)))
+          for (let i = 0; i < 50; i++) urls.push(m.documentUrl(i + ':' + 'x'.repeat(2e6), "wanted: 'DOCUMENT_ID'"))
           const given = url => { let html = null
             const id = /wanted: '([^']+)'/.exec(atob(url.split(',')[1]))[1]
             m.giveDocument({ data: { __hermes_document_wanted: id }, source: { postMessage: d => { html = d.__hermes_document } } })

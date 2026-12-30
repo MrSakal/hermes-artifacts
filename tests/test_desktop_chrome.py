@@ -851,6 +851,9 @@ class DisposeTests(unittest.TestCase):
         d = stub_module(EXPORTS)
         (d / "sdk.mjs").write_text(sdk, "utf-8")
         body = """
+        // navigator.locks: a newer node has it, an older one not
+        const locks = { held: 0, request(name, hold) { this.held++; return Promise.resolve(hold()).then(() => { this.held-- }) } }
+        Object.defineProperty(globalThis, 'navigator', { value: WITH_LOCKS ? { locks } : {}, configurable: true })
         const listeners = new Map()
         globalThis.window = { location: { hash: '#/', replace() {} }, addEventListener() {}, removeEventListener() {}, navigation: null }
         globalThis.document = { addEventListener() {}, removeEventListener() {} }
@@ -861,18 +864,22 @@ class DisposeTests(unittest.TestCase):
           setInterval: () => (timers++, () => timers--), setTimeout: (f, ms) => { const i = setTimeout(f, ms); return () => clearTimeout(i) },
           addEventListener: (t, ty, fn) => () => {}, onDispose: fn => disposers.push(fn) }
         const ret = m.default.register(ctx)
-        const before = m.$selected.n()
+        const before = m.$selected.n(), lockedBefore = locks.held
         disposers.forEach(f => f())
+        await new Promise(done => setTimeout(done, 20))
         const after = m.$selected.n()
         ret() // a second call does nothing
-        console.log(JSON.stringify({ n: disposers.length, same: disposers[0] === ret, before, after, again: m.$selected.n() }))
+        console.log(JSON.stringify({ n: disposers.length, same: disposers[0] === ret, before, after, again: m.$selected.n(), locks: [lockedBefore, locks.held] }))
         """
-        out = run_node(d, body)
-        self.assertEqual(out["n"], 1)
-        self.assertTrue(out["same"])
-        self.assertGreater(out["before"], 0)
-        self.assertEqual(out["after"], 0)
-        self.assertEqual(out["again"], 0)
+        for with_locks in ("true", "false"):
+            with self.subTest(with_locks=with_locks):
+                out = run_node(d, body.replace("WITH_LOCKS", with_locks))
+                self.assertEqual(out["n"], 1)
+                self.assertTrue(out["same"])
+                self.assertGreater(out["before"], 0)
+                self.assertEqual(out["after"], 0)
+                self.assertEqual(out["again"], 0)
+                self.assertEqual(out["locks"], [1, 0] if with_locks == "true" else [0, 0])  # the window's name is free again
 
     def test_the_cleanup_stops_what_the_host_does_not_track(self):
         reg = section("  register(ctx) {", "\n}\n")
@@ -961,7 +968,7 @@ class GalleryPerfTests(unittest.TestCase):
         body = """
         globalThis.window = { location: { hash: '#/', replace() {} }, addEventListener() {}, removeEventListener() {} }
         const asked = []
-        const ctx = { rest: async p => { asked.push(p); return { html: '<p>' + p + '</p>' } } }
+        const ctx = { rest: async p => { if (p === '/document-frame') return { html: 'DOCUMENT_ID' }; asked.push(p); return { html: '<p>' + p + '</p>' } } }
         const a = { id: 'a', version: 1, updated: 10, title: 'Plan' }
         await m.fetchHtml(ctx, 'a', 1, { stamp: m.htmlStamp(a) }); await m.fetchHtml(ctx, 'a', 1, { stamp: m.htmlStamp(a) })
         const once = asked.length
@@ -981,6 +988,23 @@ class GalleryPerfTests(unittest.TestCase):
         self.assertEqual(SRC.count("await deleteArtifact(ctx, art)"), 2)  # the card's and the title's Delete
         self.assertIn("fetchHtml(ctx, art.id, fv, { page, stamp: htmlStamp(art) })", section("function Viewer(", "function Toast("))
         self.assertIn("fetchHtml(ctx, art.id, art.version, { thumb: true, stamp: htmlStamp(art) })", SRC)
+
+    def test_a_document_is_not_kept_as_its_own_address_after_one_failed_ask_for_the_small_page(self):
+        # Chromium shows nothing of an address over 2 MB, and the address is cached: a chance failure left it blank
+        out = run_node(stub_module(EXPORTS), """
+        globalThis.window = { location: { hash: '#/', replace() {} }, addEventListener() {}, removeEventListener() {} }
+        const opened = async fails => {
+          let asked = 0
+          const rest = async path => {
+            if (path !== '/document-frame') return { html: 'x'.repeat(2e6) }
+            if (asked++ < fails) throw new Error('500: broken')
+            return { html: 'DOCUMENT_ID' }
+          }
+          return (await m.fetchHtml({ rest }, 'id' + fails, 1)).length < 1000
+        }
+        console.log(JSON.stringify([await opened(9), await opened(1)]))
+        """)
+        self.assertEqual(out, [False, True])
 
     def test_the_html_cache_is_dropped_only_by_reload(self):
         viewer = section("function Viewer(", "function Toast(")

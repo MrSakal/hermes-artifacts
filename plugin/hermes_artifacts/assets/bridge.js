@@ -2116,6 +2116,8 @@
     pickReady: function () { if (picking) { framesPick = true; sayPickReady(); } },
     /** Type runtimes only: a vendored export library's source text (loaded on demand). */
     vendor: function (name) { return call("vendor", { name: String(name) }).then(function (r) { return r.text; }); },
+    /** Models only: the IFC reader's WebAssembly, {wasm: base64 or null, failed}; fetch (in a click): download it if it is missing. */
+    ifcReader: function (fetch) { return call("ifc.reader", { fetch: fetch === true }); },
     /** Type runtimes only (slides, doc): save edited files as a new version. edit: the page's editing session
      *  (letters, digits, - and _), whose saves make one version. */
     save: function (files, baseVersion, edit, wordsLeft) { // wordsLeft: the page has words this save lacks (still in a field)

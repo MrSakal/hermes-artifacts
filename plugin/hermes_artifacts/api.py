@@ -14,7 +14,7 @@ import os
 import re
 from typing import Any, Optional
 
-from . import asks, boards, bundle, diagnostics, docs, history, live, merge, render, running, sheets, store
+from . import asks, boards, bundle, diagnostics, docs, history, ifc_reader, live, merge, render, running, sheets, store
 from .server import ASSETS, inject_bridge
 
 
@@ -449,6 +449,14 @@ def _op(aid: str, op: str, a: dict) -> dict:
         if "on" in a:  # without `on`: only which one is the default
             store.settings_set("default_design_system", aid if a["on"] else None)
         return {"ok": True, "default": store.settings().get("default_design_system")}
+    if op == "ifc.reader":  # {wasm: base64, or null while it is not on this machine}; fetch: the person clicked Download
+        if _meta(aid).get("type") != "model":
+            raise ValueError("only a 3D model reads IFC files")
+        try:
+            data = ifc_reader.wasm(fetch=a.get("fetch") is True)
+        except ifc_reader.Failed as e:
+            return {"wasm": None, "failed": str(e)}
+        return {"wasm": base64.b64encode(data).decode("ascii") if data else None}
     if op == "dataset.run":
         params = a.get("params") if isinstance(a.get("params"), dict) else {}
         mode = "cached" if a.get("mode") == "cached" else "live"
@@ -751,6 +759,9 @@ def handle(method: str, path: str, query: dict, body: Any) -> Any:
             if got is None:
                 raise ApiError(404, "unknown shell: GET the html without split")
             return {"hash": parts[1], "head": got[0], "tail": got[1]}
+        if parts == ["document-frame"] and method == "GET":
+            # The page a Desktop frame starts as: it asks the host for its document by DOCUMENT_ID (plugin.js documentUrl).
+            return {"html": (render.TYPES_DIR.parent / "assets" / "document.html").read_text("utf-8")}
         if parts == ["vendor", "paper.js"] and method == "GET":
             return {"name": "paper.js", "text": _paper()}
         if len(parts) == 2 and parts[0] == "vendor" and method == "GET":

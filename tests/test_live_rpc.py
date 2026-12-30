@@ -11,7 +11,6 @@ import tempfile
 import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
 import threading
 import time
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -44,13 +43,11 @@ print(json.dumps({"answers": answers, "tag": live.home_tag()}))
 
 class AllowCommandProfileTests(unittest.TestCase):
     def test_the_command_writes_to_the_profile_that_lacks_the_server(self):
-        for name, start in (("work", "hermes -p work config set "), ("default", "hermes config set "),
-                            ("custom", "hermes config set "), ("a; b", "hermes config set ")):
-            profiles = types.ModuleType("hermes_cli.profiles")
-            profiles.get_active_profile_name = lambda: name
-            with mock.patch.dict(sys.modules, {"hermes_cli": types.ModuleType("hermes_cli"), "hermes_cli.profiles": profiles}), \
+        for home, start in (("root/profiles/work", "hermes -p work config set "), ("root", "hermes config set "),
+                            ("elsewhere/work", "hermes config set "), ("root/profiles/a; b", "hermes config set ")):
+            with mock.patch.object(store, "hermes_home", lambda: Path(tempfile.gettempdir()) / home), \
                     mock.patch.object(live, "_granted", lambda: []), mock.patch.object(live, "_managed", lambda: False):
-                self.assertTrue(live.allow_command(["db"]).startswith(start + live.ALLOWLIST_KEY), name)
+                self.assertTrue(live.allow_command(["db"]).startswith(start + live.ALLOWLIST_KEY), home)
 
 
 class NoRegisterTests(unittest.TestCase):

@@ -1,5 +1,5 @@
 /* hermes-artifacts: an IFC building model brought into a 3D model. It is turned once into a GLB that keeps the building's
-   tree and what the file says of every element; the IFC itself is not needed again. web-ifc (vendor/web-ifc.bundle.js)
+   tree and what the file says of every element; the IFC itself is not needed again. web-ifc (vendor/web-ifc-api-iife.js)
    reads the file and cuts the openings, in a worker of its own: the page stays free, and stopping ends it at once.
    Classic script: window.modelIfc; under node: module.exports. */
 (function (root) {
@@ -658,10 +658,10 @@
   function serve(makeConverter, LIMITS) {
     self.onmessage = async function (event) {
       try {
-        var wasm = Uint8Array.from(atob(self.WebIFC.wasm), function (c) { return c.charCodeAt(0); }), api = new self.WebIFC.IfcAPI();
+        var wasm = Uint8Array.from(atob(event.data.wasm), function (c) { return c.charCodeAt(0); }), api = new self.WebIFC.IfcAPI();
         var address = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
         await api.Init(function () { return address; }, true);
-        var made = makeConverter(LIMITS)(api, event.data, function (step, at, all) { self.postMessage({ step: step, at: at, all: all }); });
+        var made = makeConverter(LIMITS)(api, event.data.file, function (step, at, all) { self.postMessage({ step: step, at: at, all: all }); });
         self.postMessage({ made: made }, [made.glb.buffer]);
       } catch (e) {
         self.postMessage({ refused: { code: e.code || 'broken', message: String(e && e.message || e).slice(0, 200), count: e.count, megabytes: e.megabytes } });
@@ -679,8 +679,8 @@
     return null;
   }
   /** Turns an IFC file into a GLB: {done: a promise of {glb, elements, shapes}, stop()}. `library`: the text of
-      vendor/web-ifc.bundle.js. onStep(step, at, all): 'open', 'shapes', 'data', 'write'. */
-  function start(bytes, library, onStep) {
+      vendor/web-ifc-api-iife.js, `wasm`: web-ifc.wasm as base64 (ifc_reader.py). onStep(step, at, all): 'open', 'shapes', 'data', 'write'. */
+  function start(bytes, library, wasm, onStep) {
     var worker, stop, silent;
     var done = new Promise(function (resolve, reject) {
       var refused = refusedAtSight(bytes);
@@ -700,7 +700,7 @@
       };
       worker.onerror = function (event) { event.preventDefault(); reject(refusal('broken', 'the reader stopped: ' + String(event.message || '').slice(0, 120))); };
       wait();
-      worker.postMessage(bytes);
+      worker.postMessage({ file: bytes, wasm: wasm });
       URL.revokeObjectURL(address);
     }).finally(function () { clearTimeout(silent); if (worker) worker.terminate(); });
     return { done: done, stop: function () { if (stop) stop(); } };

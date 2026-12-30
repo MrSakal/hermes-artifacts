@@ -4,9 +4,11 @@ max_versions go with their files, and the live histories stay bounded."""
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import _tmp  # noqa: F401  (this run's temporary files go in one folder, removed at exit)
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -282,6 +284,62 @@ class TypingAndChatNoteTests(unittest.TestCase):
     def tearDown(self):
         for p in (self.typing, self.notes):
             p.unlink(missing_ok=True)
+
+
+class RefusedPublishTests(unittest.TestCase):
+    BAD = {"page": {"a.txt": "x"}, "dashboard": {"dashboard.json": "{"}, "slides": {"deck.json": "{"}, "doc": {"x.txt": "x"},
+           "sheet": {"sheet.json": "{"}, "board": {"board.json": "{"}, "design": {"canvas.json": "{"},
+           "model": {"model.json": {"parts": [{"id": "a", "kind": "nope"}]}}, "motion": {"modules/scenes.json": "{"},
+           "design-system": {"x.txt": "x"}, "no-such-type": {"a.txt": "x"}}
+
+    def refused(self, **args):
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            store.publish(**args)
+
+    def test_a_refused_first_publish_leaves_nothing(self):
+        self.assertEqual(set(self.BAD) - {"no-such-type"}, set(store.TYPES))
+        store.publish(title="There is a lock file", html="<p>x</p>")
+        before = sorted(os.listdir(store.root()))
+        for kind, files in self.BAD.items():
+            with self.subTest(kind):
+                self.refused(type=kind, title="Bad", files=files)
+                self.refused(type=kind, aid="a-name-of-its-own", files=files)
+                self.assertEqual(sorted(os.listdir(store.root())), before)
+        self.refused(type="page", title="Bad", path=str(ROOT / "no-such-file"))
+        self.assertEqual(sorted(os.listdir(store.root())), before)
+
+    def test_a_folder_that_was_there_stays(self):
+        aid = store.publish(type="model", title="Good", files={"model.json": {"parts": []}})["id"]
+        self.refused(aid=aid, files=self.BAD["model"])
+        self.refused(aid=aid, type="doc", files={"doc.md": "x"})
+        self.assertEqual((store.get_meta(aid)["versions"][-1]["n"], store.list_files(aid)), (1, ["model.json"]))
+        for name, inside in (("empty-before", None), ("used-before", "notes.txt")):  # not made by this publish
+            folder = store.root() / name
+            folder.mkdir()
+            if inside:
+                (folder / inside).write_text("mine", "utf-8")
+            self.refused(aid=name, type="model", files=self.BAD["model"])
+            self.assertEqual([p.name for p in folder.iterdir()], [inside] if inside else [])
+            shutil.rmtree(folder)
+
+    def test_another_publish_at_the_same_time(self):
+        """Good and bad ones under one new id, all at once: a refused one never takes the folder of the one that lands."""
+        for turn in range(10):
+            aid, start, lost = f"same-id-{turn}", threading.Barrier(6), []
+
+            def run(good):
+                start.wait()
+                try:
+                    store.publish(aid=aid, type="model", files={"model.json": {"parts": []}} if good else self.BAD["model"])
+                except Exception as e:
+                    if good:
+                        lost.append(repr(e))
+            threads = [threading.Thread(target=run, args=(i % 2 == 0,)) for i in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual((lost, len(store.get_meta(aid)["versions"]), store.list_files(aid)), ([], 3, ["model.json"]))
 
 
 class SweepTests(unittest.TestCase):

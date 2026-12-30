@@ -28,7 +28,7 @@ if str(_ROOT) not in sys.path:
 _PKG = _ROOT / "hermes_artifacts"
 # Reload order: dependencies first (tests/test_api.py holds it to the files).
 _MODULES = tuple("hermes_artifacts." + m for m in (
-    "dsbuild", "models", "store", "diagnostics", "running", "merge", "formats", "parts", "model_reads", "docs", "calc", "sheets", "xlsx_in",
+    "dsbuild", "models", "store", "ifc_reader", "diagnostics", "running", "merge", "formats", "parts", "model_reads", "docs", "calc", "sheets", "xlsx_in",
     "boards", "history", "asks", "bundle", "render", "server", "live", "live_rpc", "sample", "api"))
 _lock = threading.Lock()
 _stamp = None

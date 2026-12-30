@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><script>
+addEventListener('message', event => {
+  if (event.source !== parent || typeof event.data?.__hermes_document !== 'string') return
+  document.open()
+  addEventListener('load', () => parent.postMessage({ __hermes_document_loaded: true }, '*'))
+  document.write(event.data.__hermes_document); document.close()
+})
+parent.postMessage({ __hermes_document_wanted: 'DOCUMENT_ID' }, '*')
+</script>

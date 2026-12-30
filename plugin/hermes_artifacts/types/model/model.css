@@ -113,6 +113,9 @@ body { overflow: hidden; }
 .md-busy { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center;
   background: color-mix(in srgb, var(--color-bg) 70%, transparent); font-size: 14px; }
 .md-busy.is-step { flex-direction: column; gap: 8px; }
+.md-busy.is-step > [role="status"] { max-width: 440px; padding: 0 16px; line-height: 1.5; text-align: center; }
+.md-busy .md-get { background: var(--color-accent); color: var(--color-accent-fg, var(--color-bg)); }
+.md-busy .md-get:hover { background: var(--color-accent); opacity: 0.9; }
 
 /* Labels in the scene (CSS2D) */
 .md-dim { padding: 1px 5px; border-radius: var(--kit-r-icon); background: color-mix(in srgb, var(--color-bg) 85%, transparent); color: var(--color-fg);

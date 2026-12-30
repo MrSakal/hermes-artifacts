@@ -148,8 +148,9 @@ hermes artifacts restore <id>          # bring one back from the trash
 - Hermes 0.22.5 or newer (`requires_hermes: ">=0.22.5"`).
 - Hermes Desktop for the gallery and viewer. Without it the agent tools, the CLI and the browser viewer
   still work.
-- No Python dependencies. The install takes about 15 MB; 6 MB of it is the IFC reader, loaded only for an
-  .ifc file.
+- No Python dependencies. The install takes about 15 MB; 6 MB of it is the script of the IFC reader, loaded only
+  for an .ifc file. Its other half is downloaded once, if you agree (see Network under
+  [Surfaces, data and disclosures](#surfaces-data-and-disclosures)).
 - A remote Hermes server is supported: the desktop fetches each artifact through the plugin's own API,
   with its files inlined, and renders it as a `data:` URL in a sandboxed frame, so no extra port has to be
   reachable.
@@ -383,8 +384,16 @@ behind `mcp_allowlist`), `ctx.register_rpc` (`dataset.start`, `dataset.result`, 
   chat's working directory (`dir`). It refuses a non-empty folder unless `overwrite=true`, never writes
   outside that folder or through a symlink out of it, so `overwrite` replaces files there and nowhere else.
   `overwrite=true` can replace any non-hidden file inside that folder of your project.
-- **Network:** the plugin makes no third-party calls itself. Artifact pages may load scripts from CDNs
-  inside their sandbox, and a slide deck or a film may name Google Fonts.
+- **Network:** the plugin makes one third-party call itself, and only after you click **Download** in the page: the
+  first .ifc file brought into a 3D model needs the WebAssembly half of web-ifc 0.0.81, which is not shipped. The
+  machine the Hermes backend runs on then downloads `https://registry.npmjs.org/web-ifc/-/web-ifc-0.0.81.tgz` (3.7 MB;
+  the package's official source), follows no redirect and sends nothing about you. The package must have the SHA-256
+  `c16e089790de608d34bbe07c4a85ce115ee8877612e4ebb34632777e289a7c96` and the one file taken from it, `web-ifc.wasm`,
+  `401f95450d584a8ccacfa7f59572c520e92c87cac3c5842479a7af2a9ecb7569`; anything else is thrown away. It is kept as
+  `.tools/web-ifc-0.0.81.wasm` in the data folder (1.7 MB), checked again at every use, and runs only in the sandboxed page.
+  Later imports ask nothing and need no network. To remove it, delete the `.tools` folder: the next .ifc file asks again.
+  An .ifc file Hermes publishes asks the same way when you open the model; Hermes never downloads it by itself.
+  Artifact pages may load scripts from CDNs inside their sandbox, and a slide deck or a film may name Google Fonts.
 - **Model calls:** `hermes.sample` sends a page's own question to the model Hermes is set up with, after your
   yes, with secrets redacted first; it gets no tools, web or chat history. The browser viewer has no `sample`.
 - **Live dashboards:** a dashboard dataset of kind `call` stores an MCP tool call, and the dashboard
@@ -502,7 +511,8 @@ behind `mcp_allowlist`), `ctx.register_rpc` (`dataset.start`, `dataset.result`, 
   licence files sit next to them under `plugin/hermes_artifacts/types/vendor/` (d3 under
   `types/dashboard/vendor/`). `three.bundle.js` is one esbuild bundle of unchanged npm `three` files
   (core plus addons); [`tools/three-bundle/`](tools/three-bundle) rebuilds it byte for byte.
-  `web-ifc.bundle.js` is built by [`tools/ifc-bundle/`](tools/ifc-bundle).
+  `web-ifc-api-iife.js` is the unchanged file of the npm package ([`tools/ifc-bundle/`](tools/ifc-bundle) copies and checks
+  it); its WebAssembly is not bundled but downloaded when you agree (see Network above).
 
   | Library | Version | Licence | Used for |
   |---|---|---|---|

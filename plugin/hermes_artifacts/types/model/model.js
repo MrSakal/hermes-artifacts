@@ -70,7 +70,13 @@
         broken: "This file is damaged or not what its name says.", cutShort: "This file says it holds more than it does: it is damaged or cut short. Export it again.", noTriangles: "This file has no surfaces to show.", stopped: "Import stopped",
         ifcTooBig: function (e) { return "This IFC is too big to be shown here" + (e.megabytes ? " (" + e.megabytes + " MB)" : "") + ". Export one storey, or fewer element classes."; },
         ifcTooMany: function (e) { return "This IFC has too many elements to be shown here" + (e.count ? " (" + e.count + "; at most 20,000)" : " (at most 20,000)") + ". Export one storey, or fewer element classes."; },
-        ifcTooSlow: "This IFC takes too long to read here. Export one storey, or fewer element classes." },
+        ifcTooSlow: "This IFC takes too long to read here. Export one storey, or fewer element classes.",
+        noReader: "The IFC was not brought in: its reader was not downloaded. Drop the file again to be asked again.",
+        notLoaded: "This IFC part is not shown: its reader was not downloaded. Open the model again and choose Download." },
+      ifcReader: { ask: "IFC files need the web-ifc reader: 3.7 MB, downloaded once from npm (registry.npmjs.org) to the machine Hermes runs on.", loading: "Downloading the IFC reader\u2026",
+        offline: "The machine Hermes runs on could not download it from registry.npmjs.org. Check its internet connection.", refused: "npm (registry.npmjs.org) refused the download. Try again later.",
+        wrong: "What arrived is not the expected file, so it was not kept.", disk: "The machine Hermes runs on could not save the IFC reader.", noAnswer: "No answer from Hermes. Check the connection to it.",
+        download: "Download", retry: "Try again" },
       ifcSteps: { open: "Reading the IFC\u2026", shapes: "Making the shapes\u2026", data: "Reading the properties\u2026", write: "Finishing\u2026" }, cancel: "Cancel",
       cId: "Id", cName: "Name", cKind: "Kind", cMat: "Material", cTag: "Layer", cCount: "Count", cX: "Size X (mm)", cY: "Size Y (mm)",
       cZ: "Size Z (mm)", cVol: "Volume (m\u00b3)", cArea: "Area (m\u00b2)", cTVol: "Total volume (m\u00b3)", cTArea: "Total area (m\u00b2)", cHidden: "Hidden", cApprox: "Approximate", yes: "yes", sizeOne: "Size of one",
@@ -137,7 +143,13 @@
         broken: "Ez a f\u00e1jl s\u00e9r\u00fclt, vagy nem az, aminek a neve mondja.", cutShort: "Ez a f\u00e1jl t\u00f6bbet mond, mint amennyi benne van: s\u00e9r\u00fclt vagy csonka. Export\u00e1ld \u00fajra.", noTriangles: "Ebben a f\u00e1jlban nincs megjelen\u00edthet\u0151 fel\u00fclet.", stopped: "A behoz\u00e1s le\u00e1llt",
         ifcTooBig: function (e) { return "Ez az IFC t\u00fal nagy ahhoz, hogy itt megjelenjen" + (e.megabytes ? " (" + e.megabytes + " MB)" : "") + ". Export\u00e1lj egyetlen szintet, vagy kevesebb elemoszt\u00e1lyt."; },
         ifcTooMany: function (e) { return "Ebben az IFC-ben t\u00fal sok elem van ahhoz, hogy itt megjelenjen" + (e.count ? " (" + e.count + "; legfeljebb 20 000)" : " (legfeljebb 20 000)") + ". Export\u00e1lj egyetlen szintet, vagy kevesebb elemoszt\u00e1lyt."; },
-        ifcTooSlow: "Ennek az IFC-nek a beolvas\u00e1sa itt t\u00fal sok\u00e1ig tart. Export\u00e1lj egyetlen szintet, vagy kevesebb elemoszt\u00e1lyt." },
+        ifcTooSlow: "Ennek az IFC-nek a beolvas\u00e1sa itt t\u00fal sok\u00e1ig tart. Export\u00e1lj egyetlen szintet, vagy kevesebb elemoszt\u00e1lyt.",
+        noReader: "Az IFC nem ker\u00fclt be: az olvas\u00f3ja nincs let\u00f6ltve. H\u00fazd be \u00fajra a f\u00e1jlt, \u00e9s \u00fajra megk\u00e9rdezz\u00fck.",
+        notLoaded: "Ez az IFC-elem nem l\u00e1tszik: az olvas\u00f3ja nincs let\u00f6ltve. Nyisd meg \u00fajra a modellt, \u00e9s v\u00e1laszd a Let\u00f6lt\u00e9st." },
+      ifcReader: { ask: "Az IFC-f\u00e1jlokhoz a web-ifc olvas\u00f3 kell: 3,7 MB, egyszer t\u00f6lt\u0151dik le az npm-r\u0151l (registry.npmjs.org) arra a g\u00e9pre, amelyen a Hermes fut.", loading: "Az IFC-olvas\u00f3 let\u00f6lt\u00e9se\u2026",
+        offline: "Az a g\u00e9p, amelyen a Hermes fut, nem tudta let\u00f6lteni a registry.npmjs.org c\u00edmr\u0151l. Ellen\u0151rizd az internetkapcsolat\u00e1t.", refused: "Az npm (registry.npmjs.org) elutas\u00edtotta a let\u00f6lt\u00e9st. Pr\u00f3b\u00e1ld \u00fajra k\u00e9s\u0151bb.",
+        wrong: "Nem a v\u00e1rt f\u00e1jl \u00e9rkezett, ez\u00e9rt nem maradt meg.", disk: "Az a g\u00e9p, amelyen a Hermes fut, nem tudta elmenteni az IFC-olvas\u00f3t.", noAnswer: "A Hermes nem v\u00e1laszolt. Ellen\u0151rizd a kapcsolatot.",
+        download: "Let\u00f6lt\u00e9s", retry: "\u00dajra" },
       ifcSteps: { open: "Az IFC beolvas\u00e1sa\u2026", shapes: "A form\u00e1k elk\u00e9sz\u00edt\u00e9se\u2026", data: "A tulajdons\u00e1gok beolvas\u00e1sa\u2026", write: "Befejez\u00e9s\u2026" }, cancel: "M\u00e9gse",
       cId: "Azonos\u00edt\u00f3", cName: "N\u00e9v", cKind: "T\u00edpus", cMat: "Anyag", cTag: "R\u00e9teg", cCount: "Darab", cX: "M\u00e9ret X (mm)", cY: "M\u00e9ret Y (mm)",
       cZ: "M\u00e9ret Z (mm)", cVol: "T\u00e9rfogat (m\u00b3)", cArea: "Fel\u00fclet (m\u00b2)", cTVol: "\u00d6sszt\u00e9rfogat (m\u00b3)", cTArea: "\u00d6sszfel\u00fclet (m\u00b2)", cHidden: "Rejtett", cApprox: "K\u00f6zel\u00edt\u0151", yes: "igen", sizeOne: "Egy darab m\u00e9rete",
@@ -1003,7 +1015,7 @@
     if (!sliding || !validated) validated = validateModel();
     walk(parts(), null, function (part) { if (importing.refused[part.src]) add({ part: part.id, path: "src", msg: importing.refused[part.src] }); });
     validated.concat(P.problems || [], built && built.problems || []).forEach(function (x) {
-      var f = x.part && find(x.part), unread = f && importing.refused[f.part.src] && /(^|\.)src$/.test(x.path); // the reason above says it
+      var f = x.part && find(x.part), unread = f && /\.ifc$/i.test(f.part.src) && C.files[f.part.src] != null && /(^|\.)src$/.test(x.path); // still on its way in, or the reason above says it
       if (!unread) add(x);
     });
     (extra || []).forEach(add);
@@ -2103,20 +2115,22 @@
       if (!editable()) return;
       if (!fitsVersion(made.glb.length)) return kit.toast(T.totalTooBig, 0, "error");
       addFilePart(file.name, "glb", made.glb, null);
-    }).catch(function (e) { kit.toast(importing.reason(e), 0, e.code === "stopped" ? undefined : "error"); });
+    }).catch(function (e) { kit.toast(importing.reason(e), 0, e.code === "stopped" || e.code === "noReader" ? undefined : "error"); });
   }
   /** The .ifc files Hermes published: each becomes a GLB, saved as a version of its own; an earlier version only shows it. */
   function bringPublished() {
     var sources = Object.keys(meshRefs()).filter(function (src) { return /\.ifc$/i.test(src) && C.files[src] != null; });
     if (!sources.length) return null;
     firstShown();
+    var messageHidden = msgEl.hidden;
+    msgEl.hidden = true; // the import's own words are in its place
     return importing.published(sources, function (src, glb) {
       if (!fitsVersion(glb.length)) throw new Error(T.totalTooBig);
       var path = keepFile(src.slice("meshes/".length), "glb", glb);
       walk(parts(), null, function (part) { if (part.src === src) part.src = path; });
       delete C.files[src];
       if (editable()) { goneFiles.push(src); saves.changed(); }
-    }).then(function () { Object.keys(importing.refused).forEach(function (src) { kit.toast(importing.refused[src], 0, "error"); }); });
+    }).then(function () { msgEl.hidden = messageHidden; Object.keys(importing.refused).forEach(function (src) { kit.toast(importing.refused[src], 0, "error"); }); });
   }
   /** Puts a file among the model's under a name of its own, to be saved with the next change; returns its path. */
   function keepFile(name, ext, bytes) {

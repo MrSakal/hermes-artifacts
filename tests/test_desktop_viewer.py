@@ -10,10 +10,11 @@ Skipped without Chrome or node."""
 import json
 import sys
 import unittest
+from unittest import mock
 
 import _browser as B
 import _dom as D
-from hermes_artifacts import api, boards, docs, store
+from hermes_artifacts import api, boards, docs, ifc_reader, store
 
 EXPORTS = "\nexport { $singleKeys, $nonce, Page, PAGE, host, Viewer, openArtifact, closeArtifact, Ago, clock, sawEdit, shownUpdated, $list, $panel, $panelHere, $picking, $pickHeld, $panelShown, $draft, $shown, $shortcutsOpen, giveDocument, reloadShown, STRINGS }\n"
 BOOT = """
@@ -665,7 +666,7 @@ class GalleryThumbs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.host = B.Host()
-        cls.host.files.update(D.viewer_files("\nexport { Gallery, refresh, $layout, STRINGS }; export function startGallery(ctx) { CTX = ctx }\n"))
+        cls.host.files.update(D.viewer_files("\nexport { Gallery, refresh, $layout, STRINGS, useUnderWindowControls, Viewer, openArtifact, $list }; export function startGallery(ctx) { CTX = ctx }\n"))
         for i in range(10):
             store.publish(title=f"Card {i}", type="doc", files={"doc.md": f"# Card {i}\n\nA few words."})
 
@@ -721,6 +722,43 @@ class GalleryThumbs(unittest.TestCase):
             self.assertGreater(o["n"], 2, (k, out))
             self.assertEqual(o["eager"], o["n"], (k, out))  # none left to the browser's lazy loading
             self.assertEqual(o["shown"], o["n"], (k, out))
+
+    def test_a_server_without_the_small_page_still_shows_cards_and_an_artifact(self):
+        out = self.gallery("""
+          await api.top(`(() => { const { ctx } = window.H, rest = ctx.rest; window.asked = 0
+            ctx.rest = (path, options) => path === '/document-frame' ? (window.asked++, Promise.reject(new Error('404: {"detail":"not found"}'))) : rest(path, options) })()`)
+          // Only a load that is heard shows a card here, not the end of the wait for it. A document as its own address takes about 1 s, three at a time.
+          await api.top('(() => { const plain = window.setTimeout; window.setTimeout = (run, ms, ...rest) => ms === 8000 ? 0 : plain(run, ms, ...rest) })()')
+          await mount(); let cards = await probe()
+          for (let i = 0; i < 300 && !(cards.n === 8 && cards.shown === 8); i++) { await api.sleep(100); cards = await probe() }
+          await api.top(`(() => { const { M, R, jsx, ctx } = window.H; M.openArtifact(ctx, M.$list.get().find(a => a.type === 'doc').id); R.mount(() => jsx(M.Viewer, { ctx }), document.getElementById('root')) })()`)
+          let opened = false
+          for (let i = 0; i < 80 && !opened; i++) { await api.sleep(100); try { opened = await api.frame('document.querySelectorAll(".doc-blk").length > 0') } catch (_) {} }
+          return { asked: await api.top('window.asked'), cards, opened }""")
+        self.assertGreater(out["asked"], 0, out)
+        self.assertEqual((out["cards"]["n"], out["cards"]["shown"]), (8, 8), out)
+        self.assertTrue(out["opened"], out)
+
+    def test_a_header_leaves_room_for_the_window_controls_only_while_it_is_under_them(self):
+        # LR12-head-01, -02: the room stayed as it was when the window grew or a pane opened beside a header of the same width
+        out = self.gallery("""
+          await api.top(`(() => {
+            const { M, R, jsx } = window.H, root = document.documentElement, ref = { current: null }; window.renders = 0
+            root.style.cssText = '--window-controls-right:calc(3 * 2.875rem + 0.375rem + 1px);--portal-workspace-inset-top:0.375rem;--portal-chat-bar-height:3rem'
+            const Probe = () => { renders++; const under = M.useUnderWindowControls(ref); return jsx('div', { ref, id: 'header', 'data-under': String(under), style: { position: 'fixed', right: 'var(--from-right)', top: 'var(--from-top)', width: 416, height: 48 } }) }
+            window.place = (right, top) => { root.style.setProperty('--from-right', right + 'px'); root.style.setProperty('--from-top', top + 'px') }
+            place(7, 7); R.mount(() => jsx(Probe, {}), document.getElementById('root')) })()`)
+          const under = async () => { await api.sleep(250); return (await api.top('document.getElementById("header").dataset.under')) === 'true' }
+          const place = async (right, top) => { await api.top(`place(${right}, ${top})`); return under() }
+          const look = async (shell, controls) => { await api.top(`document.documentElement.dataset.shell = '${shell}'; document.documentElement.toggleAttribute('data-window-controls-end', ${controls})`); return under() }
+          const o = { classic: await look('classic', true), noControls: await look('portal', false), corner: await look('portal', true) }
+          o.paneOpened = await place(375, 7); o.paneClosed = await place(7, 7); o.belowStrip = await place(7, 55); o.partlyUnder = await place(7, 44); o.beside = await place(145, 7); await place(7, 7)
+          await api.top(`document.documentElement.style.setProperty('--from-right', 'calc(100vw - 693px)')`)
+          await api.size(700, 900); o.narrow = await under(); await api.size(1000, 900); o.grown = await under(); await api.size(1400, 900); o.grownMore = await under(); await api.size(700, 900); o.shrunk = await under()
+          const renders = await api.top('renders'); await api.sleep(500); o.still = await api.top('renders') === renders; o.classicAgain = await look('classic', true)
+          return o""")
+        self.assertEqual(out, {"classic": False, "noControls": False, "corner": True, "paneOpened": False, "paneClosed": True, "belowStrip": False, "partlyUnder": True, "beside": False,
+                               "narrow": True, "grown": False, "grownMore": False, "shrunk": True, "still": True, "classicAgain": False})
 
     def test_a_card_whose_load_is_never_heard_shows_its_frame_after_the_wait(self):
         out = self.gallery("""
@@ -1145,6 +1183,14 @@ class RoundV6fViewer(unittest.TestCase):
         o = self.drive(aid, f"return await api.frame({json.dumps(asked)})", ready='document.querySelector(".bd-it")')
         self.assertIn("needs a click", str(o))
         self.assertEqual(len(boards.read(aid)["items"]), 2)
+
+    def test_the_ifc_reader_is_downloaded_only_by_a_click(self):
+        aid = store.publish(title="House", type="model", files={"model.json": {"parts": []}})["id"]
+        with mock.patch.object(ifc_reader, "_download") as download:
+            o = self.drive(aid, "return [await api.frame('hermes.ifcReader(false)'), await api.frame('hermes.ifcReader(true).catch(e => String(e.message || e))')]", ready="window.hermes")
+        self.assertEqual(o[0], {"wasm": None})
+        self.assertIn("needs a click", str(o[1]))
+        download.assert_not_called()
 
     def test_a_press_in_the_page_closes_the_title_menu(self):
         # V6f: the artifact's title menu open in the header, a press in the page left it open (the page is a document

@@ -1849,20 +1849,33 @@ function errText(err) {
 // a URL over 2 MB (url::kMaxURLChars), without a word.
 const DOCUMENTS_KEPT = 40
 const documents = new Map() // id -> { html, url }, the last asked for at the end
-function documentUrl(html) {
+const DOCUMENT_ID = 'DOCUMENT_ID' // stands in the small page (assets/document.html) for the document's id
+let framePage = null
+/** The small page, from the plugin's server, once per window; null when it has none to give (one before 0.21). */
+function fetchFramePage(ctx) {
+  framePage ??= ctx.rest('/document-frame').then(answer => {
+    if (typeof answer?.html !== 'string' || !answer.html.includes(DOCUMENT_ID)) throw new Error('no document frame')
+    return answer.html
+  }).catch(() => { framePage = null; return null })
+  return framePage
+}
+/** The address of a frame that shows html: the small page's, else the document's own (slower, none over 2 MB). */
+function documentUrl(html, page) {
+  if (!page) return toDataUrl(html)
   const id = crypto.randomUUID() // not to be guessed: any artifact's page can post a message here
-  const url = 'data:text/html;charset=utf-8;base64,' + btoa(`<!doctype html><meta charset="utf-8"><script>
-addEventListener('message', event => {
-  if (event.source !== parent || typeof event.data?.__hermes_document !== 'string') return
-  document.open()
-  addEventListener('load', () => parent.postMessage({ __hermes_document_loaded: true }, '*'))
-  document.write(event.data.__hermes_document); document.close()
-})
-parent.postMessage({ __hermes_document_wanted: '${id}' }, '*')
-</script>`)
+  const url = toDataUrl(page.replace(DOCUMENT_ID, id))
   documents.set(id, { html, url })
   dropUnusedDocuments(id)
   return url
+}
+/** Whether the frame at url asks for its document: its own load then says nothing of the document's. */
+const asksForDocument = url => [...documents.values()].some(kept => kept.url === url)
+/** UTF-8 safe base64 for a data: URL (chunked, so large pages do not hit the argument limit). */
+function toDataUrl(html) {
+  const bytes = new TextEncoder().encode(html)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
+  return `data:text/html;charset=utf-8;base64,${btoa(binary)}`
 }
 /** The oldest go, never one a frame still shows (it asks again whenever it loads again) or htmlCache still hands out. */
 function dropUnusedDocuments(newest) {
@@ -1928,7 +1941,8 @@ function fetchHtml(ctx, id, v, { page = null, thumb = false, stamp = '' } = {}) 
     return hit
   }
   const q = `v=${v}` + (page ? `&page=${enc(page)}` : '') + (thumb ? '&thumb=true' : '') + `&lang=${enc(hostLang)}`
-  const p = fetchDocument(ctx, `/artifacts/${enc(id)}/html?${q}`).then(html => (p.url = documentUrl(theme ? withTheme(html, theme) : html)))
+  const p = Promise.all([fetchDocument(ctx, `/artifacts/${enc(id)}/html?${q}`), fetchFramePage(ctx)])
+    .then(async ([html, page]) => (p.url = documentUrl(theme ? withTheme(html, theme) : html, page || await fetchFramePage(ctx)))) // a chance failure: asked once more
   p.catch(() => htmlCache.delete(key))
   htmlCache.set(key, p)
   while (htmlCache.size > 40) htmlCache.delete(htmlCache.keys().next().value)
@@ -2712,6 +2726,7 @@ function Thumb({ ctx, art, height }) {
           ref: frame,
           src,
           title: art.title,
+          onLoad: () => { if (!asksForDocument(src)) drawn() },
           // Hidden until it has drawn: a frame paints white before its page's own background arrives.
           style: { position: 'absolute', left: 0, top: 0, width: VW, height: height / scale, transform: `scale(${scale})`, transformOrigin: '0 0', border: 0, opacity: 0, transition: 'opacity 160ms ease' }
         })
@@ -4897,6 +4912,10 @@ function useBridge(ref, art, ctx, portRef, rec, F) {
           }
           if (m.op === 'vendor') {
             return reply({ ok: true, value: await fetchVendor(ctx, String(m.args?.name || '')) })
+          }
+          if (m.op === 'ifc.reader') { // the IFC reader, downloaded from npm only on the person's click (ifc_reader.py)
+            if (m.args?.fetch && !gesture) return reply({ ok: false, error: 'downloading the IFC reader needs a click in the page' })
+            return reply({ ok: true, value: await ctx.rest(`/artifacts/${enc(aid)}/op`, { method: 'POST', body: { op: m.op, args: m.args || {} }, timeoutMs: 120000 }) })
           }
           if (m.op === 'sample') return reply(await pageSample(ctx, art, m.args, gesture))
           if (art.type === 'motion' && typeof m.op === 'string' && m.op.startsWith('mp4.')) return reply({ ok: true, value: await mp4Step(rec, art.title, m.op.slice(4), m.args, gesture) })
@@ -7106,13 +7125,36 @@ function ChatSwitch({ t, beside = null, popup, onPopup, iconOnly = false }) {
   })
 }
 
-/** Hermes' redesigned look draws its window controls over the window's top right corner: a header in a pane
- *  there leaves them room, as Hermes' own panel headers do (--window-controls-right). The classic look puts
- *  them in a titlebar band above the panes. */
-function underWindowControls(element) {
-  const root = document.documentElement
-  return Boolean(element) && root.dataset.shell === 'portal' && root.hasAttribute('data-window-controls-end') &&
-    Boolean(element.closest('[data-tree-group][data-window-top][data-window-end]'))
+/** Hermes' redesigned look draws its window controls over the window's top right corner: a header that lies under
+ *  them leaves them room, as Hermes' own panel headers do (--window-controls-right). The classic look puts them in a
+ *  titlebar band above the panes. Looked at again when the window's size or look changes and, by the observer, when
+ *  the header comes under the controls or leaves them (a pane beside it opened or closed). */
+function useUnderWindowControls(ref) {
+  const [under, setUnder] = useState(false)
+  useLayoutEffect(() => {
+    const element = ref.current, root = document.documentElement
+    if (!element) return undefined
+    let watch = null
+    const look = () => {
+      watch?.disconnect()
+      if (root.dataset.shell !== 'portal' || !root.hasAttribute('data-window-controls-end')) return setUnder(false)
+      const probe = element.appendChild(document.createElement('i')) // the controls' size in px, from Hermes' rem
+      probe.style.cssText = 'position:absolute;visibility:hidden;width:var(--window-controls-right,0px);height:calc(var(--portal-workspace-inset-top,0px) + 1px + var(--portal-chat-bar-height,0px))'
+      const left = window.innerWidth - probe.offsetWidth + 1, bottom = probe.offsetHeight - 1 // a header that only touches them is not under them
+      probe.remove()
+      const box = element.getBoundingClientRect()
+      setUnder(box.right > left && box.top < bottom)
+      watch = new IntersectionObserver(entries => setUnder(entries[entries.length - 1].isIntersecting),
+        { rootMargin: `0px 0px ${bottom - window.innerHeight}px ${-left}px` })
+      watch.observe(element)
+    }
+    look()
+    const offResize = listen(CTX, window, 'resize', look)
+    const lookChange = new MutationObserver(look)
+    lookChange.observe(root, { attributes: true, attributeFilter: ['data-shell', 'data-window-controls-end'] })
+    return () => { watch?.disconnect(); offResize(); lookChange.disconnect() }
+  }, [])
+  return under
 }
 
 function Header({ ctx, art, v, portRef, docked, newer }) {
@@ -7137,7 +7179,7 @@ function Header({ ctx, art, v, portRef, docked, newer }) {
   // Comment starts picking: from here it would show nothing but the page.
   const narrow = w > 0 && panelMode(w, false).full
   const lists = narrow || comments.length > 0
-  const endPadding = underWindowControls(row.current) ? 'max(10px, var(--window-controls-right, 0px))' : '10px'
+  const endPadding = useUnderWindowControls(row) ? 'max(10px, var(--window-controls-right, 0px))' : '10px'
   return jsxs('div', {
     ref: row,
     style: { display: 'flex', alignItems: 'center', gap: 4, height: 48, flexShrink: 0, padding: `0 ${endPadding} 0 10px`, borderBottom: `1px solid ${C.line}` },
@@ -8668,7 +8710,9 @@ export default {
     // The UI in the app's language (display.language); a language without a bundle, and every message to
     // Hermes (left out of the other bundles), fall back to `en`.
     ctx.i18n.register(STRINGS)
-    navigator.locks?.request?.(WINDOW_LOCK + WINDOW_ID, () => new Promise(done => ctx.onDispose?.(done))).catch(() => {})
+    let freeWindowLock = () => {}
+    const windowLockEnd = new Promise(done => { freeWindowLock = done })
+    navigator.locks?.request?.(WINDOW_LOCK + WINDOW_ID, () => windowLockEnd).catch(() => {})
     ctx.register({ id: 'page', area: ROUTES_AREA, title: 'Artifacts', data: { path: PAGE }, render: () => jsx(Page, { ctx }) })
 
     // Sidebar: swap the built-in Artifacts row for ours in the same slot, so it lights up on our page.
@@ -8794,6 +8838,7 @@ export default {
       for (const fn of [stopTool, stopAsks, stopRun, stopFocus, ...offTile, ...offs, unwatchTheme, () => syncBack(false)]) {
         try { fn?.() } catch {}
       }
+      freeWindowLock()
       if (KEY && window[KEY] === redirectCore) delete window[KEY]
       syncBack = () => {}
       clearTimeout(holdTimer)

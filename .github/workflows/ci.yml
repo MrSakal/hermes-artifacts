@@ -86,7 +86,7 @@ jobs:
         run: '"$HERMES_PYTHON" -S .hermes-agent/scripts/ci/setup_toolchain.py dependencies --toolchain python --extras "[]" --home "$HERMES_HOME"'
       - name: hermes plugins validate plugin --install-deps
         env:
-          COLUMNS: "200"
+          COLUMNS: "4000"  # one finding list, one line
         run: |
           set -euo pipefail
           hermes plugins validate plugin --install-deps < /dev/null 2>&1 | tee "$RUNNER_TEMP/validate.txt"
@@ -95,17 +95,24 @@ jobs:
           python3 -I - "$RUNNER_TEMP/validate.txt" <<'EOF'
           import sys
           sys.stdout.reconfigure(encoding="utf-8")
-          # Allowed: plugin/hermes_artifacts/types/vendor/pptxgen.bundle.js is the vendored, unmodified
-          # PptxGenJS 3.12.0 bundle; upstream's line 2 contains invisible Unicode, which the security
-          # scan reports as a caution. Editing the vendored file to silence it is not an option.
+          # Allowed, each only as this finding in this vendored, unmodified upstream file (editing it to
+          # silence the scan is not an option):
+          # - pptxgen.bundle.js (PptxGenJS 3.12.0): line 2 contains invisible Unicode;
+          # - web-ifc-api-iife.js (web-ifc 0.0.81): Emscripten makes a /proc/self/fd folder in its
+          #   in-memory file system, inside the sandboxed page; the host's /proc is never reached.
           # "\u26a0" is the warning sign, "\u2713" the check mark, "\u2014" the em dash.
-          allowed = {
-              "\u26a0 security scan caution: invisible_unicode (pptxgen.bundle.js:2)",
-              "\u2713 security scan \u2014 caution",
-          }
+          import re
+          allowed = {("invisible_unicode", "pptxgen.bundle.js"), ("proc_access", "web-ifc-api-iife.js")}
           lines = [line.strip().replace("\ufe0f", "") for line in open(sys.argv[1], encoding="utf-8")]
           flagged = [line for line in lines if "\u26a0" in line or "caution" in line.lower()]
-          unexpected = [line for line in flagged if line not in allowed]
+          unexpected = []
+          for line in flagged:
+              if line == "\u2713 security scan \u2014 caution":
+                  continue
+              listed = line.removeprefix("\u26a0 security scan caution: ")
+              findings = [re.fullmatch(r"(\w+) \(([^():]+):\d+\)", part) for part in listed.split(", ")]
+              if listed == line or not all(f and f.groups() in allowed for f in findings):
+                  unexpected.append(line)
           for line in unexpected:
               print(f"::error::unexpected caution: {line}")
           sys.exit(1 if unexpected else 0)

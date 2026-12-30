@@ -1,5 +1,6 @@
 web-ifc 0.0.81, Copyright its authors (That Open Company and contributors), is used here unmodified under the Mozilla
-Public License 2.0 below. Its source code: https://github.com/ThatOpen/engine_web-ifc, and the npm package web-ifc@0.0.81.
+Public License 2.0 below: web-ifc-api-iife.js is the file of the npm package web-ifc@0.0.81. The package's web-ifc.wasm is
+not shipped here; it is downloaded from npm when the user agrees. Its source code: https://github.com/ThatOpen/engine_web-ifc.
 
 ---
 

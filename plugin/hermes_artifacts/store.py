@@ -1151,7 +1151,6 @@ def publish(*, html: Optional[str] = None, path: Optional[str] = None, files: Op
             title = Path(path).stem  # a mesh file brought in names the model
         aid = aid or slugify(title or "artifact")
         d = _dir(aid)
-        d.mkdir(parents=True, exist_ok=True)
         kind = (meta or {}).get("type") or type or "page"
         guess, note = not meta and not type, None  # a new artifact without a type: its files may name it
         if type and meta and type != kind:
@@ -1165,6 +1164,8 @@ def publish(*, html: Optional[str] = None, path: Optional[str] = None, files: Op
         vdir = d / f"v{n}"
         if vdir.exists():
             shutil.rmtree(vdir)
+        new_folder = not d.exists()
+        d.mkdir(parents=True, exist_ok=True)
         try:
             if base and meta["versions"]:
                 shutil.copytree(d / f"v{meta['versions'][-1]['n']}", vdir, copy_function=_link_or_copy)
@@ -1242,6 +1243,9 @@ def publish(*, html: Optional[str] = None, path: Optional[str] = None, files: Op
                 raise Refusal(f"at most {MAX_FILES} files", next="bundle the small files into fewer")
         except Exception:
             shutil.rmtree(vdir, ignore_errors=True)
+            if new_folder:
+                with contextlib.suppress(OSError):
+                    d.rmdir()  # only ever an empty one
             raise
         if not title and not meta["versions"] and kind == "slides":
             title = _deck_title(vdir)
@@ -1931,6 +1935,7 @@ _ROOT_FILES = frozenset({"settings.json", "inbox.jsonl", "views.json", "making.j
 _ART_FILES = frozenset({"meta.json", "comments.json", "approvals.json", "history.json", "replies.json",
                         "reports.json", "storage.json", "diagnostics.json", "changes.json", "grants.json"})
 _ART_DIRS = frozenset({"previews", "cache", "sheet", "board", "doc", "uploads"})
+TOOLS = ".tools"  # what the plugin downloaded for itself (ifc_reader.py), beside the artifacts
 _TMP = re.compile(r"(.+)\.[0-9]+-[0-9]+\.tmp")
 _VDIR = re.compile(r"v[0-9]{1,9}")
 
@@ -2199,6 +2204,7 @@ def sweep(budget_s: float = SWEEP_S, now: Optional[float] = None) -> dict:
     out: dict = {}
     base = root()
     _sweep_files(base, now, out, _ROOT_FILES)  # the root's dead temp files (settings, inbox, views, making, ...)
+    _sweep_files(base / TOOLS, now, out)
     # Typing marks and chat notes no one took (a draft the user changed, a turn that never ran): past their
     # time they go here too, not only at the next mark or note (the file goes with its last entry).
     for path, live in ((_typing_path(), _typing_live), (_chat_notes_path(), _notes_live)):

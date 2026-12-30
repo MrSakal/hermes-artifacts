@@ -1,7 +1,7 @@
 # Building models from IFC (3D model)
 
 `ha_publish type=model path="<file.ifc>"`: IFC2x3 or IFC4, up to 12 MB. The model's page turns it into a GLB the first time it
-is open and saves that as a new version; until then `elements.tsv` and `takeoff.tsv` have no elements. A larger file (up to
+is open (the very first one asks the user there to download the reader) and saves that as a new version; until then `elements.tsv` and `takeoff.tsv` have no elements. A larger file (up to
 100 MB) the user drops on the open page. The IFC itself is not kept: a new state of the building is a new import.
 
 ## What you can answer from it
